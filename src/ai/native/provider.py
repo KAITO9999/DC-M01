@@ -23,6 +23,8 @@ class NativeProviderSession:
         budget_settings=None,
         context_metrics: Callable[[], dict[str, Any]] | None = None,
         web_search=None,
+        action_decoder=None,
+        virtual_linux_policy=None,
     ) -> None:
         self.runtime = runtime
         self.backend = backend
@@ -33,6 +35,8 @@ class NativeProviderSession:
         self.budget_settings = budget_settings
         self.context_metrics = context_metrics or (dict)
         self.web_search = web_search
+        self.action_decoder = action_decoder
+        self.virtual_linux_policy = virtual_linux_policy
 
     def handle(self, request: dict[str, Any]) -> dict[str, Any]:
         action = request.get("action")
@@ -57,6 +61,16 @@ class NativeProviderSession:
                     "downloads": False,
                     "shell_execution": False,
                     "model_tool_selection_connected": False,
+                    "action_proposal_decoder_available": bool(
+                        self.action_decoder is not None and self.action_decoder.protocol_supported
+                    ),
+                    "action_execution_enabled": False,
+                    "virtual_linux_policy_available": self.virtual_linux_policy is not None,
+                    "virtual_linux_policy_mode": (
+                        self.virtual_linux_policy.read()["mode"]
+                        if self.virtual_linux_policy is not None else None
+                    ),
+                    "virtual_linux_execution_enabled": False,
                 },
             }
         if action == "chat":
@@ -89,6 +103,56 @@ class NativeProviderSession:
                     ),
                 },
             }
+        if action == "propose_action":
+            allowed = {"action", "request", "max_new_tokens"}
+            unexpected = set(request) - allowed
+            if unexpected:
+                raise PermissionError(
+                    f"action proposal rejects unexpected fields: {sorted(unexpected)}"
+                )
+            if self.action_decoder is None:
+                return {
+                    "status": "decoder_unavailable",
+                    "reason_code": "ACTION_DECODER_NOT_CONFIGURED",
+                    "execution_performed": False,
+                }
+            return self.action_decoder.propose(
+                request.get("request", ""),
+                max_new_tokens=request.get("max_new_tokens", 256),
+            )
+        if action == "virtual_linux_plan":
+            allowed = {"action", "command"}
+            unexpected = set(request) - allowed
+            if unexpected:
+                raise PermissionError(
+                    f"virtual Linux policy rejects unexpected fields: {sorted(unexpected)}"
+                )
+            if self.virtual_linux_policy is None:
+                return {"status": "unavailable", "reason_code": "VIRTUAL_LINUX_POLICY_NOT_CONFIGURED"}
+            return self.virtual_linux_policy.decide(request.get("command", ""))
+
+        if action == "virtual_linux_policy":
+            allowed = {"action", "mode"}
+            unexpected = set(request) - allowed
+            if unexpected:
+                raise PermissionError(
+                    f"virtual Linux settings reject unexpected fields: {sorted(unexpected)}"
+                )
+            if self.virtual_linux_policy is None:
+                return {"status": "unavailable", "reason_code": "VIRTUAL_LINUX_POLICY_NOT_CONFIGURED"}
+            mode = request.get("mode")
+            policy = (
+                self.virtual_linux_policy.set_mode(mode)
+                if mode is not None
+                else self.virtual_linux_policy.read()
+            )
+            return {
+                "mode": policy["mode"],
+                "execution_enabled": False,
+                "os_sandbox_status": policy["os_sandbox_status"],
+                "network_mode": policy["network_mode"],
+            }
+
         if action == "web_search":
             from src.ai.native.lightweight_web_search import LightweightWebSearch
             allowed = {"action", "query", "max_results"}
@@ -294,6 +358,22 @@ def create_session(*, settings: dict[str, Any], root: str | Path = ROOT) -> Nati
         DCM_SHARED_HOST_CAPABILITIES,
         ModelIntegrationContract,
     )
+    from src.foundations.execution.virtual_linux import VirtualLinuxPolicyStore
+
+    virtual_linux_policy = VirtualLinuxPolicyStore(
+        project / "configs" / "virtual_linux_policy.json"
+    )
+
+    from src.ai.native.action_decoder import NativeActionDecoder
+    from src.foundations.execution.trace_store import VerifiedToolTraceStore
+
+    trace_path = project / "logs" / "native_action_traces.jsonl"
+    trace_path.parent.mkdir(parents=True, exist_ok=True)
+    action_decoder = NativeActionDecoder(
+        model,
+        tokenizer,
+        VerifiedToolTraceStore(trace_path),
+    )
 
     session = NativeProviderSession(
         runtime,
@@ -304,6 +384,8 @@ def create_session(*, settings: dict[str, Any], root: str | Path = ROOT) -> Nati
         tokenizer=tokenizer,
         budget_settings=budget_settings,
         context_metrics=memory_metrics,
+        action_decoder=action_decoder,
+        virtual_linux_policy=virtual_linux_policy,
     )
     session.integration_contract = ModelIntegrationContract(
         provider_id="tinychargru",

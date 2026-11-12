@@ -55,77 +55,105 @@
 
 ## 3. 全体実装順序
 
-### P0 — 正本・共通認知/操作基盤を固定する
+### P0 — 認知操作契約・論理隔離・教育用Virtual Linux
 
-**目的:** モデルを強化する前に、観測・状態・計画・操作・検証・履歴を一貫して追跡できるようにする。
-
-実装項目:
-
-1. 本書と`ACTIVE_PATH.md`を唯一の優先順入口にする。旧ロードマップの衝突箇所を履歴化。
-2. `TaskTree`をworkflow lifecycle正本とし、`MemoryReasoningCore`のWorkbench task/checklist重複を除去済み。WorkbenchのFACT/INTENT/evidence/proposalsは維持。
-3. モデル/ホスト間のtyped action contractを固定する。tool name、typed arguments、read/write scope、approval、result/evidence、refusalを区別。
-4. Native GRUのAction Decoderは、まずread-only/低リスクな操作のstructured proposalから接続。ホスト側validator/allowlist/approvalを迂回させない。
-5. 実行前request・実行結果・検証結果・resource costを再現可能なtraceとして保存し、trace→training sample変換とholdout evaluationを整備。
-6. web accessは既存の狭いread-only検索境界を維持。任意HTTP・リンク先巡回・JS実行・フォーム操作は独立した安全審査なしに開けない。
-
-現状: typed memory / safe calculator / host tool gateway / readonly web search、`SafeAgentActionGateway`のstrict JSON Schema proposal parser/validator/audit ID、および`VerifiedToolTraceStore`のappend-only trace/verified-only JSONL exportは存在する。Trace storeはまだmodel/provider execution loopへ自動接続されていない。2026-11-13に`MemoryReasoningCore`の二重lifecycleを解消し、TaskTreeを唯一のworkflow正本へ変更した。Native model自身のtool selectionは未接続。trace学習データの品質・holdout評価は未完了。
-
-完了条件: task lifecycleが一つの正本から再構築でき、action proposalがschema検証され、拒否・承認・実行・検証の全経路がtraceで追跡できる。モデルが未検証結果を事実として記録できない。
-
-### P1 — Native language/code learningを再現可能にする
-
-**目的:** 小さなGRUを、まず言語・コードの構造を学習・評価できる状態へ進める。
+**目的:** Nativeモデルが行動を提案できるようにしつつ、実行権限とOS境界をhost側に保持する。最初は読み取り専用Web検索と限定コマンド計画だけを許可する。
 
 実装項目:
 
-1. ByteTokenizerを標準候補にし、character checkpointとの互換を保つ。
-2. SFTデータにsource/license/hash/version/split/task-familyを記録。
-3. verified tool tracesと小さな合成課題を、通常の文章SFTと分けたtask familyとして統合。
-4. Python syntax/API/control-flow/debuggingの実行可能課題、compile/test結果を含む評価セットを作る。
-5. train/valid/test leakage、seed再現性、checkpoint lineage、loss/accuracy/exact matchを記録。
-6. 大規模データ取得へ移る段階で、`IterableDataset`等によるbounded streaming・bounded shuffle・streaming fingerprint/evalへ移行。小規模dataに先行して複雑なstreamingを導入しない。
+1. TaskTreeをworkflow lifecycleの正本とし、WorkbenchのFACT/INTENT/evidence/proposalとの責務境界を維持する。
+2. Native Action DecoderはSafeAgentActionGatewayのproposal schemaへ接続し、model output → strict JSON parse → schema/allowlist validation → pending approval traceまでを通す。モデル自身から実行・承認・PASS付与をできないようにする。
+3. VerifiedToolTraceStoreへrequest / proposal / host decision / result / verifier / evidence / resource costを追記する。学習にはaccepted + executed + PASS + evidenceのみを使う。
+4. VirtualLinuxPolicyStoreでコマンド台帳、workspace policy、allowlist/denylist modeを管理する。既定はallowlist。denylistへ切り替えても既知コマンドregistry外は拒否し、history / host path / shell interpreter / privilege escalation / destructive command等はhard denyの対象にする。
+5. 教育用の入力言語registryはC / C++ / Rust / Shell / Python / Java / JavaScript / TypeScript / WebGPU/WGSL / mcaddon。mcaddonはAPI参照が多い応用課題として後段へ回す。
+6. 初回の外部能力は既存web_searchのread-only queryだけ。リンク先fetch、任意HTTP、download、JS実行、フォーム入力は追加審査なしに開けない。
+7. Virtual Linuxの実プロセス実行は、OS-enforced filesystem/process/resource isolationが実証され、blind code benchmarkの各主要task familyで90%以上の精度に達した後に段階的に解禁する。片方だけでは解禁しない。
 
-現状: ByteTokenizer、SFT pipeline、checkpoint save/loadは存在。コード能力の一般化は未証明。現在のdatasetは小規模で、全件list読み込みを直ちに全面置換する必要性は低い。
+現状: NativeActionDecoderをproviderの明示的propose_action入口へ接続し、未承認proposalをpending traceへ保存する。status上のmodel_tool_selection_connectedはfalseのまま（通常chat loopによる自律選択はまだ未接続）。実測した両checkpoint（dc_m01_tiny.pt / dc_m01_tiny_best.pt）は語彙数26でJSON必須文字を欠くため、現在はdecoderがfail-closedとなる。通常chat/tool selectionや実proposal生成は未接続。VirtualLinuxPolicyStoreとproviderのvirtual_linux_plan / virtual_linux_policyを接続し、policy判定とallowlist/denylist切替ができる。execution_enabled=false、os_sandbox_status=unverifiedをpolicy store側でも固定する。
 
-完了条件: 未見のコード課題で構文・API・制御フロー・修正能力がベースラインを上回り、テスト結果で検証される。単なるByteTokenizer導入を理解達成と扱わない。
+隔離上の制約: 現環境はAndroid/PRoot。bwrap/nsjailはこの実行層で確認できず、Landlock syscallの存在だけでは隔離成功と認定できなかった。PRoot内での試験は許可workspace外のファイル読取を防げなかったため、PRootを安全境界として扱わない。P0ではlogical command broker / isolated workspace policyまでとし、未検証の任意コード実行を提供しない。
+
+完了条件: proposalの生成・拒否・pending traceとhost承認/検証が追跡可能。Virtual Linuxのpolicy toggleと拒否動作がテストされる。実行機能は後段のOS隔離合格まで無効のまま。
+
+### P1 — Native language/code learning
+
+**目的:** Python / Java / Rustを初期から混合して学び、言語・コード構造の汎化を評価した後、C/C++を導入する。
+
+実装項目:
+
+1. Stage AはPython + Java + Rustを初期から同時混合する。各code fragmentを個別に言語識別し、データ全体/入力単位のbyte proportionを予測対象にする。割合はUTF-8 bytesを基準にし、fragment件数だけの割合と混同しない。
+2. Stage BではCとC++を同時に混ぜるが、学習に露出するラベルはCのみ。C++はtrain/valid/testのmodel-visible targetではunknownとして扱い、真の言語は別のevaluation sidecarに隔離する。
+3. C++ holdoutは最低20件・未見問題で評価し、課題解決精度とunknownラベル判定の両方が90%以上の場合のみStage Cへ進む。Stage Cで初めてC++ラベルを追加する。これはカリキュラムの解禁条件であって、現在90%を達成したという意味ではない。
+4. 各課題はsyntax / API / control-flow / debugging / reading / test design / refactoringへ段階的に拡張。言語識別だけでコード理解達成としない。
+5. Webからの練習課題候補はExercismの各language trackとproblem-specificationsを最初の索引候補にする。track単位でライセンスが異なるため、実際に取り込むファイルごとにsource URL / license / hash / version / splitを記録し、未確認ライセンスの本文・testをコピーしない。独自作成・適法な派生問題も併用する。
+6. train/valid/testは問題ID・原題・類似テンプレート単位で分離し、同じ問題の言い換えがholdoutに漏れないようにする。難易度は解答精度と誤答の種類を基に少しずつ上げる。
+7. write_curriculum_splits()でSFT用JSONLとground-truth language sidecarを分離する。現行train_sft.pyのprompt/completion形式を使い、隠すべきC++真値がSFT側に混入しないようにする。
+
+現状: language_curriculum.pyにStage A/B/C、UTF-8 byte比例、C++ unknown withholding、90%/最低20件の昇格判定、provenance、atomic split writerを追加済み。実際の外部課題データの取り込み、モデル学習、90%達成は未実施。
+
+完了条件: 複数task familyのblind holdoutで解答と説明が安定し、Python/Java/Rust混合およびC/C++のlabel withholdingが再現可能。実行コードの評価はP6の隔離済みrunnerが使えるまでは静的/GPT・host評価に限定する。
 
 ### P2 — Visual structured learningを同じGRUへ接続する
 
-**目的:** 画像を文章に置換するだけでなく、contour / region / layer / palette / spatial relationを同一GRUで予測できるようにする。
+**目的:** contour / region / layer / palette / spatial relationを同一GRUで予測する。
 
 実装項目:
 
-1. SceneGraph schema v2: LAYER / PALETTE / CONTOUR / REGIONと参照整合性、z-order、visibility、opacityを保持。
-2. 決定的SVG rendererと旧schema v1 reader。
-3. 固定seedのsynthetic scene generator、正確なregion/contour/layer/palette labels、dataset fingerprint。
-4. RGB rasterizerとcompact structured target encoder。
-5. `TinyCharGRU.forward_image_tokens`: visual patch adapter → **同じGRU** → 共有text vocabulary head。
-6. visual structure training stepを既存GRUへ接続し、structured target lossで勾配がGRUと共有output headへ戻ることを検証。
-7. train/validのseed分離、scene complexity別評価、image→structure→rendererのcycle consistencyを測る。
-8. 後段でflat/line/shadow/highlight、複数物体、遮蔽、隣接/包含、自然な輪郭へ拡張。
+1. SceneGraph schema v2: LAYER / PALETTE / CONTOUR / REGIONと参照整合性、z-order、visibility、opacity。
+2. deterministic SVG rendererとschema v1 reader。
+3. 固定seed synthetic scene generator、正確なlabels、atomic JSONL writer、fingerprint。
+4. RGB rasterizerとstructured target encoder。
+5. TinyCharGRU.forward_image_tokens: visual patch adapter → **同じGRU** → shared text vocabulary head。
+6. visual structured training step。勾配がGRUとshared output headへ戻ることを検証。
+7. PADを除いたtoken accuracy、per-sample exact sequence accuracy、複雑度/seed別holdoutを測る。evaluationはoptimizer updateを行わず、開始時のtrain/eval modeを復元する。
+8. image→structure→render cycle consistencyを追加し、複数物体・遮蔽・隣接/包含・自然輪郭へ段階拡張する。
 
-現状: 2026-11-13に1〜6の実装経路とunit smoke testsを追加。12 train / 4 validationの別seedによる3 epoch micro-smokeでvalidation lossは5.5602→4.7147へ低下した（`reports/visual_structured_smoke_20261113.json`）。これは小さな合成分布上の学習経路確認であり、広いholdout品質・再描画評価は未完了。旧TinyCharGRU checkpointは上書きしない。
+現状: SceneGraph v2〜共有GRU training pathと小規模12/4・3 epoch micro-smokeは実装済み。validation loss 5.5602→4.7147は小規模合成分布のsmokeに限られる。evaluate_visual_batch()のmasked token/exact sequence metricsを追加したが、meaningful-scale training・広い未見seed評価・再描画cycle consistencyは未完了。checkpointは昇格していない。
 
-完了条件: 未見seedの画像から領域/輪郭/レイヤーを一定品質で予測し、再描画の構造一致を評価できる。単発のgradient smoke testを視覚理解達成としない。
+完了条件: 十分なholdout seed/shape/occlusionで構造出力と再描画を評価できる。単発のgradient/mini-batch smokeを視覚理解達成としない。
 
 ### P3 — Effective NeuronをNative modelの状態経路へ統合する
 
-**目的:** 独立CPUプロトタイプを、モデルが読み書きできる検証可能なメモリ状態へ進める。
+**目的:** 独立CPU prototypeを、モデルが読み書きできる検証可能なメモリ状態へ進める。
 
 実装項目:
 
 1. CPU SoA/CSR referenceとDense parityを維持。
 2. topology fingerprint付きsnapshotとfull-model manifestを区別。GRU weights / tokenizer / optimizer / Workbench / TaskTree / Effective Neuron stateの復元順序を定義。
-3. Native GRU hidden stateとlogical neuron stateを混同せず、adapter/typed memory operationで明示的に接続。
+3. Native GRU hidden stateとlogical neuron stateを混同せず、adapter/typed memory operationで接続。
 4. model-generated memory proposalはread-onlyから開始し、host validation後にactivate/suppress/connect/reweightを実行。
 5. memory read/write前後のversion、evidence、budget、rollbackを追跡。
 6. promptへ記憶を文字列挿入する経路とnative-state memory経路を同一taskで比較。
 
 現状: CPU reference・event/dense/auto・snapshot persistenceは存在するが、GRU hidden state/自律memory action loopへの接続は未実装。
 
-完了条件: 同一入力・同一seedでdense baselineと比較でき、記憶の更新・復元・rollback・再開が再現可能。品質を維持しながら状態参照やデータ移動の実測削減を示す。
+完了条件: 同一入力・同一seedでDense baselineと比較でき、記憶の更新・復元・rollback・再開が再現可能。
 
-### P4 — Dynamic activation / topology learning / MoE ablation
+### P4 — Language understanding / utterance / semantic decomposition / demo learning
+
+**目的:** コードだけでなく自然言語の意図・意味構造・発話を獲得し、デモされた行動過程を再利用可能な記憶へ圧縮する。
+
+言語能力:
+
+1. utterance generation、質問理解、意図/制約抽出、意味単位への分解、曖昧性と前提の検知、要約/説明/応答構成を学習。
+2. Web検索で取得した文章を、支持あり / 反証あり / 情報不足 / 複数ソース不一致 / 時点依存に区分。出典・具体的根拠・発行/更新日・確信度・保留を同時に出力する。文章の断定口調だけを真偽ラベルの根拠にしない。
+3. 一次情報と二次情報、複数独立ソース、矛盾、古い情報、誘導文・prompt injectionを含む未見資料で汎化を評価。Web本文はuntrusted dataとして扱う。
+4. 課題取得→反復解答→外部評価→誤り分類→少し難しい課題、の順に進める。学習素材とblind holdoutのsource/claimを分離する。
+
+Demo learning / process snapshot:
+
+1. 最初はhost/teacherが与える一回の検証済みデモtrace（P0のread-only searchまたはP6の隔離runner内の行動）を提示し、goal / action / observation / result / evidence / state deltaを記録する。隠れたchain-of-thoughtを保存するのではなく、観測可能な操作列・状態変化・根拠を記録する。
+2. デモを見たモデルが初回snapshot captureを自発提案できるよう、snapshot proposalを学習候補に追加する。最初の取得はhostがschema・容量・対象scopeを検証し、モデルだけでsnapshot権限を拡張できない。
+3. snapshotは全token/全iterationではなく、開始時・重要な判断点・state delta・成功/失敗境界などのeventで取得する。重複snapshotはhash/content/topologyでdeduplicateする。
+4. 回答が安定するまでの暫定snapshotを保持し、独立した複数のholdout windowで成功率・再現率・回帰が安定したら、重複状態をconsolidateし有用な少数snapshotを残す。
+5. 取得数だけに報酬を与えない。検証済み品質改善をR_qualityとし、予算超過snapshotに R_k = R_quality * exp(-lambda * max(0, k - k_target)) - beta * redundancy - gamma * storage_cost の減衰/費用を適用。実際のlambda/beta/gammaはablationで決め、snapshotがholdoutの改善またはrollback安全性を示した場合だけ正の報酬を与える。
+6. 初回snapshotの自発取得はmodel proposalとhost approvalの組で評価し、過剰取得・重複・低情報snapshot・holdout劣化を負の事例として学習する。
+
+現状: demo snapshot retention/utility reward、自然言語能力、web evidence truth/suspicion benchmarkは計画段階。P3のNative state bridgeとP0 traceが揃った後に実装する。
+
+完了条件: 未見のWeb資料で根拠付き判断・保留を行い、デモtraceから再現可能な行動手順を生成し、snapshotのutility/retention/rewardが数値で評価できる。
+
+### P5 — Dynamic activation / topology learning / MoE ablation
 
 **目的:** 活性率・接続・専門性を動的に制御し、必要な計算だけを選ぶ。
 
@@ -137,28 +165,27 @@
 4. Dense / Effective Neuron / MoE / MoE+Effective Neuronを同一seed・データ・compute budgetで比較。
 5. event schedulerとdense fallbackのcutoverを端末・graph規模別に測定し、固定の普遍閾値を主張しない。
 
-現状: `LatentExpertPool`はNative GRUへ接続されるが実験的。Effective Neuronの動的topology学習は未実装。
+現状: LatentExpertPoolは実験的。Effective Neuronの動的topology学習は未実装。
 
 完了条件: task quality・active density・edge visits・wall p50/p95・CPU time・memory traffic・energy/thermalを揃えた比較結果がある。
 
-### P5 — Placement / backend execution / real isolation
+### P6 — Placement / backend execution / OS-enforced isolation
 
-**目的:** 論理メモリと実際のCPU/GPU/NPU bufferを結び、実測に基づいて最適な実行器を選ぶ。
+**目的:** 論理メモリとCPU/GPU/NPU bufferを結び、実測に基づいて実行器を選ぶ。P0の論理隔離を実OS境界へ置き換える。
 
 実装項目:
 
-1. `ResidentMemoryStore` / `TieredCognitiveMemory` / `ComputePlacementPlanner`の責務を固定し、必要なgeneration/version/dirty-range/transfer ledgerだけを追加。
-2. canonical ownerとdevice mirrorを区別し、実際のupload/download/sync完了後にだけmirror versionを更新。
+1. ResidentMemoryStore / TieredCognitiveMemory / ComputePlacementPlannerを再利用し、必要なgeneration/version/dirty-range/transfer ledgerだけ追加。
+2. canonical ownerとdevice mirrorを区別し、upload/download/sync完了後にのみmirror versionを更新。
 3. GPUはpersistent/tiled recurrent kernel、structured block sparseを候補にする。llvmpipeはGPU性能根拠にしない。
 4. NPUはAndroid app/native boundaryでQAIRT/HTP等の実API・shared buffer・permissionを検証。NNAPI reference CPUをNPU実行と呼ばない。
 5. backendごとにstartup / compute / transfer / sync / end-to-end / CPU time / memory / power / thermalを測る。
-6. sandboxはPRootやprofile値ではなく、Android isolatedProcess/別UIDまたは外部rootless container等のOS-enforced boundaryで設計。resource limitsとbroker allowlistを実測する。
+6. sandbox候補はAndroid isolatedProcess Service（別isolated UID・権限を持たないprocess、broker IPC）か、Linux namespaces + seccomp + rlimits/cgroupsを組み合わせたnsjail/bubblewrap等。環境が提供するkernel capability/権限を先に検査し、単一機能の存在だけで安全認定しない。
+7. workspace外へのread/write、symlink/path traversal、network、child process、fork bomb、CPU/RAM/time/output/file quota、signal/group cleanup、環境変数漏洩を攻撃テストする。
 
-現状: CPU reference、Vulkan/llvmpipe probe、OpenCL probe、resident buffer API、batch/fused primitivesは一部実装。物理NPU dispatch・OS-enforced sandboxは未完了。
+完了条件: 実backend dispatchが確認されるか、OS隔離外から越えられないこととquotaを実証する。P0の90% code benchmark gateも満たすまで教育用VMの実行権限を開放しない。
 
-完了条件: 実backend dispatchが確認され、transfer/sync込みのend-to-endでCPU baselineに対する優位または必要性がある。隔離境界の外から越えられないことをテストする。
-
-### P6 — Integrated evaluation / release gate
+### P7 — Integrated evaluation / release gate
 
 - 全task familyの固定holdout・regression suiteを用意。
 - model checkpoint / tokenizer / dataset / tool traces / memory snapshots / config / code revisionのlineageを記録。
@@ -168,70 +195,75 @@
 
 ## 4. 依存関係
 
-```text
-P0 Common cognition / tools / traces
- ├── P1 Native language & code learning
- └── P2 Visual structured learning
+~~~text
+P0 Common action contract / trace / logical Virtual Linux policy
+ ├── P1 Code curriculum (Python+Java+Rust → C+C++ blind-label stage)
+ └── P2 Visual structured learning (shared GRU)
        └── P3 Effective Neuron ↔ Native state bridge
-             ├── P4 Dynamic activation / MoE ablation
-             └── P5 Physical placement / backend / isolation
-                   └── P6 Integrated evaluation / release
-```
+             └── P4 Natural language / semantic decomposition / demo snapshots
+                   ├── P5 Dynamic activation / MoE ablation
+                   └── P6 Physical placement / backend / OS isolation
+                         └── P7 Integrated evaluation / release
+~~~
 
-P2のSceneGraph・synthetic curriculumはP0の全項目完了を待たずに並行開発できる。一方、モデル自律tool executionやmemory mutationはP0のtyped contract・approval・traceが整うまで有効化しない。
+P2のSceneGraph・synthetic curriculumはP0/P1の完了を待たず並行開発できる。P4のsnapshot learningはP3のstate bridgeとP0のverified traceを依存とする。P0の論理Virtual Linux policyと実際の任意コード実行は別段階であり、後者はP6のOS isolationと90% benchmarkの両方に依存する。
 
 ## 5. 現時点の進捗と今回の差分 (2026-11-13)
 
-### 完了/検証済みの足場
+### 実装・検証済みの足場
 
+- Git初期化: local branch main、initial source-only commit 550ccc1。448 tracked files / 約4.34 MiB。backups/、native build、caches、logs、memory history、checkpoints、model/database filesは.gitignore対象。remoteは未設定。
 - Native single-GRU方針、ByteTokenizer、SFT、既存checkpoint lineage。
-- SceneGraph schema v2、旧v1読み込み、layer/palette/contour/region validation、決定的SVG出力。
-- seed固定synthetic scene generator、atomic JSONL writer、SHA-256 fingerprint。
-- RGB rasterizer、contour/region/hierarchy/layer/palette structured target encoder。
-- `forward_image_tokens`が既存の同一GRUと共有text output headを使う経路、およびvisual batch training step。
-- visual training smokeでGRUとshared output headの双方に勾配更新が起きることを確認。さらに12/4件・別seedの3 epoch micro-runでvalidation loss低下を確認（品質一般化の証明ではない）。
+- P0: NativeActionDecoderをproviderの明示的propose_action経路へ接続。strict schema validation後にpending traceだけを記録する。モデルの自動tool selection・executionはfalse。
+- P0: VirtualLinuxPolicyStoreとprovider route virtual_linux_plan / virtual_linux_policyを追加。allowlist defaultとdenylist toggle、unknown/hard-denied/history/path traversal拒否をテスト。executionは常にfalse。
+- P0: input language registry = C / C++ / Rust / Shell / Python / Java / JavaScript / TypeScript / WebGPU/WGSL / mcaddon。初回network capabilityはreadonly search only。
+- P1: Stage A/B/C multilingual curriculum、UTF-8 byte proportion、C++ hidden label、evaluation sidecar separation、atomic train/valid/test writer。
+- P2: SceneGraph schema v2、旧v1 reader、seeded generator、RGB rasterizer、structured target encoder、同一GRU/shared text headのvisual training、masked token/exact sequence evaluation API。
+- P2 visual 12 train / 4 validation・3 epoch micro-smoke: validation loss 5.5602→4.7147。小さな合成分布のsmokeであり、広い理解性能の証明ではない。
 - Effective Neuron CPU reference / state snapshot / topology validation。
-- `VerifiedToolTraceStore` validates typed proposal, host decision, explicit verification and resource metrics; only accepted+executed+PASS+evidence traces become JSONL training samples. No live action trace is being collected yet.
-- TaskTree is now the sole MemoryReasoningCore workflow lifecycle. Workbench remains typed memory/evidence/proposal storage; its workflow summary and completion drive are derived read-only from TaskTree. `workbench_task_id` is retained as a deprecated alias to the TaskTree root for caller compatibility.
+- VerifiedToolTraceStore: only accepted+executed+PASS+evidence traces become training samples。
+- TaskTree is the sole MemoryReasoningCore workflow lifecycle; Workbench remains typed memory/evidence/proposal store.
 
 ### 未完了・未検証
 
-- Native Action Decoderのmodel-owned tool selection、traceからの学習、holdout evaluation。
-- visual structured learningのmeaningful-scale training、広い未見seed評価、image→structure→render cycle consistency。3 epoch micro-smokeは実施済み。
-- Effective NeuronとNative GRU hidden stateの接続、full checkpoint manifest。
-- Placement ledger、実GPU/NPU dispatch、OS-enforced sandbox。
-- MoE対Effective Neuronの同条件ablation。
+- Native Action Decoderの通常chat loopからの自律選択。両現行checkpointはvocab26でJSON記号がなくproposal生成不可。単一GRUを保ったtokenizer/output-head拡張と再学習、承認済みaction execution/verification、実trace学習。
+- P1: 外部問題dataset収集、実SFT、Python/Java/Rustの混合汎化、C/C++ blind evaluation、90%達成。
+- P2: meaningful-scale visual training、広い未見seed評価、image→structure→render cycle consistency。
+- P3: Effective NeuronとNative GRU hidden stateの接続、full checkpoint manifest。
+- P4: Natural language understanding/utterance/semantic decomposition、Web truth/suspicion benchmark、demo process snapshot learning。
+- P5: MoE対Effective Neuronの同条件ablation。
+- P6: placement ledger、実GPU/NPU dispatch、OS-enforced sandbox/virtual Linux execution。
+- P7: integrated evaluation/release.
 
-### 変更ファイル (今回)
+### 2026-11-13今回の主な変更ファイル
 
-- `src/foundations/graphics/scene_graph.py`
-- `src/foundations/graphics/synthetic_dataset.py`
-- `src/ai/native/model.py`
-- `src/ai/native/visual_training.py`
-- `src/foundations/memory/reasoning.py`
-- `src/foundations/memory/workbench.py`
-- `src/ai/external/dcm_memory_runtime.py`
-- `src/foundations/execution/actions.py`
-- `src/foundations/execution/trace_store.py`
-- `tests/test_scene_graph.py`
-- `tests/test_synthetic_scene_dataset.py`
-- `tests/test_native_visual_training.py`
-- `tests/test_memory_reasoning.py`
-- `tests/test_qwen35_memory_runtime.py`
-- `tests/test_agent_actions.py`
-- `tests/test_execution_trace_store.py`
-- `docs/ACTIVE_PATH.md` と各track/master計画・監査文書
-- `reports/visual_structured_smoke_20261113.json`
-
-変更前のソース・文書・テストは`backups/20261113-pre-schedule-consolidation/project-source-before.tar.gz`へ保存済み。
+- .gitignore
+- src/ai/native/action_decoder.py
+- src/ai/native/provider.py
+- src/ai/native/language_curriculum.py
+- src/ai/native/visual_training.py
+- src/foundations/execution/virtual_linux.py
+- configs/virtual_linux_policy.json
+- tests/test_native_action_decoder.py
+- tests/test_native_action_provider.py
+- tests/test_language_curriculum.py
+- tests/test_virtual_linux_policy.py
+- tests/test_virtual_linux_provider.py
+- tests/test_native_visual_training.py
+- docs/2026-11-13_language-virtual-linux-demo-learning-plan.md
+- docs/ACTIVE_PATH.md
+- master plan and reconciliation update
 
 ## 6. 次に実装する順
 
-1. P0: 既存`SafeAgentActionGateway`のJSON Schema proposal contractへ将来のNative Action Decoderを接続し、host validation・approval・traceを通す。モデル自身に実行権限を与えない。
-2. P0/P1: verified tool tracesのtask family・holdout evaluatorを作り、既存SFTへ統合。
-3. P1: Python/code task familyを追加し、ByteTokenizerでの学習・評価を行う。
-4. P2: visual structured taskを複数epoch学習し、未見seedとcycle consistencyで評価。
+1. P0: 実測済みのvocab26 checkpointに対し、単一GRUを維持したByteTokenizer/embedding-output-head拡張と再学習を設計・比較。tokenizer migration後にproposal precision / schema-valid rate / rejection reasonを評価してからautomatic model selectionを検討。
+2. P1: Exercism等のlicense/provenanceを確認した課題を少量収集し、Stage A mixed datasetをtrain/valid/testに分離してbaseline学習・評価。次にStage B C/C++ blind-label datasetを作る。
+3. P2: evaluate_visual_batch()を使用し、seed/shape complexityを増やしたheldout evaluationを実施。cycle consistencyを追加。
+4. P0/P6: OS-isolation backend候補をAndroid isolatedProcess / nsjail / bubblewrapで比較し、実環境で外部read/write・network・resource quota・child process containmentを検証できるまでcode executionは無効のまま。
 5. P3: Effective Neuron typed memory adapterとfull checkpoint manifest。
-6. P5: 既存ResidentMemoryStoreを使ったplacement ledgerと実backend dispatch。
+6. P4: semantic decomposition・evidence-based truth/suspicion・demo snapshot proposal/retention/reward decay。
+7. P5: dynamic activation / topology / MoE ablation。
+8. P6: physical placement / backend and OS-enforced execution.
+9. P7: integrated benchmark / security / migration / release gate。
 
 各段階でテスト・既存provider・checkpoint互換を検証してから次へ進む。GPU/NPU/PIM・自律実行・自己改変は、実行環境と安全ゲートが満たされるまで設定だけで有効化しない。

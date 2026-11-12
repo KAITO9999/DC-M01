@@ -346,3 +346,45 @@ Compatibility: `workbench_task_id` remains temporarily as an alias to the TaskTr
 - Termux emitted an inaccessible `/vendor/lib64/libSNPE.so` linker warning and a multiprocessing `fork()` deprecation warning. Tests still passed. This is not evidence of an operational NPU backend.
 - No model checkpoint was saved/promoted and no autonomous tool execution was enabled.
 - The pre-change source/docs/tests snapshot is `backups/20261113-pre-schedule-consolidation/project-source-before.tar.gz` (SHA-256: `1ec812d85a2281d94cb131994f7cdf4a552263ce9aa9d4e2f0341e79b79529e1`). The repository had no Git metadata, so this archive is the rollback baseline for this work.
+
+## 16. P0–P2 action contract, language curriculum, Virtual Linux policy and demo-learning schedule (2026-11-13)
+
+### P0 — Explicit model proposal and logical command boundary
+
+- Added src/ai/native/action_decoder.py and connected it to NativeProviderSession through the explicit propose_action request. The decoder checks whether the active tokenizer represents the JSON protocol; both current checkpoints were measured at vocab26 and lack required JSON punctuation, so the decoder currently fails closed before inference.
+- A valid proposal is schema-validated through SafeAgentActionGateway and appended to VerifiedToolTraceStore as pending, executed=false, UNVERIFIED. This route does not autonomously invoke itself from normal chat, approve the proposal, execute it, or create a PASS training example.
+- Added src/foundations/execution/virtual_linux.py and configs/virtual_linux_policy.json. The provider now exposes virtual_linux_plan and virtual_linux_policy for policy decisions and allowlist/denylist switching. Default policy is allowlist; denylist mode still requires a known command and retains immutable hard-deny entries.
+- Command classification rejects shell control characters/operators, command substitution, direct shell interpreters, history commands, privilege escalation, network clients, destructive commands, absolute/home paths, parent traversal and sensitive host paths. policy_allowed=true is only a future runner eligibility decision; execution_allowed=false remains invariant.
+- Added an input-language registry for C/C++/Rust/Shell/Python/Java/JavaScript/TypeScript/WebGPU-WGSL/mcaddon. The registry is not a claim that all languages are already learned or executable. First external access remains read-only search.
+
+### Isolation decision and runtime evidence
+
+- The local environment is Android 16 under PRoot. bwrap and nsjail were not detected in the invoked execution layer. A Landlock ABI probe alone did not prove confinement; a PRoot-backed filesystem test still read a file outside the proposed workspace. Thus PRoot and the logical workspace cannot be called a security boundary.
+- We deliberately did not add arbitrary process execution. The policy object itself rejects any attempt to set execution_enabled=true or claim os_sandbox_status=verified.
+- Future candidate comparison: Android isolatedProcess Service provides a separate low-privilege app process/broker boundary; bubblewrap constructs an explicit mount-namespace filesystem view; nsjail combines namespaces, seccomp-BPF and resource controls; Landlock is an additional filesystem/network rights restriction and does not replace process/resource isolation. Candidate documentation: Android Service manifest (android:isolatedProcess), https://developer.android.com/guide/topics/manifest/service-element#isolated ; bubblewrap, https://github.com/containers/bubblewrap ; nsjail, https://github.com/google/nsjail ; Linux Landlock, https://docs.kernel.org/userspace-api/landlock.html . Availability, privilege and kernel support must be tested in the actual deployment environment before selection.
+- The execution gate requires both major-task-family blind code accuracy at or above 90% and demonstrated OS-level filesystem/process/network/resource isolation. Neither condition substitutes for the other.
+
+### P1 — Code language curriculum
+
+- Added src/ai/native/language_curriculum.py. Stage A mixes Python, Java and Rust from the beginning and includes UTF-8 byte proportions in train-visible targets.
+- Stage B introduces C and C++ together but exposes only the C label; C++ is mapped to unknown in all model-visible labels. Ground-truth language is stored in an evaluation sidecar, not the SFT JSONL. Stage C exposes C++ only after both task correctness and unknown-label judgement pass the blind holdout gate (default 90%, at least 20 samples).
+- The SFT writer atomically emits train/valid/test datasets and separate evaluation sidecars. No external Exercism source content has yet been copied into the repository or dataset. Exercism is only the initial candidate index; track repositories have distinct license terms, so each actual source file and exercise must be checked independently for license/provenance before ingestion.
+- No model training has started and no 90% generalization result is claimed. Both current action-decoder checkpoints were directly inspected: vocab size 26 and missing JSON protocol punctuation; current proposal generation is therefore unavailable until a tokenizer/output-head migration and retraining are validated.
+
+### P2 — Visual evaluation contract
+
+- src/ai/native/visual_training.py now includes a no-gradient evaluate_visual_batch() that excludes PAD tokens from token accuracy, computes per-sample exact sequence accuracy, and restores the model's initial train/eval mode.
+- This evaluator uses the existing single GRU / shared text output head. It adds no second recurrent model and does not promote a checkpoint.
+- Visual learning remains at the synthetic micro-smoke level (12 train / 4 validation, 3 epochs; validation loss 5.5602 to 4.7147). Meaningful-scale training, held-out seed/shape generalization and image-to-structure-to-render cycle consistency remain open.
+
+### Schedule migration
+
+- The master plan now inserts P4 after Effective Neuron integration (P3): natural-language understanding/utterance/semantic decomposition, web evidence truth/suspicion generalization, and demonstration-based process snapshot learning.
+- Demo records are restricted to observable goal/action/observation/result/evidence/state deltas, not hidden chain-of-thought. First-snapshot self-proposal, host-side approval, event-driven capture, deduplication, stability-based retention/consolidation and reward decay with redundancy/storage penalties are planned but not yet implemented.
+- Former P4 Dynamic Activation/MoE becomes P5; former P5 Placement/Backend/OS Isolation becomes P6; former P6 Integrated Evaluation becomes P7.
+- Detailed schedule: docs/2026-11-13_master-implementation-plan.md and docs/2026-11-13_language-virtual-linux-demo-learning-plan.md.
+
+### Current focused validation
+
+- python -m unittest tests.test_virtual_linux_policy tests.test_virtual_linux_provider tests.test_native_action_decoder tests.test_native_action_provider tests.test_native_provider_budget tests.test_language_curriculum tests.test_native_visual_training -q: 37 tests passed.
+- Full-suite, compileall and Ruff validation for the current revision remain pending.

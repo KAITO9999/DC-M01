@@ -40,3 +40,8 @@ native/**/target/
 
 # External feedback can contain reviewer identity and private notes
 /data/external_evaluation/*.jsonl
+
+# Track only the policy/workspace contract note; ignore generated workspace contents
+!/workspace/
+!/workspace/virtual_linux/
+!/workspace/virtual_linux/README.md

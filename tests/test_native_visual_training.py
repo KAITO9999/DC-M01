@@ -9,10 +9,24 @@ from src.ai.native.model import ByteTokenizer, TinyCharGRU
 from src.ai.native.visual_training import (
     build_visual_batch,
     encode_visual_target,
+    evaluate_visual_batch,
     rasterize_synthetic_scene,
     train_visual_batch,
 )
 from src.foundations.graphics.synthetic_dataset import iter_synthetic_scenes
+
+
+class ControlledVisualModel(torch.nn.Module):
+    multimodal_enabled = True
+
+    def __init__(self, logits):
+        super().__init__()
+        self.logits = logits
+        self.called_in_training = []
+
+    def forward_image_tokens(self, images):
+        self.called_in_training.append(self.training)
+        return self.logits.to(images.device)
 
 
 class NativeVisualTrainingTests(unittest.TestCase):
@@ -58,6 +72,40 @@ class NativeVisualTrainingTests(unittest.TestCase):
         sample["labels"]["regions"] = sample["labels"]["regions"] * 100
         with self.assertRaisesRegex(ValueError, "patch sequence"):
             build_visual_batch([sample], ByteTokenizer(), patch_size=32)
+
+    def test_evaluation_masks_padding_and_restores_training_state(self):
+        targets = torch.tensor([[1, 2, 0], [2, 1, 0]], dtype=torch.long)
+        logits = torch.zeros((2, 3, 4))
+        logits[0, 0, 1] = 5
+        logits[0, 1, 2] = 5
+        logits[0, 2, 3] = 5  # masked padding is deliberately predicted incorrectly
+        logits[1, 0, 2] = 5
+        logits[1, 1, 3] = 5  # one supervised error
+        logits[1, 2, 3] = 5
+        model = ControlledVisualModel(logits)
+        model.train()
+        metrics = evaluate_visual_batch(model, torch.zeros((2, 3, 8, 8)), targets)
+        self.assertEqual(metrics["token_count"], 4)
+        self.assertEqual(metrics["token_correct"], 3)
+        self.assertEqual(metrics["token_accuracy"], 0.75)
+        self.assertEqual(metrics["exact_sequence_correct"], 1)
+        self.assertEqual(metrics["exact_sequence_accuracy"], 0.5)
+        self.assertFalse(model.called_in_training[-1])
+        self.assertTrue(model.training)
+        self.assertFalse(metrics["optimizer_step"])
+
+    def test_evaluation_restores_eval_state_when_started_in_eval(self):
+        targets = torch.tensor([[1, 0]], dtype=torch.long)
+        logits = torch.tensor([[[0.0, 1.0, 0.0], [0.0, 1.0, 0.0]]])
+        model = ControlledVisualModel(logits)
+        model.eval()
+        evaluate_visual_batch(model, torch.zeros((1, 3, 8, 8)), targets)
+        self.assertFalse(model.training)
+
+    def test_evaluation_rejects_empty_supervision(self):
+        model = ControlledVisualModel(torch.zeros((1, 2, 4)))
+        with self.assertRaisesRegex(ValueError, "supervised token"):
+            evaluate_visual_batch(model, torch.zeros((1, 3, 8, 8)), torch.zeros((1, 2), dtype=torch.long))
 
 
 if __name__ == "__main__":

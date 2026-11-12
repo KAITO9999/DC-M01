@@ -67,9 +67,11 @@ def rasterize_synthetic_scene(sample: Mapping[str, Any], *, output_size: int = C
     labels = sample["labels"]
     canvas_meta = labels.get("canvas", {})
     source_width, source_height = canvas_meta.get("width"), canvas_meta.get("height")
-    if (isinstance(source_width, bool) or not isinstance(source_width, int)
-            or isinstance(source_height, bool) or not isinstance(source_height, int)
-            or source_width < 1 or source_height < 1):
+    if (
+        isinstance(source_width, bool) or not isinstance(source_width, int)
+        or isinstance(source_height, bool) or not isinstance(source_height, int)
+        or source_width < 1 or source_height < 1
+    ):
         raise ValueError("sample canvas dimensions are invalid")
     regions, palette = labels.get("regions"), labels.get("palette")
     if not isinstance(regions, list) or not isinstance(palette, Mapping):
@@ -168,17 +170,27 @@ def build_visual_batch(
     )
 
 
-def train_visual_batch(
-    model: Any, images: torch.Tensor, targets: torch.Tensor, optimizer: torch.optim.Optimizer,
-) -> dict[str, Any]:
+def _validate_visual_tensors(model: Any, images: torch.Tensor, targets: torch.Tensor) -> None:
     if not bool(getattr(model, "multimodal_enabled", False)):
         raise ValueError("model multimodal image path must be enabled")
-    if not isinstance(images, torch.Tensor) or images.ndim != 4:
+    if not isinstance(images, torch.Tensor) or images.ndim != 4 or images.shape[1] != 3:
         raise ValueError("images must be a [batch, 3, height, width] tensor")
-    if not isinstance(targets, torch.Tensor) or targets.dtype != torch.long or targets.ndim != 2:
+    if (
+        not isinstance(targets, torch.Tensor)
+        or targets.dtype != torch.long
+        or targets.ndim != 2
+    ):
         raise ValueError("targets must be a [batch, patch_sequence] torch.long tensor")
     if targets.shape[0] != images.shape[0] or targets.device != images.device:
         raise ValueError("images and targets must share batch size and device")
+    if targets.shape[1] < 1 or images.shape[0] < 1:
+        raise ValueError("visual evaluation batch must not be empty")
+
+
+def train_visual_batch(
+    model: Any, images: torch.Tensor, targets: torch.Tensor, optimizer: torch.optim.Optimizer,
+) -> dict[str, Any]:
+    _validate_visual_tensors(model, images, targets)
     model.train()
     optimizer.zero_grad(set_to_none=True)
     logits = model.forward_image_tokens(images)
@@ -204,6 +216,45 @@ def train_visual_batch(
     }
 
 
+def evaluate_visual_batch(model: Any, images: torch.Tensor, targets: torch.Tensor) -> dict[str, Any]:
+    """Evaluate masked token and exact-sequence accuracy without updating model state."""
+    _validate_visual_tensors(model, images, targets)
+    previous_training = bool(getattr(model, "training", False))
+    try:
+        model.eval()
+        with torch.inference_mode():
+            logits = model.forward_image_tokens(images)
+            if not isinstance(logits, torch.Tensor) or logits.ndim != 3:
+                raise ValueError("visual model logits must be [batch, sequence, vocabulary]")
+            if tuple(logits.shape[:2]) != tuple(targets.shape):
+                raise ValueError("target sequence must match the visual patch sequence")
+            if bool((targets < 0).any().item()) or bool((targets >= logits.shape[-1]).any().item()):
+                raise ValueError("visual target contains token IDs outside the model vocabulary")
+            mask = targets.ne(PAD_ID)
+            token_count = int(mask.sum().item())
+            if token_count < 1:
+                raise ValueError("visual target must contain at least one supervised token")
+            predictions = logits.argmax(dim=-1)
+            correct = predictions.eq(targets) & mask
+            token_correct = int(correct.sum().item())
+            exact_rows = predictions.eq(targets) | ~mask
+            exact_per_sample = exact_rows.all(dim=1)
+            return {
+                "token_count": token_count,
+                "token_correct": token_correct,
+                "token_accuracy": token_correct / token_count,
+                "exact_sequence_correct": int(exact_per_sample.sum().item()),
+                "exact_sequence_accuracy": float(exact_per_sample.float().mean().item()),
+                "batch_size": int(images.shape[0]),
+                "shared_gru_used": True,
+                "shared_text_output_head_used": True,
+                "optimizer_step": False,
+            }
+    finally:
+        model.train(previous_training)
+
+
 __all__ = [
-    "build_visual_batch", "encode_visual_target", "rasterize_synthetic_scene", "train_visual_batch",
+    "build_visual_batch", "encode_visual_target", "evaluate_visual_batch",
+    "rasterize_synthetic_scene", "train_visual_batch",
 ]
