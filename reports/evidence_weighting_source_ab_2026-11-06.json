@@ -1,0 +1,250 @@
+{
+  "dataset": {
+    "train_rows": 80,
+    "proxy_rows": 10,
+    "untouched_test_rows": 10,
+    "source_quality_history": {
+      "teacher-a": {
+        "source_id": "teacher-a::v1",
+        "alpha": 39.0,
+        "beta": 3.0,
+        "observations": 40,
+        "probability_correct": 0.9285714285714286,
+        "variance": 0.0015424774560987185
+      },
+      "teacher-b": {
+        "source_id": "teacher-b::v1",
+        "alpha": 23.0,
+        "beta": 19.0,
+        "observations": 40,
+        "probability_correct": 0.5476190476190477,
+        "variance": 0.005761219216368718
+      }
+    },
+    "synthetic_corruption_by_source": {
+      "teacher-a": {
+        "rows": 40,
+        "corrupted": 2
+      },
+      "teacher-b": {
+        "rows": 40,
+        "corrupted": 16
+      }
+    }
+  },
+  "outputs": [
+    {
+      "variant": "uniform_replay",
+      "seed": 20261110,
+      "steps": 30,
+      "initial": {
+        "loss": 3.2818751335144043,
+        "exact": 0,
+        "count": 10,
+        "accuracy": 0.0
+      },
+      "final": {
+        "loss": 3.2745113372802734,
+        "exact": 0,
+        "count": 10,
+        "accuracy": 0.0
+      },
+      "accepted_weight_updates": 0,
+      "mean_weight_spread": 0.0,
+      "elapsed_seconds": 0.6552051560138352,
+      "test_loss_improvement_per_second": 0.011238916798107991
+    },
+    {
+      "variant": "fast_evidence",
+      "seed": 20261110,
+      "steps": 30,
+      "initial": {
+        "loss": 3.2818751335144043,
+        "exact": 0,
+        "count": 10,
+        "accuracy": 0.0
+      },
+      "final": {
+        "loss": 3.274506092071533,
+        "exact": 0,
+        "count": 10,
+        "accuracy": 0.0
+      },
+      "accepted_weight_updates": 30,
+      "mean_weight_spread": 0.5074835742996425,
+      "elapsed_seconds": 0.7027046869916376,
+      "test_loss_improvement_per_second": 0.010486683210295404
+    },
+    {
+      "variant": "verified_meta",
+      "seed": 20261110,
+      "steps": 30,
+      "initial": {
+        "loss": 3.2818751335144043,
+        "exact": 0,
+        "count": 10,
+        "accuracy": 0.0
+      },
+      "final": {
+        "loss": 3.274614095687866,
+        "exact": 0,
+        "count": 10,
+        "accuracy": 0.0
+      },
+      "accepted_weight_updates": 30,
+      "mean_weight_spread": 0.2582747230601131,
+      "elapsed_seconds": 2.0109853640024085,
+      "test_loss_improvement_per_second": 0.0036106865601879088
+    },
+    {
+      "variant": "uniform_replay",
+      "seed": 20261111,
+      "steps": 30,
+      "initial": {
+        "loss": 3.291142225265503,
+        "exact": 0,
+        "count": 10,
+        "accuracy": 0.0
+      },
+      "final": {
+        "loss": 3.2827341556549072,
+        "exact": 0,
+        "count": 10,
+        "accuracy": 0.0
+      },
+      "accepted_weight_updates": 0,
+      "mean_weight_spread": 0.0,
+      "elapsed_seconds": 0.618704479013104,
+      "test_loss_improvement_per_second": 0.013589799162287336
+    },
+    {
+      "variant": "fast_evidence",
+      "seed": 20261111,
+      "steps": 30,
+      "initial": {
+        "loss": 3.291142225265503,
+        "exact": 0,
+        "count": 10,
+        "accuracy": 0.0
+      },
+      "final": {
+        "loss": 3.2827086448669434,
+        "exact": 0,
+        "count": 10,
+        "accuracy": 0.0
+      },
+      "accepted_weight_updates": 30,
+      "mean_weight_spread": 0.5397717354671363,
+      "elapsed_seconds": 0.5985727609950118,
+      "test_loss_improvement_per_second": 0.014089482429070727
+    },
+    {
+      "variant": "verified_meta",
+      "seed": 20261111,
+      "steps": 30,
+      "initial": {
+        "loss": 3.291142225265503,
+        "exact": 0,
+        "count": 10,
+        "accuracy": 0.0
+      },
+      "final": {
+        "loss": 3.2826437950134277,
+        "exact": 0,
+        "count": 10,
+        "accuracy": 0.0
+      },
+      "accepted_weight_updates": 30,
+      "mean_weight_spread": 0.38933291098857326,
+      "elapsed_seconds": 2.0728639579901937,
+      "test_loss_improvement_per_second": 0.004099849495340301
+    },
+    {
+      "variant": "uniform_replay",
+      "seed": 20261112,
+      "steps": 30,
+      "initial": {
+        "loss": 3.2369284629821777,
+        "exact": 0,
+        "count": 10,
+        "accuracy": 0.0
+      },
+      "final": {
+        "loss": 3.2293553352355957,
+        "exact": 0,
+        "count": 10,
+        "accuracy": 0.0
+      },
+      "accepted_weight_updates": 0,
+      "mean_weight_spread": 0.0,
+      "elapsed_seconds": 0.6242292179958895,
+      "test_loss_improvement_per_second": 0.012131966156431818
+    },
+    {
+      "variant": "fast_evidence",
+      "seed": 20261112,
+      "steps": 30,
+      "initial": {
+        "loss": 3.2369284629821777,
+        "exact": 0,
+        "count": 10,
+        "accuracy": 0.0
+      },
+      "final": {
+        "loss": 3.229318857192993,
+        "exact": 0,
+        "count": 10,
+        "accuracy": 0.0
+      },
+      "accepted_weight_updates": 30,
+      "mean_weight_spread": 0.5195194961883125,
+      "elapsed_seconds": 0.6775791670079343,
+      "test_loss_improvement_per_second": 0.011230578151903928
+    },
+    {
+      "variant": "verified_meta",
+      "seed": 20261112,
+      "steps": 30,
+      "initial": {
+        "loss": 3.2369284629821777,
+        "exact": 0,
+        "count": 10,
+        "accuracy": 0.0
+      },
+      "final": {
+        "loss": 3.2295055389404297,
+        "exact": 0,
+        "count": 10,
+        "accuracy": 0.0
+      },
+      "accepted_weight_updates": 30,
+      "mean_weight_spread": 0.4097275853157265,
+      "elapsed_seconds": 2.0936468220024835,
+      "test_loss_improvement_per_second": 0.0035454518707450085
+    }
+  ],
+  "aggregates": {
+    "uniform_replay": {
+      "mean_final_test_loss": 3.2622002760569253,
+      "mean_final_test_accuracy": 0.0,
+      "mean_elapsed_seconds": 0.6327129510076096,
+      "mean_loss_improvement_per_second": 0.012320227372275715,
+      "mean_accepted_weight_updates": 0.0
+    },
+    "fast_evidence": {
+      "mean_final_test_loss": 3.2621778647104898,
+      "mean_final_test_accuracy": 0.0,
+      "mean_elapsed_seconds": 0.6596188716648612,
+      "mean_loss_improvement_per_second": 0.011935581263756686,
+      "mean_accepted_weight_updates": 30.0
+    },
+    "verified_meta": {
+      "mean_final_test_loss": 3.262254476547241,
+      "mean_final_test_accuracy": 0.0,
+      "mean_elapsed_seconds": 2.0591653813316952,
+      "mean_loss_improvement_per_second": 0.003751995975424406,
+      "mean_accepted_weight_updates": 30.0
+    }
+  },
+  "interpretation": "Synthetic source-grouped noisy-label stress test only. Historical source quality is simulated and must not be treated as real teacher reliability. The result does not establish general learning speed."
+}

@@ -1,0 +1,218 @@
+{
+  "benchmark": "bounded_symbolic_memory_layout",
+  "fixture_cases": 12,
+  "layouts": {
+    "bidirectional_chain": {
+      "generic_interpreter": {
+        "latency_ratio_specialized_over_generic_median": 0.21695375344671106,
+        "oracle_parity": 1.0,
+        "samples": 420,
+        "timing": {
+          "mean_ms": 2.5154081357142855,
+          "median_ms": 2.8597915,
+          "p95_ms": 2.990208
+        }
+      },
+      "labeled_accuracy": 1.0,
+      "mean_facts_scanned": 1.0,
+      "mean_verified_path_hops": 0.9714285714285714,
+      "oracle_parity": 1.0,
+      "samples": 420,
+      "timing": {
+        "mean_ms": 0.5521831404761905,
+        "median_ms": 0.6204425,
+        "p95_ms": 0.66099
+      }
+    },
+    "conflict_adjacent": {
+      "generic_interpreter": {
+        "latency_ratio_specialized_over_generic_median": 0.2623501632622256,
+        "oracle_parity": 1.0,
+        "samples": 420,
+        "timing": {
+          "mean_ms": 2.561213895238095,
+          "median_ms": 3.0143224999999996,
+          "p95_ms": 3.104635
+        }
+      },
+      "labeled_accuracy": 1.0,
+      "mean_facts_scanned": 1.0,
+      "mean_verified_path_hops": 0.9714285714285714,
+      "oracle_parity": 1.0,
+      "samples": 420,
+      "timing": {
+        "mean_ms": 0.6757983666666666,
+        "median_ms": 0.790808,
+        "p95_ms": 0.835781
+      }
+    },
+    "high_degree_first": {
+      "generic_interpreter": {
+        "latency_ratio_specialized_over_generic_median": 0.23686908651640598,
+        "oracle_parity": 1.0,
+        "samples": 420,
+        "timing": {
+          "mean_ms": 2.1157713476190474,
+          "median_ms": 2.4958850000000004,
+          "p95_ms": 2.951198
+        }
+      },
+      "labeled_accuracy": 1.0,
+      "mean_facts_scanned": 1.0,
+      "mean_verified_path_hops": 0.9714285714285714,
+      "oracle_parity": 1.0,
+      "samples": 420,
+      "timing": {
+        "mean_ms": 0.5006512880952381,
+        "median_ms": 0.591198,
+        "p95_ms": 0.702396
+      }
+    },
+    "input_order": {
+      "generic_interpreter": {
+        "latency_ratio_specialized_over_generic_median": 0.21301528495965522,
+        "oracle_parity": 1.0,
+        "samples": 420,
+        "timing": {
+          "mean_ms": 2.133621304761905,
+          "median_ms": 2.4133855,
+          "p95_ms": 2.935364
+        }
+      },
+      "labeled_accuracy": 0.06428571428571428,
+      "mean_facts_scanned": 1.0,
+      "mean_verified_path_hops": 0.03571428571428571,
+      "oracle_parity": 1.0,
+      "samples": 420,
+      "timing": {
+        "mean_ms": 0.44594568333333334,
+        "median_ms": 0.514088,
+        "p95_ms": 0.626615
+      }
+    },
+    "rare_relation_first": {
+      "generic_interpreter": {
+        "latency_ratio_specialized_over_generic_median": 0.2098842272543008,
+        "oracle_parity": 1.0,
+        "samples": 420,
+        "timing": {
+          "mean_ms": 1.7934901047619047,
+          "median_ms": 1.6219275,
+          "p95_ms": 2.907187
+        }
+      },
+      "labeled_accuracy": 0.06428571428571428,
+      "mean_facts_scanned": 1.0,
+      "mean_verified_path_hops": 0.03571428571428571,
+      "oracle_parity": 1.0,
+      "samples": 420,
+      "timing": {
+        "mean_ms": 0.3971277333333333,
+        "median_ms": 0.34041699999999997,
+        "p95_ms": 0.638958
+      }
+    },
+    "relation_grouped": {
+      "generic_interpreter": {
+        "latency_ratio_specialized_over_generic_median": 0.212900720636877,
+        "oracle_parity": 1.0,
+        "samples": 420,
+        "timing": {
+          "mean_ms": 1.7446050119047618,
+          "median_ms": 1.59026,
+          "p95_ms": 2.863021
+        }
+      },
+      "labeled_accuracy": 0.06428571428571428,
+      "mean_facts_scanned": 1.0,
+      "mean_verified_path_hops": 0.03571428571428571,
+      "oracle_parity": 1.0,
+      "samples": 420,
+      "timing": {
+        "mean_ms": 0.3729417071428571,
+        "median_ms": 0.3385675,
+        "p95_ms": 0.619896
+      }
+    },
+    "reverse_order": {
+      "generic_interpreter": {
+        "latency_ratio_specialized_over_generic_median": 0.20471801039275814,
+        "oracle_parity": 1.0,
+        "samples": 420,
+        "timing": {
+          "mean_ms": 2.18902105,
+          "median_ms": 2.5975780000000004,
+          "p95_ms": 2.923594
+        }
+      },
+      "labeled_accuracy": 0.05714285714285714,
+      "mean_facts_scanned": 1.0,
+      "mean_verified_path_hops": 0.02857142857142857,
+      "oracle_parity": 1.0,
+      "samples": 420,
+      "timing": {
+        "mean_ms": 0.4565328476190476,
+        "median_ms": 0.531771,
+        "p95_ms": 0.604479
+      }
+    },
+    "source_chain": {
+      "generic_interpreter": {
+        "latency_ratio_specialized_over_generic_median": 0.22330398855003916,
+        "oracle_parity": 1.0,
+        "samples": 420,
+        "timing": {
+          "mean_ms": 2.4914925857142856,
+          "median_ms": 2.856953,
+          "p95_ms": 2.954375
+        }
+      },
+      "labeled_accuracy": 1.0,
+      "mean_facts_scanned": 1.0,
+      "mean_verified_path_hops": 0.9714285714285714,
+      "oracle_parity": 1.0,
+      "samples": 420,
+      "timing": {
+        "mean_ms": 0.5626871476190476,
+        "median_ms": 0.637969,
+        "p95_ms": 0.672656
+      }
+    },
+    "target_chain": {
+      "generic_interpreter": {
+        "latency_ratio_specialized_over_generic_median": 0.21590787335180944,
+        "oracle_parity": 1.0,
+        "samples": 420,
+        "timing": {
+          "mean_ms": 2.124238561904762,
+          "median_ms": 2.5432815,
+          "p95_ms": 2.937916
+        }
+      },
+      "labeled_accuracy": 1.0,
+      "mean_facts_scanned": 1.0,
+      "mean_verified_path_hops": 0.9714285714285714,
+      "oracle_parity": 1.0,
+      "samples": 420,
+      "timing": {
+        "mean_ms": 0.4747245761904762,
+        "median_ms": 0.5491145,
+        "p95_ms": 0.674687
+      }
+    }
+  },
+  "limitations": [
+    "Small labeled symbolic graph fixture only; no language-model generation.",
+    "Reference BFS is independently implemented but uses the same declared layout order and read budget.",
+    "The generic-interpreter path is the actual declarative MemoryComputeSpace path with JSON triple cells, repack_region, path_search, and verify_path; setup/search/verification are included in its timing.",
+    "Synthetic graphs are deterministic and bounded to the reasoner's current 64-fact input contract.",
+    "Latency includes Python call, placement, search, proof verification, and report construction."
+  ],
+  "read_budget": 3,
+  "repeats_per_case": 3,
+  "schema_version": 1,
+  "synthetic_cases": 128,
+  "synthetic_fact_count": 64,
+  "total_cases": 140,
+  "warmup_per_case": 1
+}

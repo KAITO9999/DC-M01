@@ -1,0 +1,434 @@
+[
+  {
+    "facts": [
+      {
+        "subject": "N0_2",
+        "relation": "parent_of",
+        "object": "M0_2"
+      },
+      {
+        "subject": "A",
+        "relation": "parent_of",
+        "object": "B"
+      },
+      {
+        "subject": "B",
+        "relation": "parent_of",
+        "object": "C"
+      },
+      {
+        "subject": "N0_0",
+        "relation": "parent_of",
+        "object": "M0_0"
+      },
+      {
+        "subject": "C",
+        "relation": "parent_of",
+        "object": "D"
+      },
+      {
+        "subject": "N0_1",
+        "relation": "parent_of",
+        "object": "M0_1"
+      }
+    ],
+    "query": {
+      "subject": "A",
+      "via_relation": "parent_of",
+      "relation": "ancestor_of",
+      "object": "D"
+    },
+    "expected_supported": true
+  },
+  {
+    "facts": [
+      {
+        "subject": "A",
+        "relation": "parent_of",
+        "object": "B"
+      },
+      {
+        "subject": "B",
+        "relation": "parent_of",
+        "object": "C"
+      },
+      {
+        "subject": "C",
+        "relation": "parent_of",
+        "object": "D"
+      },
+      {
+        "subject": "N1_0",
+        "relation": "parent_of",
+        "object": "M1_0"
+      },
+      {
+        "subject": "N1_1",
+        "relation": "parent_of",
+        "object": "M1_1"
+      },
+      {
+        "subject": "N1_2",
+        "relation": "parent_of",
+        "object": "M1_2"
+      }
+    ],
+    "query": {
+      "subject": "A",
+      "via_relation": "parent_of",
+      "relation": "ancestor_of",
+      "object": "D"
+    },
+    "expected_supported": true
+  },
+  {
+    "facts": [
+      {
+        "subject": "N2_0",
+        "relation": "parent_of",
+        "object": "M2_0"
+      },
+      {
+        "subject": "N2_1",
+        "relation": "parent_of",
+        "object": "M2_1"
+      },
+      {
+        "subject": "N2_2",
+        "relation": "parent_of",
+        "object": "M2_2"
+      },
+      {
+        "subject": "A",
+        "relation": "parent_of",
+        "object": "B"
+      },
+      {
+        "subject": "B",
+        "relation": "parent_of",
+        "object": "C"
+      },
+      {
+        "subject": "C",
+        "relation": "parent_of",
+        "object": "D"
+      }
+    ],
+    "query": {
+      "subject": "A",
+      "via_relation": "parent_of",
+      "relation": "ancestor_of",
+      "object": "D"
+    },
+    "expected_supported": true
+  },
+  {
+    "facts": [
+      {
+        "subject": "A",
+        "relation": "parent_of",
+        "object": "B"
+      },
+      {
+        "subject": "N3_2",
+        "relation": "parent_of",
+        "object": "M3_2"
+      },
+      {
+        "subject": "N3_1",
+        "relation": "parent_of",
+        "object": "M3_1"
+      },
+      {
+        "subject": "B",
+        "relation": "parent_of",
+        "object": "C"
+      },
+      {
+        "subject": "C",
+        "relation": "parent_of",
+        "object": "D"
+      },
+      {
+        "subject": "N3_0",
+        "relation": "parent_of",
+        "object": "M3_0"
+      }
+    ],
+    "query": {
+      "subject": "A",
+      "via_relation": "parent_of",
+      "relation": "ancestor_of",
+      "object": "D"
+    },
+    "expected_supported": true
+  },
+  {
+    "facts": [
+      {
+        "subject": "N4_0",
+        "relation": "parent_of",
+        "object": "M4_0"
+      },
+      {
+        "subject": "N4_1",
+        "relation": "parent_of",
+        "object": "M4_1"
+      },
+      {
+        "subject": "N4_2",
+        "relation": "parent_of",
+        "object": "M4_2"
+      },
+      {
+        "subject": "A",
+        "relation": "parent_of",
+        "object": "B"
+      },
+      {
+        "subject": "B",
+        "relation": "parent_of",
+        "object": "C"
+      },
+      {
+        "subject": "C",
+        "relation": "parent_of",
+        "object": "D"
+      }
+    ],
+    "query": {
+      "subject": "A",
+      "via_relation": "parent_of",
+      "relation": "ancestor_of",
+      "object": "D"
+    },
+    "expected_supported": true
+  },
+  {
+    "facts": [
+      {
+        "subject": "A",
+        "relation": "parent_of",
+        "object": "B"
+      },
+      {
+        "subject": "B",
+        "relation": "parent_of",
+        "object": "C"
+      },
+      {
+        "subject": "C",
+        "relation": "parent_of",
+        "object": "D"
+      },
+      {
+        "subject": "N5_0",
+        "relation": "parent_of",
+        "object": "M5_0"
+      },
+      {
+        "subject": "N5_1",
+        "relation": "parent_of",
+        "object": "M5_1"
+      },
+      {
+        "subject": "N5_2",
+        "relation": "parent_of",
+        "object": "M5_2"
+      }
+    ],
+    "query": {
+      "subject": "A",
+      "via_relation": "parent_of",
+      "relation": "ancestor_of",
+      "object": "D"
+    },
+    "expected_supported": true
+  },
+  {
+    "facts": [
+      {
+        "subject": "A",
+        "relation": "parent_of",
+        "object": "B"
+      },
+      {
+        "subject": "C",
+        "relation": "parent_of",
+        "object": "D"
+      },
+      {
+        "subject": "N6_0",
+        "relation": "parent_of",
+        "object": "M6_0"
+      },
+      {
+        "subject": "N6_1",
+        "relation": "parent_of",
+        "object": "M6_1"
+      },
+      {
+        "subject": "N6_2",
+        "relation": "parent_of",
+        "object": "M6_2"
+      },
+      {
+        "subject": "B",
+        "relation": "parent_of",
+        "object": "C"
+      }
+    ],
+    "query": {
+      "subject": "A",
+      "via_relation": "parent_of",
+      "relation": "ancestor_of",
+      "object": "D"
+    },
+    "expected_supported": true
+  },
+  {
+    "facts": [
+      {
+        "subject": "A",
+        "relation": "parent_of",
+        "object": "B"
+      },
+      {
+        "subject": "B",
+        "relation": "parent_of",
+        "object": "C"
+      },
+      {
+        "subject": "C",
+        "relation": "parent_of",
+        "object": "D"
+      },
+      {
+        "subject": "N7_0",
+        "relation": "parent_of",
+        "object": "M7_0"
+      },
+      {
+        "subject": "N7_1",
+        "relation": "parent_of",
+        "object": "M7_1"
+      },
+      {
+        "subject": "N7_2",
+        "relation": "parent_of",
+        "object": "M7_2"
+      }
+    ],
+    "query": {
+      "subject": "A",
+      "via_relation": "parent_of",
+      "relation": "ancestor_of",
+      "object": "D"
+    },
+    "expected_supported": true
+  },
+  {
+    "facts": [
+      {
+        "subject": "Q0_A",
+        "relation": "parent_of",
+        "object": "Q0_B"
+      },
+      {
+        "subject": "Q0_C",
+        "relation": "parent_of",
+        "object": "Q0_D"
+      },
+      {
+        "subject": "Q0_E",
+        "relation": "parent_of",
+        "object": "Q0_F"
+      }
+    ],
+    "query": {
+      "subject": "A",
+      "via_relation": "parent_of",
+      "relation": "ancestor_of",
+      "object": "D"
+    },
+    "expected_supported": false
+  },
+  {
+    "facts": [
+      {
+        "subject": "Q1_A",
+        "relation": "parent_of",
+        "object": "Q1_B"
+      },
+      {
+        "subject": "Q1_C",
+        "relation": "parent_of",
+        "object": "Q1_D"
+      },
+      {
+        "subject": "Q1_E",
+        "relation": "parent_of",
+        "object": "Q1_F"
+      }
+    ],
+    "query": {
+      "subject": "A",
+      "via_relation": "parent_of",
+      "relation": "ancestor_of",
+      "object": "D"
+    },
+    "expected_supported": false
+  },
+  {
+    "facts": [
+      {
+        "subject": "Q2_A",
+        "relation": "parent_of",
+        "object": "Q2_B"
+      },
+      {
+        "subject": "Q2_C",
+        "relation": "parent_of",
+        "object": "Q2_D"
+      },
+      {
+        "subject": "Q2_E",
+        "relation": "parent_of",
+        "object": "Q2_F"
+      }
+    ],
+    "query": {
+      "subject": "A",
+      "via_relation": "parent_of",
+      "relation": "ancestor_of",
+      "object": "D"
+    },
+    "expected_supported": false
+  },
+  {
+    "facts": [
+      {
+        "subject": "Q3_A",
+        "relation": "parent_of",
+        "object": "Q3_B"
+      },
+      {
+        "subject": "Q3_C",
+        "relation": "parent_of",
+        "object": "Q3_D"
+      },
+      {
+        "subject": "Q3_E",
+        "relation": "parent_of",
+        "object": "Q3_F"
+      }
+    ],
+    "query": {
+      "subject": "A",
+      "via_relation": "parent_of",
+      "relation": "ancestor_of",
+      "object": "D"
+    },
+    "expected_supported": false
+  }
+]

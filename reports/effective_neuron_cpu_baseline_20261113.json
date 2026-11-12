@@ -1,0 +1,4322 @@
+{
+  "schema_version": 1,
+  "model": "DC-M Effective Neuron reference runtime",
+  "device_scope": "host-process CPU memory only",
+  "accelerators_tested": false,
+  "workload_shape": {
+    "neurons": 4096,
+    "edges": 12288
+  },
+  "dense_cutovers": [
+    0.05,
+    0.1,
+    0.25,
+    0.5
+  ],
+  "results": [
+    {
+      "schema_version": 1,
+      "status": "measured",
+      "workload_fingerprint": "2b1a1791e9e4b2661c1172c221b082c97b03e6dc01f2132a8107996bb3b96b1b",
+      "neuron_count": 4096,
+      "edge_count": 12288,
+      "input_active_count": 4,
+      "input_density": 0.0009765625,
+      "max_steps": 8,
+      "warmup": 1,
+      "repeats": 9,
+      "sample_orders": [
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ]
+      ],
+      "system_cpu_busy_percent_overall": null,
+      "system_cpu_busy_scope": "system-wide /proc/stat over the complete interleaved benchmark window; includes unrelated background workload",
+      "reference_mode": "dense",
+      "parity": {
+        "event": true,
+        "dense": true,
+        "auto": true
+      },
+      "results": {
+        "event": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 2.043455222222222,
+            "median_ms": 1.99698,
+            "p95_ms": 2.413125,
+            "min_ms": 1.961927
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 2.0289523333333332,
+            "median_ms": 1.986355,
+            "p95_ms": 2.388437,
+            "min_ms": 1.959375
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.04133688888888889,
+            "median_ms": 0.033698,
+            "p95_ms": 0.076875,
+            "min_ms": 0.032552
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.03926511111111111,
+            "median_ms": 0.031719,
+            "p95_ms": 0.073958,
+            "min_ms": 0.030521
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 2.0906596666666664,
+            "median_ms": 2.034792,
+            "p95_ms": 2.503802,
+            "min_ms": 1.999583
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 2.076169,
+            "median_ms": 2.026094,
+            "p95_ms": 2.475156,
+            "min_ms": 1.997448
+          },
+          "process_cpu_core_equivalent_percent": 99.46794659936505,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 0,
+          "active_density_after_run": 0.0,
+          "mean_frontier_size": 13.0,
+          "max_frontier_density": 0.008056640625,
+          "mean_edge_visits": 195.0,
+          "mean_neuron_scans": 65.0,
+          "mean_full_state_scans": 0.0,
+          "mean_activated_neurons": 61.0,
+          "scheduler_counts_last_run": {
+            "event": 5,
+            "dense": 0
+          },
+          "resident_array_bytes": 204840,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "dense": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 2.193726777777778,
+            "median_ms": 2.176041,
+            "p95_ms": 2.292761,
+            "min_ms": 2.141094
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 2.181828777777778,
+            "median_ms": 2.173646,
+            "p95_ms": 2.259636,
+            "min_ms": 2.135313
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.03507511111111111,
+            "median_ms": 0.034583,
+            "p95_ms": 0.041198,
+            "min_ms": 0.0325
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.03301488888888889,
+            "median_ms": 0.032656,
+            "p95_ms": 0.038125,
+            "min_ms": 0.030573
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 2.2371065555555556,
+            "median_ms": 2.213386,
+            "p95_ms": 2.333698,
+            "min_ms": 2.179479
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 2.222476888888889,
+            "median_ms": 2.21125,
+            "p95_ms": 2.300781,
+            "min_ms": 2.173489
+          },
+          "process_cpu_core_equivalent_percent": 99.88993773554819,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 0,
+          "active_density_after_run": 0.0,
+          "mean_frontier_size": 13.0,
+          "max_frontier_density": 0.008056640625,
+          "mean_edge_visits": 195.0,
+          "mean_neuron_scans": 20480.0,
+          "mean_full_state_scans": 5.0,
+          "mean_activated_neurons": 61.0,
+          "scheduler_counts_last_run": {
+            "event": 0,
+            "dense": 5
+          },
+          "resident_array_bytes": 204840,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "auto": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 2.013310222222222,
+            "median_ms": 1.996302,
+            "p95_ms": 2.051198,
+            "min_ms": 1.980573
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 1.9950113333333332,
+            "median_ms": 1.989532,
+            "p95_ms": 2.033854,
+            "min_ms": 1.965573
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.03748833333333333,
+            "median_ms": 0.03375,
+            "p95_ms": 0.060781,
+            "min_ms": 0.032864
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.03383666666666667,
+            "median_ms": 0.031718,
+            "p95_ms": 0.043907,
+            "min_ms": 0.030938
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 2.0556774444444446,
+            "median_ms": 2.036094,
+            "p95_ms": 2.102657,
+            "min_ms": 2.018282
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 2.036348444444444,
+            "median_ms": 2.03375,
+            "p95_ms": 2.086042,
+            "min_ms": 2.003855
+          },
+          "process_cpu_core_equivalent_percent": 99.66087295409211,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 0,
+          "active_density_after_run": 0.0,
+          "mean_frontier_size": 13.0,
+          "max_frontier_density": 0.008056640625,
+          "mean_edge_visits": 195.0,
+          "mean_neuron_scans": 65.0,
+          "mean_full_state_scans": 0.0,
+          "mean_activated_neurons": 61.0,
+          "scheduler_counts_last_run": {
+            "event": 5,
+            "dense": 0
+          },
+          "resident_array_bytes": 204840,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        }
+      },
+      "measurement_scope": "host-process CPU runtime; per-scheduler latency excludes a separately measured state reset; total latency includes reset; no GPU/NPU dispatch was attempted",
+      "workload": {
+        "seed": 41,
+        "fanout": 3,
+        "threshold": 0.25,
+        "requested_input_density": 0.001,
+        "dense_cutover": 0.05
+      }
+    },
+    {
+      "schema_version": 1,
+      "status": "measured",
+      "workload_fingerprint": "8d4b1969783f57e5f618004c9e3a0710500f1ec25d5db3daf0960fdf9ef9d433",
+      "neuron_count": 4096,
+      "edge_count": 12288,
+      "input_active_count": 41,
+      "input_density": 0.010009765625,
+      "max_steps": 8,
+      "warmup": 1,
+      "repeats": 9,
+      "sample_orders": [
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ]
+      ],
+      "system_cpu_busy_percent_overall": null,
+      "system_cpu_busy_scope": "system-wide /proc/stat over the complete interleaved benchmark window; includes unrelated background workload",
+      "reference_mode": "dense",
+      "parity": {
+        "event": true,
+        "dense": true,
+        "auto": true
+      },
+      "results": {
+        "event": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 8.819861,
+            "median_ms": 8.640052,
+            "p95_ms": 9.79125,
+            "min_ms": 8.588645
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 8.634271,
+            "median_ms": 8.584218,
+            "p95_ms": 9.054793,
+            "min_ms": 8.552604
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.03899877777777778,
+            "median_ms": 0.035312,
+            "p95_ms": 0.062604,
+            "min_ms": 0.034688
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.036875,
+            "median_ms": 0.033177,
+            "p95_ms": 0.060313,
+            "min_ms": 0.032656
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 8.864889999999999,
+            "median_ms": 8.681302,
+            "p95_ms": 9.866146,
+            "min_ms": 8.628386
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 8.679595333333332,
+            "median_ms": 8.625573,
+            "p95_ms": 9.127501,
+            "min_ms": 8.593229
+          },
+          "process_cpu_core_equivalent_percent": 99.353777037453,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 1588,
+          "active_density_after_run": 0.3876953125,
+          "mean_frontier_size": 381.625,
+          "max_frontier_density": 0.24658203125,
+          "mean_edge_visits": 9159.0,
+          "mean_neuron_scans": 3053.0,
+          "mean_full_state_scans": 0.0,
+          "mean_activated_neurons": 4600.0,
+          "scheduler_counts_last_run": {
+            "event": 8,
+            "dense": 0
+          },
+          "resident_array_bytes": 211192,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "dense": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 9.599531,
+            "median_ms": 9.491042,
+            "p95_ms": 11.70052,
+            "min_ms": 8.938854
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 9.182812222222221,
+            "median_ms": 9.006198,
+            "p95_ms": 9.993539,
+            "min_ms": 8.905729
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.03538788888888889,
+            "median_ms": 0.035104,
+            "p95_ms": 0.038542,
+            "min_ms": 0.034584
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.03338544444444444,
+            "median_ms": 0.033125,
+            "p95_ms": 0.036407,
+            "min_ms": 0.032604
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 9.640555555555556,
+            "median_ms": 9.535572,
+            "p95_ms": 11.742291,
+            "min_ms": 8.979011
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 9.224559777777777,
+            "median_ms": 9.047761,
+            "p95_ms": 10.036872,
+            "min_ms": 8.946354
+          },
+          "process_cpu_core_equivalent_percent": 94.89156195916107,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 1588,
+          "active_density_after_run": 0.3876953125,
+          "mean_frontier_size": 381.625,
+          "max_frontier_density": 0.24658203125,
+          "mean_edge_visits": 9159.0,
+          "mean_neuron_scans": 32768.0,
+          "mean_full_state_scans": 8.0,
+          "mean_activated_neurons": 4600.0,
+          "scheduler_counts_last_run": {
+            "event": 0,
+            "dense": 8
+          },
+          "resident_array_bytes": 211192,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "auto": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 9.083229222222222,
+            "median_ms": 8.925781,
+            "p95_ms": 9.587031,
+            "min_ms": 8.890312
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 8.923593444444444,
+            "median_ms": 8.888437,
+            "p95_ms": 9.085884,
+            "min_ms": 8.851926
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.04011588888888889,
+            "median_ms": 0.036146,
+            "p95_ms": 0.05526,
+            "min_ms": 0.033959
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.03651633333333334,
+            "median_ms": 0.033958,
+            "p95_ms": 0.050833,
+            "min_ms": 0.031927
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 9.128883111111112,
+            "median_ms": 8.96651,
+            "p95_ms": 9.631302,
+            "min_ms": 8.931354
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 8.968390888888889,
+            "median_ms": 8.929479,
+            "p95_ms": 9.130832,
+            "min_ms": 8.891874
+          },
+          "process_cpu_core_equivalent_percent": 99.58161644342383,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 1588,
+          "active_density_after_run": 0.3876953125,
+          "mean_frontier_size": 381.625,
+          "max_frontier_density": 0.24658203125,
+          "mean_edge_visits": 9159.0,
+          "mean_neuron_scans": 24740.0,
+          "mean_full_state_scans": 6.0,
+          "mean_activated_neurons": 4600.0,
+          "scheduler_counts_last_run": {
+            "event": 2,
+            "dense": 6
+          },
+          "resident_array_bytes": 211192,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        }
+      },
+      "measurement_scope": "host-process CPU runtime; per-scheduler latency excludes a separately measured state reset; total latency includes reset; no GPU/NPU dispatch was attempted",
+      "workload": {
+        "seed": 41,
+        "fanout": 3,
+        "threshold": 0.25,
+        "requested_input_density": 0.01,
+        "dense_cutover": 0.05
+      }
+    },
+    {
+      "schema_version": 1,
+      "status": "measured",
+      "workload_fingerprint": "27332fb6b3785958186307fca09caaf67733016a9a21af6f2741b1232e707ef9",
+      "neuron_count": 4096,
+      "edge_count": 12288,
+      "input_active_count": 410,
+      "input_density": 0.10009765625,
+      "max_steps": 8,
+      "warmup": 1,
+      "repeats": 9,
+      "sample_orders": [
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ]
+      ],
+      "system_cpu_busy_percent_overall": null,
+      "system_cpu_busy_scope": "system-wide /proc/stat over the complete interleaved benchmark window; includes unrelated background workload",
+      "reference_mode": "dense",
+      "parity": {
+        "event": true,
+        "dense": true,
+        "auto": true
+      },
+      "results": {
+        "event": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 37.82042866666667,
+            "median_ms": 37.581667,
+            "p95_ms": 40.364792,
+            "min_ms": 37.267969
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 37.36245411111111,
+            "median_ms": 37.379896,
+            "p95_ms": 37.948234,
+            "min_ms": 37.092343
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.043269444444444444,
+            "median_ms": 0.037968,
+            "p95_ms": 0.084948,
+            "min_ms": 0.035937
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.04072911111111111,
+            "median_ms": 0.035573,
+            "p95_ms": 0.081771,
+            "min_ms": 0.033333
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 37.870109666666664,
+            "median_ms": 37.629062,
+            "p95_ms": 40.407291,
+            "min_ms": 37.310938
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 37.414711,
+            "median_ms": 37.429635,
+            "p95_ms": 37.994276,
+            "min_ms": 37.136458
+          },
+          "process_cpu_core_equivalent_percent": 99.46311322486041,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 3816,
+          "active_density_after_run": 0.931640625,
+          "mean_frontier_size": 2532.625,
+          "max_frontier_density": 0.923583984375,
+          "mean_edge_visits": 60783.0,
+          "mean_neuron_scans": 20261.0,
+          "mean_full_state_scans": 0.0,
+          "mean_activated_neurons": 23667.0,
+          "scheduler_counts_last_run": {
+            "event": 8,
+            "dense": 0
+          },
+          "resident_array_bytes": 220104,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "dense": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 38.090376,
+            "median_ms": 37.646198,
+            "p95_ms": 39.44276,
+            "min_ms": 37.476094
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 37.698363111111114,
+            "median_ms": 37.459586,
+            "p95_ms": 38.391927,
+            "min_ms": 37.264273
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.03957744444444444,
+            "median_ms": 0.037813,
+            "p95_ms": 0.052083,
+            "min_ms": 0.036667
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.03594322222222222,
+            "median_ms": 0.035573,
+            "p95_ms": 0.038021,
+            "min_ms": 0.034218
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 38.135462999999994,
+            "median_ms": 37.688646,
+            "p95_ms": 39.488021,
+            "min_ms": 37.518437
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 37.74518077777778,
+            "median_ms": 37.505315,
+            "p95_ms": 38.439688,
+            "min_ms": 37.309222
+          },
+          "process_cpu_core_equivalent_percent": 99.50430054052205,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 3816,
+          "active_density_after_run": 0.931640625,
+          "mean_frontier_size": 2532.625,
+          "max_frontier_density": 0.923583984375,
+          "mean_edge_visits": 60783.0,
+          "mean_neuron_scans": 32768.0,
+          "mean_full_state_scans": 8.0,
+          "mean_activated_neurons": 23667.0,
+          "scheduler_counts_last_run": {
+            "event": 0,
+            "dense": 8
+          },
+          "resident_array_bytes": 220104,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "auto": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 38.32652177777778,
+            "median_ms": 37.837812,
+            "p95_ms": 40.399322,
+            "min_ms": 37.576563
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 37.929073333333335,
+            "median_ms": 37.653174,
+            "p95_ms": 39.790888,
+            "min_ms": 37.379843
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.041313666666666665,
+            "median_ms": 0.037657,
+            "p95_ms": 0.064584,
+            "min_ms": 0.036718
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.03676511111111111,
+            "median_ms": 0.035365,
+            "p95_ms": 0.043854,
+            "min_ms": 0.034323
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 38.37328711111111,
+            "median_ms": 37.880781,
+            "p95_ms": 40.445261,
+            "min_ms": 37.619375
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 37.976555777777776,
+            "median_ms": 37.699007,
+            "p95_ms": 39.838752,
+            "min_ms": 37.425103
+          },
+          "process_cpu_core_equivalent_percent": 99.51202780964185,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 3816,
+          "active_density_after_run": 0.931640625,
+          "mean_frontier_size": 2532.625,
+          "max_frontier_density": 0.923583984375,
+          "mean_edge_visits": 60783.0,
+          "mean_neuron_scans": 32768.0,
+          "mean_full_state_scans": 8.0,
+          "mean_activated_neurons": 23667.0,
+          "scheduler_counts_last_run": {
+            "event": 0,
+            "dense": 8
+          },
+          "resident_array_bytes": 220104,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        }
+      },
+      "measurement_scope": "host-process CPU runtime; per-scheduler latency excludes a separately measured state reset; total latency includes reset; no GPU/NPU dispatch was attempted",
+      "workload": {
+        "seed": 41,
+        "fanout": 3,
+        "threshold": 0.25,
+        "requested_input_density": 0.1,
+        "dense_cutover": 0.05
+      }
+    },
+    {
+      "schema_version": 1,
+      "status": "measured",
+      "workload_fingerprint": "e96f4830b4531ea08336c6204f472ce3901b89e5dbf874bf3a869a7be3099ae3",
+      "neuron_count": 4096,
+      "edge_count": 12288,
+      "input_active_count": 1638,
+      "input_density": 0.39990234375,
+      "max_steps": 8,
+      "warmup": 1,
+      "repeats": 9,
+      "sample_orders": [
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ]
+      ],
+      "system_cpu_busy_percent_overall": null,
+      "system_cpu_busy_scope": "system-wide /proc/stat over the complete interleaved benchmark window; includes unrelated background workload",
+      "reference_mode": "dense",
+      "parity": {
+        "event": true,
+        "dense": true,
+        "auto": true
+      },
+      "results": {
+        "event": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 60.36059022222222,
+            "median_ms": 59.837083,
+            "p95_ms": 64.830104,
+            "min_ms": 57.855
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 57.00061266666666,
+            "median_ms": 56.756508,
+            "p95_ms": 59.945053,
+            "min_ms": 55.141148
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.04740122222222223,
+            "median_ms": 0.041093,
+            "p95_ms": 0.085416,
+            "min_ms": 0.038489
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.04478,
+            "median_ms": 0.038698,
+            "p95_ms": 0.081823,
+            "min_ms": 0.035989
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 60.41754055555556,
+            "median_ms": 59.883125,
+            "p95_ms": 64.897917,
+            "min_ms": 57.902084
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 57.058576111111115,
+            "median_ms": 56.808332,
+            "p95_ms": 60.016147,
+            "min_ms": 55.190627
+          },
+          "process_cpu_core_equivalent_percent": 94.85172931975978,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 3835,
+          "active_density_after_run": 0.936279296875,
+          "mean_frontier_size": 3359.125,
+          "max_frontier_density": 0.934814453125,
+          "mean_edge_visits": 80619.0,
+          "mean_neuron_scans": 26873.0,
+          "mean_full_state_scans": 0.0,
+          "mean_activated_neurons": 29070.0,
+          "scheduler_counts_last_run": {
+            "event": 8,
+            "dense": 0
+          },
+          "resident_array_bytes": 220180,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "dense": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 59.62057877777777,
+            "median_ms": 59.776719,
+            "p95_ms": 60.623594,
+            "min_ms": 58.752031
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 57.00519777777778,
+            "median_ms": 57.015838,
+            "p95_ms": 57.705523,
+            "min_ms": 56.198848
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.041238555555555556,
+            "median_ms": 0.04198,
+            "p95_ms": 0.04375,
+            "min_ms": 0.038229
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.03872122222222222,
+            "median_ms": 0.039063,
+            "p95_ms": 0.041146,
+            "min_ms": 0.035885
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 59.67340877777778,
+            "median_ms": 59.82625,
+            "p95_ms": 60.715469,
+            "min_ms": 58.797813
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 57.05762844444444,
+            "median_ms": 57.063181,
+            "p95_ms": 57.758961,
+            "min_ms": 56.251661
+          },
+          "process_cpu_core_equivalent_percent": 95.38134403127746,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 3835,
+          "active_density_after_run": 0.936279296875,
+          "mean_frontier_size": 3359.125,
+          "max_frontier_density": 0.934814453125,
+          "mean_edge_visits": 80619.0,
+          "mean_neuron_scans": 32768.0,
+          "mean_full_state_scans": 8.0,
+          "mean_activated_neurons": 29070.0,
+          "scheduler_counts_last_run": {
+            "event": 0,
+            "dense": 8
+          },
+          "resident_array_bytes": 220180,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "auto": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 59.50576955555555,
+            "median_ms": 58.526146,
+            "p95_ms": 63.321875,
+            "min_ms": 57.347135
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 56.92317255555555,
+            "median_ms": 56.642085,
+            "p95_ms": 59.36188,
+            "min_ms": 55.427553
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.040613666666666666,
+            "median_ms": 0.04099,
+            "p95_ms": 0.041927,
+            "min_ms": 0.03875
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.038107555555555554,
+            "median_ms": 0.038073,
+            "p95_ms": 0.039531,
+            "min_ms": 0.036458
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 59.55229166666667,
+            "median_ms": 58.572865,
+            "p95_ms": 63.36875,
+            "min_ms": 57.394166
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 56.973305666666676,
+            "median_ms": 56.693283,
+            "p95_ms": 59.412504,
+            "min_ms": 55.47474
+          },
+          "process_cpu_core_equivalent_percent": 96.78082168608881,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 3835,
+          "active_density_after_run": 0.936279296875,
+          "mean_frontier_size": 3359.125,
+          "max_frontier_density": 0.934814453125,
+          "mean_edge_visits": 80619.0,
+          "mean_neuron_scans": 32768.0,
+          "mean_full_state_scans": 8.0,
+          "mean_activated_neurons": 29070.0,
+          "scheduler_counts_last_run": {
+            "event": 0,
+            "dense": 8
+          },
+          "resident_array_bytes": 220180,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        }
+      },
+      "measurement_scope": "host-process CPU runtime; per-scheduler latency excludes a separately measured state reset; total latency includes reset; no GPU/NPU dispatch was attempted",
+      "workload": {
+        "seed": 41,
+        "fanout": 3,
+        "threshold": 0.25,
+        "requested_input_density": 0.4,
+        "dense_cutover": 0.05
+      }
+    },
+    {
+      "schema_version": 1,
+      "status": "measured",
+      "workload_fingerprint": "2b1a1791e9e4b2661c1172c221b082c97b03e6dc01f2132a8107996bb3b96b1b",
+      "neuron_count": 4096,
+      "edge_count": 12288,
+      "input_active_count": 4,
+      "input_density": 0.0009765625,
+      "max_steps": 8,
+      "warmup": 1,
+      "repeats": 9,
+      "sample_orders": [
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ]
+      ],
+      "system_cpu_busy_percent_overall": null,
+      "system_cpu_busy_scope": "system-wide /proc/stat over the complete interleaved benchmark window; includes unrelated background workload",
+      "reference_mode": "dense",
+      "parity": {
+        "event": true,
+        "dense": true,
+        "auto": true
+      },
+      "results": {
+        "event": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 2.193211777777778,
+            "median_ms": 2.113229,
+            "p95_ms": 2.676615,
+            "min_ms": 1.978907
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 2.0932003333333338,
+            "median_ms": 2.045312,
+            "p95_ms": 2.423541,
+            "min_ms": 1.975938
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.040711666666666674,
+            "median_ms": 0.034479,
+            "p95_ms": 0.08776,
+            "min_ms": 0.033073
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.038397,
+            "median_ms": 0.032396,
+            "p95_ms": 0.08427,
+            "min_ms": 0.030937
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 2.239235888888889,
+            "median_ms": 2.155573,
+            "p95_ms": 2.775,
+            "min_ms": 2.017448
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 2.139803111111111,
+            "median_ms": 2.085416,
+            "p95_ms": 2.519999,
+            "min_ms": 2.015364
+          },
+          "process_cpu_core_equivalent_percent": 96.7861031625063,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 0,
+          "active_density_after_run": 0.0,
+          "mean_frontier_size": 13.0,
+          "max_frontier_density": 0.008056640625,
+          "mean_edge_visits": 195.0,
+          "mean_neuron_scans": 65.0,
+          "mean_full_state_scans": 0.0,
+          "mean_activated_neurons": 61.0,
+          "scheduler_counts_last_run": {
+            "event": 5,
+            "dense": 0
+          },
+          "resident_array_bytes": 204840,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "dense": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 2.362025555555556,
+            "median_ms": 2.298178,
+            "p95_ms": 2.687083,
+            "min_ms": 2.163541
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 2.2726445555555554,
+            "median_ms": 2.205104,
+            "p95_ms": 2.559998,
+            "min_ms": 2.160834
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.03516211111111111,
+            "median_ms": 0.034531,
+            "p95_ms": 0.037969,
+            "min_ms": 0.033229
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.03302666666666667,
+            "median_ms": 0.032448,
+            "p95_ms": 0.035885,
+            "min_ms": 0.031093
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 2.4018575555555555,
+            "median_ms": 2.337343,
+            "p95_ms": 2.730156,
+            "min_ms": 2.201979
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 2.313599222222222,
+            "median_ms": 2.246979,
+            "p95_ms": 2.600675,
+            "min_ms": 2.2
+          },
+          "process_cpu_core_equivalent_percent": 95.95009611962172,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 0,
+          "active_density_after_run": 0.0,
+          "mean_frontier_size": 13.0,
+          "max_frontier_density": 0.008056640625,
+          "mean_edge_visits": 195.0,
+          "mean_neuron_scans": 20480.0,
+          "mean_full_state_scans": 5.0,
+          "mean_activated_neurons": 61.0,
+          "scheduler_counts_last_run": {
+            "event": 0,
+            "dense": 5
+          },
+          "resident_array_bytes": 204840,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "auto": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 2.1467709999999998,
+            "median_ms": 2.10375,
+            "p95_ms": 2.39875,
+            "min_ms": 2.036928
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 2.0952547777777775,
+            "median_ms": 2.041354,
+            "p95_ms": 2.331927,
+            "min_ms": 2.011407
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.037164666666666665,
+            "median_ms": 0.034271,
+            "p95_ms": 0.059167,
+            "min_ms": 0.03375
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.03494788888888889,
+            "median_ms": 0.032187,
+            "p95_ms": 0.056875,
+            "min_ms": 0.031615
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 2.1886166666666664,
+            "median_ms": 2.152187,
+            "p95_ms": 2.440104,
+            "min_ms": 2.07526
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 2.138472444444444,
+            "median_ms": 2.080365,
+            "p95_ms": 2.375833,
+            "min_ms": 2.051198
+          },
+          "process_cpu_core_equivalent_percent": 97.03405822935235,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 0,
+          "active_density_after_run": 0.0,
+          "mean_frontier_size": 13.0,
+          "max_frontier_density": 0.008056640625,
+          "mean_edge_visits": 195.0,
+          "mean_neuron_scans": 65.0,
+          "mean_full_state_scans": 0.0,
+          "mean_activated_neurons": 61.0,
+          "scheduler_counts_last_run": {
+            "event": 5,
+            "dense": 0
+          },
+          "resident_array_bytes": 204840,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        }
+      },
+      "measurement_scope": "host-process CPU runtime; per-scheduler latency excludes a separately measured state reset; total latency includes reset; no GPU/NPU dispatch was attempted",
+      "workload": {
+        "seed": 41,
+        "fanout": 3,
+        "threshold": 0.25,
+        "requested_input_density": 0.001,
+        "dense_cutover": 0.1
+      }
+    },
+    {
+      "schema_version": 1,
+      "status": "measured",
+      "workload_fingerprint": "8d4b1969783f57e5f618004c9e3a0710500f1ec25d5db3daf0960fdf9ef9d433",
+      "neuron_count": 4096,
+      "edge_count": 12288,
+      "input_active_count": 41,
+      "input_density": 0.010009765625,
+      "max_steps": 8,
+      "warmup": 1,
+      "repeats": 9,
+      "sample_orders": [
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ]
+      ],
+      "system_cpu_busy_percent_overall": null,
+      "system_cpu_busy_scope": "system-wide /proc/stat over the complete interleaved benchmark window; includes unrelated background workload",
+      "reference_mode": "dense",
+      "parity": {
+        "event": true,
+        "dense": true,
+        "auto": true
+      },
+      "results": {
+        "event": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 8.832587,
+            "median_ms": 8.675,
+            "p95_ms": 9.904063,
+            "min_ms": 8.558907
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 8.721881111111111,
+            "median_ms": 8.606771,
+            "p95_ms": 9.410417,
+            "min_ms": 8.522865
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.03947311111111111,
+            "median_ms": 0.035885,
+            "p95_ms": 0.068437,
+            "min_ms": 0.034375
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.03533577777777777,
+            "median_ms": 0.033541,
+            "p95_ms": 0.048542,
+            "min_ms": 0.03224
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 8.877540666666667,
+            "median_ms": 8.714583,
+            "p95_ms": 9.980729,
+            "min_ms": 8.599167
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 8.766227333333333,
+            "median_ms": 8.647396,
+            "p95_ms": 9.471198,
+            "min_ms": 8.564011
+          },
+          "process_cpu_core_equivalent_percent": 99.2134985590778,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 1588,
+          "active_density_after_run": 0.3876953125,
+          "mean_frontier_size": 381.625,
+          "max_frontier_density": 0.24658203125,
+          "mean_edge_visits": 9159.0,
+          "mean_neuron_scans": 3053.0,
+          "mean_full_state_scans": 0.0,
+          "mean_activated_neurons": 4600.0,
+          "scheduler_counts_last_run": {
+            "event": 8,
+            "dense": 0
+          },
+          "resident_array_bytes": 211192,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "dense": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 9.034768666666666,
+            "median_ms": 8.973542,
+            "p95_ms": 9.44474,
+            "min_ms": 8.918906
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 8.952535000000001,
+            "median_ms": 8.928594,
+            "p95_ms": 9.166199,
+            "min_ms": 8.875363
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.03572922222222222,
+            "median_ms": 0.035625,
+            "p95_ms": 0.038437,
+            "min_ms": 0.034271
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.03347788888888889,
+            "median_ms": 0.033385,
+            "p95_ms": 0.036041,
+            "min_ms": 0.032187
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 9.075578444444444,
+            "median_ms": 9.014531,
+            "p95_ms": 9.488385,
+            "min_ms": 8.959375
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 8.994242,
+            "median_ms": 8.970521,
+            "p95_ms": 9.210886,
+            "min_ms": 8.915675
+          },
+          "process_cpu_core_equivalent_percent": 99.49910525854786,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 1588,
+          "active_density_after_run": 0.3876953125,
+          "mean_frontier_size": 381.625,
+          "max_frontier_density": 0.24658203125,
+          "mean_edge_visits": 9159.0,
+          "mean_neuron_scans": 32768.0,
+          "mean_full_state_scans": 8.0,
+          "mean_activated_neurons": 4600.0,
+          "scheduler_counts_last_run": {
+            "event": 0,
+            "dense": 8
+          },
+          "resident_array_bytes": 211192,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "auto": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 8.886539222222222,
+            "median_ms": 8.746458,
+            "p95_ms": 9.336406,
+            "min_ms": 8.664427
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 8.804230333333333,
+            "median_ms": 8.684167,
+            "p95_ms": 9.177135,
+            "min_ms": 8.628437
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.035862333333333336,
+            "median_ms": 0.035521,
+            "p95_ms": 0.038073,
+            "min_ms": 0.034375
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.033565,
+            "median_ms": 0.033229,
+            "p95_ms": 0.03573,
+            "min_ms": 0.032292
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 8.927586777777778,
+            "median_ms": 8.788021,
+            "p95_ms": 9.379948,
+            "min_ms": 8.703906
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 8.846701333333334,
+            "median_ms": 8.726563,
+            "p95_ms": 9.218854,
+            "min_ms": 8.668645
+          },
+          "process_cpu_core_equivalent_percent": 99.28781456447855,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 1588,
+          "active_density_after_run": 0.3876953125,
+          "mean_frontier_size": 381.625,
+          "max_frontier_density": 0.24658203125,
+          "mean_edge_visits": 9159.0,
+          "mean_neuron_scans": 9609.0,
+          "mean_full_state_scans": 2.0,
+          "mean_activated_neurons": 4600.0,
+          "scheduler_counts_last_run": {
+            "event": 6,
+            "dense": 2
+          },
+          "resident_array_bytes": 211192,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        }
+      },
+      "measurement_scope": "host-process CPU runtime; per-scheduler latency excludes a separately measured state reset; total latency includes reset; no GPU/NPU dispatch was attempted",
+      "workload": {
+        "seed": 41,
+        "fanout": 3,
+        "threshold": 0.25,
+        "requested_input_density": 0.01,
+        "dense_cutover": 0.1
+      }
+    },
+    {
+      "schema_version": 1,
+      "status": "measured",
+      "workload_fingerprint": "27332fb6b3785958186307fca09caaf67733016a9a21af6f2741b1232e707ef9",
+      "neuron_count": 4096,
+      "edge_count": 12288,
+      "input_active_count": 410,
+      "input_density": 0.10009765625,
+      "max_steps": 8,
+      "warmup": 1,
+      "repeats": 9,
+      "sample_orders": [
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ]
+      ],
+      "system_cpu_busy_percent_overall": null,
+      "system_cpu_busy_scope": "system-wide /proc/stat over the complete interleaved benchmark window; includes unrelated background workload",
+      "reference_mode": "dense",
+      "parity": {
+        "event": true,
+        "dense": true,
+        "auto": true
+      },
+      "results": {
+        "event": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 36.895329777777775,
+            "median_ms": 36.663489,
+            "p95_ms": 38.43474,
+            "min_ms": 36.487083
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 36.541581,
+            "median_ms": 36.411773,
+            "p95_ms": 37.245366,
+            "min_ms": 36.305052
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.044207111111111114,
+            "median_ms": 0.039063,
+            "p95_ms": 0.087343,
+            "min_ms": 0.037135
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.041545,
+            "median_ms": 0.03651,
+            "p95_ms": 0.083906,
+            "min_ms": 0.034687
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 36.94597788888889,
+            "median_ms": 36.707448,
+            "p95_ms": 38.533593,
+            "min_ms": 36.530729
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 36.59457866666666,
+            "median_ms": 36.459794,
+            "p95_ms": 37.343282,
+            "min_ms": 36.350626
+          },
+          "process_cpu_core_equivalent_percent": 99.31344231859657,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 3816,
+          "active_density_after_run": 0.931640625,
+          "mean_frontier_size": 2532.625,
+          "max_frontier_density": 0.923583984375,
+          "mean_edge_visits": 60783.0,
+          "mean_neuron_scans": 20261.0,
+          "mean_full_state_scans": 0.0,
+          "mean_activated_neurons": 23667.0,
+          "scheduler_counts_last_run": {
+            "event": 8,
+            "dense": 0
+          },
+          "resident_array_bytes": 220104,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "dense": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 37.27534744444444,
+            "median_ms": 37.232032,
+            "p95_ms": 37.888646,
+            "min_ms": 36.79875
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 36.977533666666666,
+            "median_ms": 36.85047,
+            "p95_ms": 37.38984,
+            "min_ms": 36.63979
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.03844322222222222,
+            "median_ms": 0.037656,
+            "p95_ms": 0.04151,
+            "min_ms": 0.036562
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.036041666666666666,
+            "median_ms": 0.035573,
+            "p95_ms": 0.038959,
+            "min_ms": 0.034271
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 37.31954866666667,
+            "median_ms": 37.277291,
+            "p95_ms": 37.932396,
+            "min_ms": 36.841302
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 37.02488911111111,
+            "median_ms": 36.896824,
+            "p95_ms": 37.436924,
+            "min_ms": 36.684633
+          },
+          "process_cpu_core_equivalent_percent": 98.97517814767671,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 3816,
+          "active_density_after_run": 0.931640625,
+          "mean_frontier_size": 2532.625,
+          "max_frontier_density": 0.923583984375,
+          "mean_edge_visits": 60783.0,
+          "mean_neuron_scans": 32768.0,
+          "mean_full_state_scans": 8.0,
+          "mean_activated_neurons": 23667.0,
+          "scheduler_counts_last_run": {
+            "event": 0,
+            "dense": 8
+          },
+          "resident_array_bytes": 220104,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "auto": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 37.38315388888889,
+            "median_ms": 37.006146,
+            "p95_ms": 38.863906,
+            "min_ms": 36.828437
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 37.028704,
+            "median_ms": 36.808387,
+            "p95_ms": 38.070989,
+            "min_ms": 36.608282
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.038767444444444445,
+            "median_ms": 0.037969,
+            "p95_ms": 0.041458,
+            "min_ms": 0.03698
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.036418,
+            "median_ms": 0.035573,
+            "p95_ms": 0.039167,
+            "min_ms": 0.034896
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 37.42771388888889,
+            "median_ms": 37.050208,
+            "p95_ms": 38.910677,
+            "min_ms": 36.871666
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 37.076146111111115,
+            "median_ms": 36.854689,
+            "p95_ms": 38.122656,
+            "min_ms": 36.653646
+          },
+          "process_cpu_core_equivalent_percent": 99.46560498356138,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 3816,
+          "active_density_after_run": 0.931640625,
+          "mean_frontier_size": 2532.625,
+          "max_frontier_density": 0.923583984375,
+          "mean_edge_visits": 60783.0,
+          "mean_neuron_scans": 32768.0,
+          "mean_full_state_scans": 8.0,
+          "mean_activated_neurons": 23667.0,
+          "scheduler_counts_last_run": {
+            "event": 0,
+            "dense": 8
+          },
+          "resident_array_bytes": 220104,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        }
+      },
+      "measurement_scope": "host-process CPU runtime; per-scheduler latency excludes a separately measured state reset; total latency includes reset; no GPU/NPU dispatch was attempted",
+      "workload": {
+        "seed": 41,
+        "fanout": 3,
+        "threshold": 0.25,
+        "requested_input_density": 0.1,
+        "dense_cutover": 0.1
+      }
+    },
+    {
+      "schema_version": 1,
+      "status": "measured",
+      "workload_fingerprint": "e96f4830b4531ea08336c6204f472ce3901b89e5dbf874bf3a869a7be3099ae3",
+      "neuron_count": 4096,
+      "edge_count": 12288,
+      "input_active_count": 1638,
+      "input_density": 0.39990234375,
+      "max_steps": 8,
+      "warmup": 1,
+      "repeats": 9,
+      "sample_orders": [
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ]
+      ],
+      "system_cpu_busy_percent_overall": null,
+      "system_cpu_busy_scope": "system-wide /proc/stat over the complete interleaved benchmark window; includes unrelated background workload",
+      "reference_mode": "dense",
+      "parity": {
+        "event": true,
+        "dense": true,
+        "auto": true
+      },
+      "results": {
+        "event": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 58.33953122222223,
+            "median_ms": 57.994166,
+            "p95_ms": 60.775521,
+            "min_ms": 56.164323
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 56.74214766666667,
+            "median_ms": 56.775313,
+            "p95_ms": 57.490419,
+            "min_ms": 55.288178
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.044803444444444444,
+            "median_ms": 0.040834,
+            "p95_ms": 0.077708,
+            "min_ms": 0.039375
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.04223377777777778,
+            "median_ms": 0.038229,
+            "p95_ms": 0.074687,
+            "min_ms": 0.036771
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 58.391244111111114,
+            "median_ms": 58.04125,
+            "p95_ms": 60.820729,
+            "min_ms": 56.255938
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 56.797234555555555,
+            "median_ms": 56.826042,
+            "p95_ms": 57.539534,
+            "min_ms": 55.379846
+          },
+          "process_cpu_core_equivalent_percent": 97.8983179101153,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 3835,
+          "active_density_after_run": 0.936279296875,
+          "mean_frontier_size": 3359.125,
+          "max_frontier_density": 0.934814453125,
+          "mean_edge_visits": 80619.0,
+          "mean_neuron_scans": 26873.0,
+          "mean_full_state_scans": 0.0,
+          "mean_activated_neurons": 29070.0,
+          "scheduler_counts_last_run": {
+            "event": 8,
+            "dense": 0
+          },
+          "resident_array_bytes": 220180,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "dense": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 58.762378444444444,
+            "median_ms": 58.038854,
+            "p95_ms": 64.453854,
+            "min_ms": 56.671666
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 57.211847111111105,
+            "median_ms": 56.872134,
+            "p95_ms": 59.230789,
+            "min_ms": 56.258802
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.040567,
+            "median_ms": 0.040469,
+            "p95_ms": 0.041979,
+            "min_ms": 0.038437
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.03796288888888889,
+            "median_ms": 0.037708,
+            "p95_ms": 0.039479,
+            "min_ms": 0.035885
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 58.80886555555556,
+            "median_ms": 58.082864,
+            "p95_ms": 64.499635,
+            "min_ms": 56.717447
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 57.26271499999999,
+            "median_ms": 56.920364,
+            "p95_ms": 59.281831,
+            "min_ms": 56.308542
+          },
+          "process_cpu_core_equivalent_percent": 97.98976044564905,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 3835,
+          "active_density_after_run": 0.936279296875,
+          "mean_frontier_size": 3359.125,
+          "max_frontier_density": 0.934814453125,
+          "mean_edge_visits": 80619.0,
+          "mean_neuron_scans": 32768.0,
+          "mean_full_state_scans": 8.0,
+          "mean_activated_neurons": 29070.0,
+          "scheduler_counts_last_run": {
+            "event": 0,
+            "dense": 8
+          },
+          "resident_array_bytes": 220180,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "auto": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 58.70828711111111,
+            "median_ms": 57.09375,
+            "p95_ms": 63.434011,
+            "min_ms": 55.812812
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 57.06140200000001,
+            "median_ms": 56.762605,
+            "p95_ms": 58.870367,
+            "min_ms": 55.362864
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.04354166666666667,
+            "median_ms": 0.041563,
+            "p95_ms": 0.060572,
+            "min_ms": 0.038906
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.03929377777777778,
+            "median_ms": 0.039062,
+            "p95_ms": 0.042708,
+            "min_ms": 0.036406
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 58.75776033333333,
+            "median_ms": 57.140833,
+            "p95_ms": 63.484844,
+            "min_ms": 55.859063
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 57.11270422222222,
+            "median_ms": 56.812554,
+            "p95_ms": 58.922866,
+            "min_ms": 55.412812
+          },
+          "process_cpu_core_equivalent_percent": 99.41999781061851,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 3835,
+          "active_density_after_run": 0.936279296875,
+          "mean_frontier_size": 3359.125,
+          "max_frontier_density": 0.934814453125,
+          "mean_edge_visits": 80619.0,
+          "mean_neuron_scans": 32768.0,
+          "mean_full_state_scans": 8.0,
+          "mean_activated_neurons": 29070.0,
+          "scheduler_counts_last_run": {
+            "event": 0,
+            "dense": 8
+          },
+          "resident_array_bytes": 220180,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        }
+      },
+      "measurement_scope": "host-process CPU runtime; per-scheduler latency excludes a separately measured state reset; total latency includes reset; no GPU/NPU dispatch was attempted",
+      "workload": {
+        "seed": 41,
+        "fanout": 3,
+        "threshold": 0.25,
+        "requested_input_density": 0.4,
+        "dense_cutover": 0.1
+      }
+    },
+    {
+      "schema_version": 1,
+      "status": "measured",
+      "workload_fingerprint": "2b1a1791e9e4b2661c1172c221b082c97b03e6dc01f2132a8107996bb3b96b1b",
+      "neuron_count": 4096,
+      "edge_count": 12288,
+      "input_active_count": 4,
+      "input_density": 0.0009765625,
+      "max_steps": 8,
+      "warmup": 1,
+      "repeats": 9,
+      "sample_orders": [
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ]
+      ],
+      "system_cpu_busy_percent_overall": null,
+      "system_cpu_busy_scope": "system-wide /proc/stat over the complete interleaved benchmark window; includes unrelated background workload",
+      "reference_mode": "dense",
+      "parity": {
+        "event": true,
+        "dense": true,
+        "auto": true
+      },
+      "results": {
+        "event": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 2.129699111111111,
+            "median_ms": 2.091094,
+            "p95_ms": 2.440521,
+            "min_ms": 2.035521
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 2.060671111111111,
+            "median_ms": 2.049427,
+            "p95_ms": 2.156407,
+            "min_ms": 1.999062
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.04003466666666667,
+            "median_ms": 0.034062,
+            "p95_ms": 0.085468,
+            "min_ms": 0.032656
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.03347222222222222,
+            "median_ms": 0.032031,
+            "p95_ms": 0.043906,
+            "min_ms": 0.030521
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 2.175075222222222,
+            "median_ms": 2.131197,
+            "p95_ms": 2.488594,
+            "min_ms": 2.073229
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 2.103003222222222,
+            "median_ms": 2.088906,
+            "p95_ms": 2.202813,
+            "min_ms": 2.037031
+          },
+          "process_cpu_core_equivalent_percent": 98.0074066493424,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 0,
+          "active_density_after_run": 0.0,
+          "mean_frontier_size": 13.0,
+          "max_frontier_density": 0.008056640625,
+          "mean_edge_visits": 195.0,
+          "mean_neuron_scans": 65.0,
+          "mean_full_state_scans": 0.0,
+          "mean_activated_neurons": 61.0,
+          "scheduler_counts_last_run": {
+            "event": 5,
+            "dense": 0
+          },
+          "resident_array_bytes": 204840,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "dense": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 2.3907407777777774,
+            "median_ms": 2.287552,
+            "p95_ms": 2.934115,
+            "min_ms": 2.227761
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 2.2771525555555554,
+            "median_ms": 2.262031,
+            "p95_ms": 2.587031,
+            "min_ms": 2.19
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.03407388888888889,
+            "median_ms": 0.033698,
+            "p95_ms": 0.035989,
+            "min_ms": 0.033177
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.031898111111111106,
+            "median_ms": 0.03151,
+            "p95_ms": 0.033489,
+            "min_ms": 0.03099
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 2.429571888888889,
+            "median_ms": 2.325261,
+            "p95_ms": 2.972604,
+            "min_ms": 2.26599
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 2.3172276666666667,
+            "median_ms": 2.301876,
+            "p95_ms": 2.628594,
+            "min_ms": 2.22901
+          },
+          "process_cpu_core_equivalent_percent": 98.88435323000307,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 0,
+          "active_density_after_run": 0.0,
+          "mean_frontier_size": 13.0,
+          "max_frontier_density": 0.008056640625,
+          "mean_edge_visits": 195.0,
+          "mean_neuron_scans": 20480.0,
+          "mean_full_state_scans": 5.0,
+          "mean_activated_neurons": 61.0,
+          "scheduler_counts_last_run": {
+            "event": 0,
+            "dense": 5
+          },
+          "resident_array_bytes": 204840,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "auto": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 2.1141145555555556,
+            "median_ms": 2.056719,
+            "p95_ms": 2.345625,
+            "min_ms": 2.004687
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 2.0232234444444446,
+            "median_ms": 2.022917,
+            "p95_ms": 2.058021,
+            "min_ms": 2.001875
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.03435177777777778,
+            "median_ms": 0.03375,
+            "p95_ms": 0.038386,
+            "min_ms": 0.032812
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.032251,
+            "median_ms": 0.03177,
+            "p95_ms": 0.036354,
+            "min_ms": 0.030729
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 2.1531134444444446,
+            "median_ms": 2.094531,
+            "p95_ms": 2.385156,
+            "min_ms": 2.042552
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 2.0630325555555555,
+            "median_ms": 2.062083,
+            "p95_ms": 2.101824,
+            "min_ms": 2.040573
+          },
+          "process_cpu_core_equivalent_percent": 98.35650859451388,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 0,
+          "active_density_after_run": 0.0,
+          "mean_frontier_size": 13.0,
+          "max_frontier_density": 0.008056640625,
+          "mean_edge_visits": 195.0,
+          "mean_neuron_scans": 65.0,
+          "mean_full_state_scans": 0.0,
+          "mean_activated_neurons": 61.0,
+          "scheduler_counts_last_run": {
+            "event": 5,
+            "dense": 0
+          },
+          "resident_array_bytes": 204840,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        }
+      },
+      "measurement_scope": "host-process CPU runtime; per-scheduler latency excludes a separately measured state reset; total latency includes reset; no GPU/NPU dispatch was attempted",
+      "workload": {
+        "seed": 41,
+        "fanout": 3,
+        "threshold": 0.25,
+        "requested_input_density": 0.001,
+        "dense_cutover": 0.25
+      }
+    },
+    {
+      "schema_version": 1,
+      "status": "measured",
+      "workload_fingerprint": "8d4b1969783f57e5f618004c9e3a0710500f1ec25d5db3daf0960fdf9ef9d433",
+      "neuron_count": 4096,
+      "edge_count": 12288,
+      "input_active_count": 41,
+      "input_density": 0.010009765625,
+      "max_steps": 8,
+      "warmup": 1,
+      "repeats": 9,
+      "sample_orders": [
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ]
+      ],
+      "system_cpu_busy_percent_overall": null,
+      "system_cpu_busy_scope": "system-wide /proc/stat over the complete interleaved benchmark window; includes unrelated background workload",
+      "reference_mode": "dense",
+      "parity": {
+        "event": true,
+        "dense": true,
+        "auto": true
+      },
+      "results": {
+        "event": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 9.24171288888889,
+            "median_ms": 9.074531,
+            "p95_ms": 10.210885,
+            "min_ms": 8.893334
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 8.835405444444444,
+            "median_ms": 8.818958,
+            "p95_ms": 9.307553,
+            "min_ms": 8.570156
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.040619333333333334,
+            "median_ms": 0.035886,
+            "p95_ms": 0.074479,
+            "min_ms": 0.035052
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.03826977777777778,
+            "median_ms": 0.033541,
+            "p95_ms": 0.071667,
+            "min_ms": 0.032864
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 9.287864666666668,
+            "median_ms": 9.114896,
+            "p95_ms": 10.254948,
+            "min_ms": 8.933594
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 8.882720222222222,
+            "median_ms": 8.864427,
+            "p95_ms": 9.353283,
+            "min_ms": 8.611354
+          },
+          "process_cpu_core_equivalent_percent": 97.18362304343883,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 1588,
+          "active_density_after_run": 0.3876953125,
+          "mean_frontier_size": 381.625,
+          "max_frontier_density": 0.24658203125,
+          "mean_edge_visits": 9159.0,
+          "mean_neuron_scans": 3053.0,
+          "mean_full_state_scans": 0.0,
+          "mean_activated_neurons": 4600.0,
+          "scheduler_counts_last_run": {
+            "event": 8,
+            "dense": 0
+          },
+          "resident_array_bytes": 211192,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "dense": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 9.735005888888889,
+            "median_ms": 9.503385,
+            "p95_ms": 11.177448,
+            "min_ms": 9.217813
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 9.269068555555556,
+            "median_ms": 9.05521,
+            "p95_ms": 10.306202,
+            "min_ms": 8.948856
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.03666688888888889,
+            "median_ms": 0.035573,
+            "p95_ms": 0.041407,
+            "min_ms": 0.034844
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.033998888888888884,
+            "median_ms": 0.033437,
+            "p95_ms": 0.037709,
+            "min_ms": 0.032604
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 9.777222333333334,
+            "median_ms": 9.544219,
+            "p95_ms": 11.218646,
+            "min_ms": 9.259167
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 9.312430555555556,
+            "median_ms": 9.097085,
+            "p95_ms": 10.349796,
+            "min_ms": 8.990523
+          },
+          "process_cpu_core_equivalent_percent": 95.28404878893153,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 1588,
+          "active_density_after_run": 0.3876953125,
+          "mean_frontier_size": 381.625,
+          "max_frontier_density": 0.24658203125,
+          "mean_edge_visits": 9159.0,
+          "mean_neuron_scans": 32768.0,
+          "mean_full_state_scans": 8.0,
+          "mean_activated_neurons": 4600.0,
+          "scheduler_counts_last_run": {
+            "event": 0,
+            "dense": 8
+          },
+          "resident_array_bytes": 211192,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "auto": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 9.318795999999999,
+            "median_ms": 8.943698,
+            "p95_ms": 11.187083,
+            "min_ms": 8.763958
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 8.788107555555555,
+            "median_ms": 8.694531,
+            "p95_ms": 9.227758,
+            "min_ms": 8.574113
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.039213111111111115,
+            "median_ms": 0.036875,
+            "p95_ms": 0.059687,
+            "min_ms": 0.035
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.03507522222222222,
+            "median_ms": 0.034584,
+            "p95_ms": 0.040833,
+            "min_ms": 0.032656
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 9.363142666666668,
+            "median_ms": 8.984844,
+            "p95_ms": 11.252135,
+            "min_ms": 8.806406
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 8.832303111111111,
+            "median_ms": 8.739063,
+            "p95_ms": 9.273331,
+            "min_ms": 8.615415
+          },
+          "process_cpu_core_equivalent_percent": 97.2140494904904,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 1588,
+          "active_density_after_run": 0.3876953125,
+          "mean_frontier_size": 381.625,
+          "max_frontier_density": 0.24658203125,
+          "mean_edge_visits": 9159.0,
+          "mean_neuron_scans": 3053.0,
+          "mean_full_state_scans": 0.0,
+          "mean_activated_neurons": 4600.0,
+          "scheduler_counts_last_run": {
+            "event": 8,
+            "dense": 0
+          },
+          "resident_array_bytes": 211192,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        }
+      },
+      "measurement_scope": "host-process CPU runtime; per-scheduler latency excludes a separately measured state reset; total latency includes reset; no GPU/NPU dispatch was attempted",
+      "workload": {
+        "seed": 41,
+        "fanout": 3,
+        "threshold": 0.25,
+        "requested_input_density": 0.01,
+        "dense_cutover": 0.25
+      }
+    },
+    {
+      "schema_version": 1,
+      "status": "measured",
+      "workload_fingerprint": "27332fb6b3785958186307fca09caaf67733016a9a21af6f2741b1232e707ef9",
+      "neuron_count": 4096,
+      "edge_count": 12288,
+      "input_active_count": 410,
+      "input_density": 0.10009765625,
+      "max_steps": 8,
+      "warmup": 1,
+      "repeats": 9,
+      "sample_orders": [
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ]
+      ],
+      "system_cpu_busy_percent_overall": null,
+      "system_cpu_busy_scope": "system-wide /proc/stat over the complete interleaved benchmark window; includes unrelated background workload",
+      "reference_mode": "dense",
+      "parity": {
+        "event": true,
+        "dense": true,
+        "auto": true
+      },
+      "results": {
+        "event": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 40.091151555555555,
+            "median_ms": 40.189323,
+            "p95_ms": 41.827187,
+            "min_ms": 38.930313
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 38.046,
+            "median_ms": 37.754062,
+            "p95_ms": 39.497608,
+            "min_ms": 37.259633
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.09366322222222222,
+            "median_ms": 0.040052,
+            "p95_ms": 0.521354,
+            "min_ms": 0.037448
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.04076388888888889,
+            "median_ms": 0.037761,
+            "p95_ms": 0.065052,
+            "min_ms": 0.035208
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 40.19125,
+            "median_ms": 40.517604,
+            "p95_ms": 41.872969,
+            "min_ms": 38.976459
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 38.09898044444444,
+            "median_ms": 37.801979,
+            "p95_ms": 39.548546,
+            "min_ms": 37.309893
+          },
+          "process_cpu_core_equivalent_percent": 93.94052743809593,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 3816,
+          "active_density_after_run": 0.931640625,
+          "mean_frontier_size": 2532.625,
+          "max_frontier_density": 0.923583984375,
+          "mean_edge_visits": 60783.0,
+          "mean_neuron_scans": 20261.0,
+          "mean_full_state_scans": 0.0,
+          "mean_activated_neurons": 23667.0,
+          "scheduler_counts_last_run": {
+            "event": 8,
+            "dense": 0
+          },
+          "resident_array_bytes": 220104,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "dense": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 40.33702544444444,
+            "median_ms": 40.397031,
+            "p95_ms": 43.203698,
+            "min_ms": 38.31974
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 38.11931733333333,
+            "median_ms": 38.33521,
+            "p95_ms": 38.95823,
+            "min_ms": 37.266565
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.06751177777777778,
+            "median_ms": 0.040834,
+            "p95_ms": 0.284167,
+            "min_ms": 0.038125
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.03842588888888889,
+            "median_ms": 0.038385,
+            "p95_ms": 0.042395,
+            "min_ms": 0.035782
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 40.41024888888889,
+            "median_ms": 40.442761,
+            "p95_ms": 43.250573,
+            "min_ms": 38.366094
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 38.16979755555556,
+            "median_ms": 38.387917,
+            "p95_ms": 39.009897,
+            "min_ms": 37.317503
+          },
+          "process_cpu_core_equivalent_percent": 94.89610758770861,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 3816,
+          "active_density_after_run": 0.931640625,
+          "mean_frontier_size": 2532.625,
+          "max_frontier_density": 0.923583984375,
+          "mean_edge_visits": 60783.0,
+          "mean_neuron_scans": 32768.0,
+          "mean_full_state_scans": 8.0,
+          "mean_activated_neurons": 23667.0,
+          "scheduler_counts_last_run": {
+            "event": 0,
+            "dense": 8
+          },
+          "resident_array_bytes": 220104,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "auto": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 40.08699055555556,
+            "median_ms": 40.750052,
+            "p95_ms": 42.192343,
+            "min_ms": 37.726146
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 38.23968166666667,
+            "median_ms": 38.287028,
+            "p95_ms": 39.556246,
+            "min_ms": 36.862814
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.04093188888888889,
+            "median_ms": 0.039844,
+            "p95_ms": 0.048334,
+            "min_ms": 0.038698
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.03859933333333333,
+            "median_ms": 0.037343,
+            "p95_ms": 0.046093,
+            "min_ms": 0.036562
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 40.13351277777778,
+            "median_ms": 40.796354,
+            "p95_ms": 42.237396,
+            "min_ms": 37.770781
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 38.289640999999996,
+            "median_ms": 38.338018,
+            "p95_ms": 39.605413,
+            "min_ms": 36.909116
+          },
+          "process_cpu_core_equivalent_percent": 93.95577703802685,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 3816,
+          "active_density_after_run": 0.931640625,
+          "mean_frontier_size": 2532.625,
+          "max_frontier_density": 0.923583984375,
+          "mean_edge_visits": 60783.0,
+          "mean_neuron_scans": 29082.0,
+          "mean_full_state_scans": 7.0,
+          "mean_activated_neurons": 23667.0,
+          "scheduler_counts_last_run": {
+            "event": 1,
+            "dense": 7
+          },
+          "resident_array_bytes": 220104,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        }
+      },
+      "measurement_scope": "host-process CPU runtime; per-scheduler latency excludes a separately measured state reset; total latency includes reset; no GPU/NPU dispatch was attempted",
+      "workload": {
+        "seed": 41,
+        "fanout": 3,
+        "threshold": 0.25,
+        "requested_input_density": 0.1,
+        "dense_cutover": 0.25
+      }
+    },
+    {
+      "schema_version": 1,
+      "status": "measured",
+      "workload_fingerprint": "e96f4830b4531ea08336c6204f472ce3901b89e5dbf874bf3a869a7be3099ae3",
+      "neuron_count": 4096,
+      "edge_count": 12288,
+      "input_active_count": 1638,
+      "input_density": 0.39990234375,
+      "max_steps": 8,
+      "warmup": 1,
+      "repeats": 9,
+      "sample_orders": [
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ]
+      ],
+      "system_cpu_busy_percent_overall": null,
+      "system_cpu_busy_scope": "system-wide /proc/stat over the complete interleaved benchmark window; includes unrelated background workload",
+      "reference_mode": "dense",
+      "parity": {
+        "event": true,
+        "dense": true,
+        "auto": true
+      },
+      "results": {
+        "event": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 59.346203777777774,
+            "median_ms": 58.955,
+            "p95_ms": 63.010573,
+            "min_ms": 57.308698
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 56.39746233333333,
+            "median_ms": 56.255215,
+            "p95_ms": 57.995841,
+            "min_ms": 55.345057
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.04478,
+            "median_ms": 0.041719,
+            "p95_ms": 0.073906,
+            "min_ms": 0.039844
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.04217588888888889,
+            "median_ms": 0.03901,
+            "p95_ms": 0.070625,
+            "min_ms": 0.037396
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 59.39759844444445,
+            "median_ms": 59.001197,
+            "p95_ms": 63.058021,
+            "min_ms": 57.355105
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 56.452393,
+            "median_ms": 56.305111,
+            "p95_ms": 58.047977,
+            "min_ms": 55.396359
+          },
+          "process_cpu_core_equivalent_percent": 95.42060045797642,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 3835,
+          "active_density_after_run": 0.936279296875,
+          "mean_frontier_size": 3359.125,
+          "max_frontier_density": 0.934814453125,
+          "mean_edge_visits": 80619.0,
+          "mean_neuron_scans": 26873.0,
+          "mean_full_state_scans": 0.0,
+          "mean_activated_neurons": 29070.0,
+          "scheduler_counts_last_run": {
+            "event": 8,
+            "dense": 0
+          },
+          "resident_array_bytes": 220180,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "dense": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 58.94537022222222,
+            "median_ms": 58.913593,
+            "p95_ms": 60.152865,
+            "min_ms": 56.747656
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 56.49540977777778,
+            "median_ms": 56.309531,
+            "p95_ms": 57.495833,
+            "min_ms": 55.535156
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.052401666666666666,
+            "median_ms": 0.041771,
+            "p95_ms": 0.138125,
+            "min_ms": 0.039271
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.04015044444444445,
+            "median_ms": 0.039323,
+            "p95_ms": 0.048178,
+            "min_ms": 0.03651
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 59.00354155555556,
+            "median_ms": 58.961614,
+            "p95_ms": 60.199323,
+            "min_ms": 56.891563
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 56.54801966666667,
+            "median_ms": 56.367188,
+            "p95_ms": 57.548437,
+            "min_ms": 55.594844
+          },
+          "process_cpu_core_equivalent_percent": 95.57986218901976,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 3835,
+          "active_density_after_run": 0.936279296875,
+          "mean_frontier_size": 3359.125,
+          "max_frontier_density": 0.934814453125,
+          "mean_edge_visits": 80619.0,
+          "mean_neuron_scans": 32768.0,
+          "mean_full_state_scans": 8.0,
+          "mean_activated_neurons": 29070.0,
+          "scheduler_counts_last_run": {
+            "event": 0,
+            "dense": 8
+          },
+          "resident_array_bytes": 220180,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "auto": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 59.86652188888888,
+            "median_ms": 60.000312,
+            "p95_ms": 63.505989,
+            "min_ms": 56.695782
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 56.753780444444445,
+            "median_ms": 56.975367,
+            "p95_ms": 58.13948,
+            "min_ms": 55.398748
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.04077555555555555,
+            "median_ms": 0.040625,
+            "p95_ms": 0.042292,
+            "min_ms": 0.03974
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.03836222222222222,
+            "median_ms": 0.038437,
+            "p95_ms": 0.039896,
+            "min_ms": 0.037187
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 59.91331611111111,
+            "median_ms": 60.048438,
+            "p95_ms": 63.551719,
+            "min_ms": 56.741823
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 56.80470666666667,
+            "median_ms": 57.029482,
+            "p95_ms": 58.189116,
+            "min_ms": 55.449165
+          },
+          "process_cpu_core_equivalent_percent": 94.95845121605367,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 3835,
+          "active_density_after_run": 0.936279296875,
+          "mean_frontier_size": 3359.125,
+          "max_frontier_density": 0.934814453125,
+          "mean_edge_visits": 80619.0,
+          "mean_neuron_scans": 32768.0,
+          "mean_full_state_scans": 8.0,
+          "mean_activated_neurons": 29070.0,
+          "scheduler_counts_last_run": {
+            "event": 0,
+            "dense": 8
+          },
+          "resident_array_bytes": 220180,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        }
+      },
+      "measurement_scope": "host-process CPU runtime; per-scheduler latency excludes a separately measured state reset; total latency includes reset; no GPU/NPU dispatch was attempted",
+      "workload": {
+        "seed": 41,
+        "fanout": 3,
+        "threshold": 0.25,
+        "requested_input_density": 0.4,
+        "dense_cutover": 0.25
+      }
+    },
+    {
+      "schema_version": 1,
+      "status": "measured",
+      "workload_fingerprint": "2b1a1791e9e4b2661c1172c221b082c97b03e6dc01f2132a8107996bb3b96b1b",
+      "neuron_count": 4096,
+      "edge_count": 12288,
+      "input_active_count": 4,
+      "input_density": 0.0009765625,
+      "max_steps": 8,
+      "warmup": 1,
+      "repeats": 9,
+      "sample_orders": [
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ]
+      ],
+      "system_cpu_busy_percent_overall": null,
+      "system_cpu_busy_scope": "system-wide /proc/stat over the complete interleaved benchmark window; includes unrelated background workload",
+      "reference_mode": "dense",
+      "parity": {
+        "event": true,
+        "dense": true,
+        "auto": true
+      },
+      "results": {
+        "event": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 2.1869734444444444,
+            "median_ms": 2.095208,
+            "p95_ms": 2.639896,
+            "min_ms": 2.021667
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 2.1084145555555556,
+            "median_ms": 2.033592,
+            "p95_ms": 2.444429,
+            "min_ms": 2.004688
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.04056111111111111,
+            "median_ms": 0.034062,
+            "p95_ms": 0.089791,
+            "min_ms": 0.032917
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.03695011111111111,
+            "median_ms": 0.031927,
+            "p95_ms": 0.074531,
+            "min_ms": 0.030729
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 2.233020777777778,
+            "median_ms": 2.134427,
+            "p95_ms": 2.681719,
+            "min_ms": 2.059896
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 2.153553333333333,
+            "median_ms": 2.073749,
+            "p95_ms": 2.488336,
+            "min_ms": 2.043645
+          },
+          "process_cpu_core_equivalent_percent": 97.05919412297014,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 0,
+          "active_density_after_run": 0.0,
+          "mean_frontier_size": 13.0,
+          "max_frontier_density": 0.008056640625,
+          "mean_edge_visits": 195.0,
+          "mean_neuron_scans": 65.0,
+          "mean_full_state_scans": 0.0,
+          "mean_activated_neurons": 61.0,
+          "scheduler_counts_last_run": {
+            "event": 5,
+            "dense": 0
+          },
+          "resident_array_bytes": 204840,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "dense": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 2.3139064444444446,
+            "median_ms": 2.28474,
+            "p95_ms": 2.737969,
+            "min_ms": 2.191354
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 2.2707815555555553,
+            "median_ms": 2.223437,
+            "p95_ms": 2.618959,
+            "min_ms": 2.188541
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.035567,
+            "median_ms": 0.034218,
+            "p95_ms": 0.042708,
+            "min_ms": 0.032657
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.03322933333333333,
+            "median_ms": 0.032084,
+            "p95_ms": 0.038541,
+            "min_ms": 0.030573
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 2.3542593333333333,
+            "median_ms": 2.328281,
+            "p95_ms": 2.775677,
+            "min_ms": 2.23026
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 2.3118577777777776,
+            "median_ms": 2.262812,
+            "p95_ms": 2.659116,
+            "min_ms": 2.228125
+          },
+          "process_cpu_core_equivalent_percent": 97.31685005733694,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 0,
+          "active_density_after_run": 0.0,
+          "mean_frontier_size": 13.0,
+          "max_frontier_density": 0.008056640625,
+          "mean_edge_visits": 195.0,
+          "mean_neuron_scans": 20480.0,
+          "mean_full_state_scans": 5.0,
+          "mean_activated_neurons": 61.0,
+          "scheduler_counts_last_run": {
+            "event": 0,
+            "dense": 5
+          },
+          "resident_array_bytes": 204840,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "auto": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 2.3139234444444443,
+            "median_ms": 2.312135,
+            "p95_ms": 2.946563,
+            "min_ms": 2.021145
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 2.1185653333333336,
+            "median_ms": 2.066042,
+            "p95_ms": 2.433542,
+            "min_ms": 2.018542
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.03501744444444445,
+            "median_ms": 0.034219,
+            "p95_ms": 0.038281,
+            "min_ms": 0.033698
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.03292833333333333,
+            "median_ms": 0.032084,
+            "p95_ms": 0.036042,
+            "min_ms": 0.031562
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 2.353639888888889,
+            "median_ms": 2.354792,
+            "p95_ms": 2.990052,
+            "min_ms": 2.059427
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 2.159277,
+            "median_ms": 2.106198,
+            "p95_ms": 2.478802,
+            "min_ms": 2.057396
+          },
+          "process_cpu_core_equivalent_percent": 89.35646058729269,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 0,
+          "active_density_after_run": 0.0,
+          "mean_frontier_size": 13.0,
+          "max_frontier_density": 0.008056640625,
+          "mean_edge_visits": 195.0,
+          "mean_neuron_scans": 65.0,
+          "mean_full_state_scans": 0.0,
+          "mean_activated_neurons": 61.0,
+          "scheduler_counts_last_run": {
+            "event": 5,
+            "dense": 0
+          },
+          "resident_array_bytes": 204840,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        }
+      },
+      "measurement_scope": "host-process CPU runtime; per-scheduler latency excludes a separately measured state reset; total latency includes reset; no GPU/NPU dispatch was attempted",
+      "workload": {
+        "seed": 41,
+        "fanout": 3,
+        "threshold": 0.25,
+        "requested_input_density": 0.001,
+        "dense_cutover": 0.5
+      }
+    },
+    {
+      "schema_version": 1,
+      "status": "measured",
+      "workload_fingerprint": "8d4b1969783f57e5f618004c9e3a0710500f1ec25d5db3daf0960fdf9ef9d433",
+      "neuron_count": 4096,
+      "edge_count": 12288,
+      "input_active_count": 41,
+      "input_density": 0.010009765625,
+      "max_steps": 8,
+      "warmup": 1,
+      "repeats": 9,
+      "sample_orders": [
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ]
+      ],
+      "system_cpu_busy_percent_overall": null,
+      "system_cpu_busy_scope": "system-wide /proc/stat over the complete interleaved benchmark window; includes unrelated background workload",
+      "reference_mode": "dense",
+      "parity": {
+        "event": true,
+        "dense": true,
+        "auto": true
+      },
+      "results": {
+        "event": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 9.845989666666666,
+            "median_ms": 9.748594,
+            "p95_ms": 10.441042,
+            "min_ms": 9.36849
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 9.214733777777777,
+            "median_ms": 9.233176,
+            "p95_ms": 9.537602,
+            "min_ms": 8.786775
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.04205444444444444,
+            "median_ms": 0.038125,
+            "p95_ms": 0.07125,
+            "min_ms": 0.036146
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.039635555555555556,
+            "median_ms": 0.035729,
+            "p95_ms": 0.067812,
+            "min_ms": 0.033959
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 9.893946777777778,
+            "median_ms": 9.818802,
+            "p95_ms": 10.482708,
+            "min_ms": 9.411979
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 9.264791333333333,
+            "median_ms": 9.313383,
+            "p95_ms": 9.583071,
+            "min_ms": 8.831098
+          },
+          "process_cpu_core_equivalent_percent": 94.71289911140006,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 1588,
+          "active_density_after_run": 0.3876953125,
+          "mean_frontier_size": 381.625,
+          "max_frontier_density": 0.24658203125,
+          "mean_edge_visits": 9159.0,
+          "mean_neuron_scans": 3053.0,
+          "mean_full_state_scans": 0.0,
+          "mean_activated_neurons": 4600.0,
+          "scheduler_counts_last_run": {
+            "event": 8,
+            "dense": 0
+          },
+          "resident_array_bytes": 211192,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "dense": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 9.967158555555555,
+            "median_ms": 9.785677,
+            "p95_ms": 10.789375,
+            "min_ms": 9.563229
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 9.327314666666666,
+            "median_ms": 9.268697,
+            "p95_ms": 9.731408,
+            "min_ms": 9.102554
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.038275333333333335,
+            "median_ms": 0.039166,
+            "p95_ms": 0.040156,
+            "min_ms": 0.03552
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.03592011111111111,
+            "median_ms": 0.036822,
+            "p95_ms": 0.037865,
+            "min_ms": 0.033282
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 10.010578666666667,
+            "median_ms": 9.829896,
+            "p95_ms": 10.834219,
+            "min_ms": 9.607552
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 9.37265611111111,
+            "median_ms": 9.315885,
+            "p95_ms": 9.780834,
+            "min_ms": 9.145263
+          },
+          "process_cpu_core_equivalent_percent": 94.71697257123856,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 1588,
+          "active_density_after_run": 0.3876953125,
+          "mean_frontier_size": 381.625,
+          "max_frontier_density": 0.24658203125,
+          "mean_edge_visits": 9159.0,
+          "mean_neuron_scans": 32768.0,
+          "mean_full_state_scans": 8.0,
+          "mean_activated_neurons": 4600.0,
+          "scheduler_counts_last_run": {
+            "event": 0,
+            "dense": 8
+          },
+          "resident_array_bytes": 211192,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "auto": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 9.756209666666667,
+            "median_ms": 9.68724,
+            "p95_ms": 11.523542,
+            "min_ms": 8.960885
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 9.117378222222221,
+            "median_ms": 9.21547,
+            "p95_ms": 9.999323,
+            "min_ms": 8.647398
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.04011577777777778,
+            "median_ms": 0.038542,
+            "p95_ms": 0.057552,
+            "min_ms": 0.035729
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.037905,
+            "median_ms": 0.036303,
+            "p95_ms": 0.055156,
+            "min_ms": 0.033541
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 9.801475777777778,
+            "median_ms": 9.732604,
+            "p95_ms": 11.566094,
+            "min_ms": 9.001563
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 9.164623555555556,
+            "median_ms": 9.280626,
+            "p95_ms": 10.043178,
+            "min_ms": 8.690836
+          },
+          "process_cpu_core_equivalent_percent": 95.12998542412494,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 1588,
+          "active_density_after_run": 0.3876953125,
+          "mean_frontier_size": 381.625,
+          "max_frontier_density": 0.24658203125,
+          "mean_edge_visits": 9159.0,
+          "mean_neuron_scans": 3053.0,
+          "mean_full_state_scans": 0.0,
+          "mean_activated_neurons": 4600.0,
+          "scheduler_counts_last_run": {
+            "event": 8,
+            "dense": 0
+          },
+          "resident_array_bytes": 211192,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        }
+      },
+      "measurement_scope": "host-process CPU runtime; per-scheduler latency excludes a separately measured state reset; total latency includes reset; no GPU/NPU dispatch was attempted",
+      "workload": {
+        "seed": 41,
+        "fanout": 3,
+        "threshold": 0.25,
+        "requested_input_density": 0.01,
+        "dense_cutover": 0.5
+      }
+    },
+    {
+      "schema_version": 1,
+      "status": "measured",
+      "workload_fingerprint": "27332fb6b3785958186307fca09caaf67733016a9a21af6f2741b1232e707ef9",
+      "neuron_count": 4096,
+      "edge_count": 12288,
+      "input_active_count": 410,
+      "input_density": 0.10009765625,
+      "max_steps": 8,
+      "warmup": 1,
+      "repeats": 9,
+      "sample_orders": [
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ]
+      ],
+      "system_cpu_busy_percent_overall": null,
+      "system_cpu_busy_scope": "system-wide /proc/stat over the complete interleaved benchmark window; includes unrelated background workload",
+      "reference_mode": "dense",
+      "parity": {
+        "event": true,
+        "dense": true,
+        "auto": true
+      },
+      "results": {
+        "event": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 38.575092777777776,
+            "median_ms": 38.478594,
+            "p95_ms": 40.59323,
+            "min_ms": 37.345521
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 37.11607,
+            "median_ms": 37.022344,
+            "p95_ms": 38.08026,
+            "min_ms": 36.52771
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.041933,
+            "median_ms": 0.041615,
+            "p95_ms": 0.047969,
+            "min_ms": 0.038594
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.03932277777777778,
+            "median_ms": 0.038489,
+            "p95_ms": 0.044792,
+            "min_ms": 0.036042
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 38.623721,
+            "median_ms": 38.528698,
+            "p95_ms": 40.643541,
+            "min_ms": 37.389375
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 37.16711733333333,
+            "median_ms": 37.074687,
+            "p95_ms": 38.135312,
+            "min_ms": 36.574168
+          },
+          "process_cpu_core_equivalent_percent": 96.21542824563703,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 3816,
+          "active_density_after_run": 0.931640625,
+          "mean_frontier_size": 2532.625,
+          "max_frontier_density": 0.923583984375,
+          "mean_edge_visits": 60783.0,
+          "mean_neuron_scans": 20261.0,
+          "mean_full_state_scans": 0.0,
+          "mean_activated_neurons": 23667.0,
+          "scheduler_counts_last_run": {
+            "event": 8,
+            "dense": 0
+          },
+          "resident_array_bytes": 220104,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "dense": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 39.28685177777778,
+            "median_ms": 39.160416,
+            "p95_ms": 41.047396,
+            "min_ms": 37.891875
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 37.73348822222223,
+            "median_ms": 37.873433,
+            "p95_ms": 38.675104,
+            "min_ms": 36.974163
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.04049755555555556,
+            "median_ms": 0.040729,
+            "p95_ms": 0.044531,
+            "min_ms": 0.03776
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.037968777777777775,
+            "median_ms": 0.038125,
+            "p95_ms": 0.041302,
+            "min_ms": 0.035573
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 39.33314822222222,
+            "median_ms": 39.204167,
+            "p95_ms": 41.094011,
+            "min_ms": 37.938125
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 37.78303088888889,
+            "median_ms": 37.927599,
+            "p95_ms": 38.725157,
+            "min_ms": 37.023799
+          },
+          "process_cpu_core_equivalent_percent": 96.71356146982708,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 3816,
+          "active_density_after_run": 0.931640625,
+          "mean_frontier_size": 2532.625,
+          "max_frontier_density": 0.923583984375,
+          "mean_edge_visits": 60783.0,
+          "mean_neuron_scans": 32768.0,
+          "mean_full_state_scans": 8.0,
+          "mean_activated_neurons": 23667.0,
+          "scheduler_counts_last_run": {
+            "event": 0,
+            "dense": 8
+          },
+          "resident_array_bytes": 220104,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "auto": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 40.109710444444445,
+            "median_ms": 39.323593,
+            "p95_ms": 45.555364,
+            "min_ms": 37.728021
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 37.85895633333334,
+            "median_ms": 37.562709,
+            "p95_ms": 39.004162,
+            "min_ms": 36.985936
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.04150477777777778,
+            "median_ms": 0.039896,
+            "p95_ms": 0.054167,
+            "min_ms": 0.038541
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.038981444444444444,
+            "median_ms": 0.0375,
+            "p95_ms": 0.051614,
+            "min_ms": 0.035678
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 40.15719322222222,
+            "median_ms": 39.368177,
+            "p95_ms": 45.600781,
+            "min_ms": 37.773177
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 37.909569777777776,
+            "median_ms": 37.613645,
+            "p95_ms": 39.053798,
+            "min_ms": 37.033019
+          },
+          "process_cpu_core_equivalent_percent": 95.52206737568461,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 3816,
+          "active_density_after_run": 0.931640625,
+          "mean_frontier_size": 2532.625,
+          "max_frontier_density": 0.923583984375,
+          "mean_edge_visits": 60783.0,
+          "mean_neuron_scans": 23933.0,
+          "mean_full_state_scans": 5.0,
+          "mean_activated_neurons": 23667.0,
+          "scheduler_counts_last_run": {
+            "event": 3,
+            "dense": 5
+          },
+          "resident_array_bytes": 220104,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        }
+      },
+      "measurement_scope": "host-process CPU runtime; per-scheduler latency excludes a separately measured state reset; total latency includes reset; no GPU/NPU dispatch was attempted",
+      "workload": {
+        "seed": 41,
+        "fanout": 3,
+        "threshold": 0.25,
+        "requested_input_density": 0.1,
+        "dense_cutover": 0.5
+      }
+    },
+    {
+      "schema_version": 1,
+      "status": "measured",
+      "workload_fingerprint": "e96f4830b4531ea08336c6204f472ce3901b89e5dbf874bf3a869a7be3099ae3",
+      "neuron_count": 4096,
+      "edge_count": 12288,
+      "input_active_count": 1638,
+      "input_density": 0.39990234375,
+      "max_steps": 8,
+      "warmup": 1,
+      "repeats": 9,
+      "sample_orders": [
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ],
+        [
+          "event",
+          "dense",
+          "auto"
+        ],
+        [
+          "dense",
+          "auto",
+          "event"
+        ],
+        [
+          "auto",
+          "event",
+          "dense"
+        ]
+      ],
+      "system_cpu_busy_percent_overall": null,
+      "system_cpu_busy_scope": "system-wide /proc/stat over the complete interleaved benchmark window; includes unrelated background workload",
+      "reference_mode": "dense",
+      "parity": {
+        "event": true,
+        "dense": true,
+        "auto": true
+      },
+      "results": {
+        "event": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 60.56043422222222,
+            "median_ms": 60.269219,
+            "p95_ms": 63.742865,
+            "min_ms": 58.044584
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 57.34298288888889,
+            "median_ms": 57.25464,
+            "p95_ms": 58.554532,
+            "min_ms": 56.59782
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.05016755555555555,
+            "median_ms": 0.042864,
+            "p95_ms": 0.085572,
+            "min_ms": 0.039948
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.04454877777777778,
+            "median_ms": 0.040209,
+            "p95_ms": 0.081407,
+            "min_ms": 0.037604
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 60.61735522222222,
+            "median_ms": 60.348125,
+            "p95_ms": 63.792812,
+            "min_ms": 58.142969
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 57.401050222222224,
+            "median_ms": 57.30563,
+            "p95_ms": 58.60948,
+            "min_ms": 56.649019
+          },
+          "process_cpu_core_equivalent_percent": 94.99814490710423,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 3835,
+          "active_density_after_run": 0.936279296875,
+          "mean_frontier_size": 3359.125,
+          "max_frontier_density": 0.934814453125,
+          "mean_edge_visits": 80619.0,
+          "mean_neuron_scans": 26873.0,
+          "mean_full_state_scans": 0.0,
+          "mean_activated_neurons": 29070.0,
+          "scheduler_counts_last_run": {
+            "event": 8,
+            "dense": 0
+          },
+          "resident_array_bytes": 220180,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "dense": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 59.812887777777775,
+            "median_ms": 60.548438,
+            "p95_ms": 62.670208,
+            "min_ms": 56.770364
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 57.261486777777776,
+            "median_ms": 57.318023,
+            "p95_ms": 58.756203,
+            "min_ms": 55.634533
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.04163222222222222,
+            "median_ms": 0.042188,
+            "p95_ms": 0.044011,
+            "min_ms": 0.039792
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.039010333333333334,
+            "median_ms": 0.039532,
+            "p95_ms": 0.041145,
+            "min_ms": 0.037292
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 59.8620891111111,
+            "median_ms": 60.596771,
+            "p95_ms": 62.732968,
+            "min_ms": 56.815625
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 57.318309888888884,
+            "median_ms": 57.37094,
+            "p95_ms": 58.808859,
+            "min_ms": 55.683127
+          },
+          "process_cpu_core_equivalent_percent": 94.66474263134583,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 3835,
+          "active_density_after_run": 0.936279296875,
+          "mean_frontier_size": 3359.125,
+          "max_frontier_density": 0.934814453125,
+          "mean_edge_visits": 80619.0,
+          "mean_neuron_scans": 32768.0,
+          "mean_full_state_scans": 8.0,
+          "mean_activated_neurons": 29070.0,
+          "scheduler_counts_last_run": {
+            "event": 0,
+            "dense": 8
+          },
+          "resident_array_bytes": 220180,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        },
+        "auto": {
+          "wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 62.04147588888889,
+            "median_ms": 61.510104,
+            "p95_ms": 65.822032,
+            "min_ms": 57.836928
+          },
+          "process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 58.22786711111111,
+            "median_ms": 57.715158,
+            "p95_ms": 60.70277,
+            "min_ms": 56.062501
+          },
+          "state_reset_wall_latency": {
+            "sample_count": 9,
+            "mean_ms": 0.047349444444444444,
+            "median_ms": 0.04125,
+            "p95_ms": 0.098229,
+            "min_ms": 0.038802
+          },
+          "state_reset_process_cpu_time": {
+            "sample_count": 9,
+            "mean_ms": 0.04487844444444444,
+            "median_ms": 0.038802,
+            "p95_ms": 0.095782,
+            "min_ms": 0.036406
+          },
+          "wall_latency_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 62.09506355555555,
+            "median_ms": 61.558073,
+            "p95_ms": 65.871875,
+            "min_ms": 57.884375
+          },
+          "process_cpu_time_including_reset": {
+            "sample_count": 9,
+            "mean_ms": 58.285563555555555,
+            "median_ms": 57.824064,
+            "p95_ms": 60.754645,
+            "min_ms": 56.113231
+          },
+          "process_cpu_core_equivalent_percent": 93.8303697226719,
+          "system_cpu_busy_percent_per_mode": null,
+          "system_cpu_busy_scope": "per-mode system CPU cannot be isolated from aggregate kernel counters",
+          "active_neurons_after_run": 3835,
+          "active_density_after_run": 0.936279296875,
+          "mean_frontier_size": 3359.125,
+          "max_frontier_density": 0.934814453125,
+          "mean_edge_visits": 80619.0,
+          "mean_neuron_scans": 30310.0,
+          "mean_full_state_scans": 7.0,
+          "mean_activated_neurons": 29070.0,
+          "scheduler_counts_last_run": {
+            "event": 1,
+            "dense": 7
+          },
+          "resident_array_bytes": 220180,
+          "memory_owner": "HOST_PROCESS_MEMORY",
+          "accelerator_dispatch_verified": false,
+          "status": "measured_cpu_resident_runtime",
+          "correctness": "pass"
+        }
+      },
+      "measurement_scope": "host-process CPU runtime; per-scheduler latency excludes a separately measured state reset; total latency includes reset; no GPU/NPU dispatch was attempted",
+      "workload": {
+        "seed": 41,
+        "fanout": 3,
+        "threshold": 0.25,
+        "requested_input_density": 0.4,
+        "dense_cutover": 0.5
+      }
+    }
+  ]
+}

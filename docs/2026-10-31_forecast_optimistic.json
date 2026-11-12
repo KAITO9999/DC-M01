@@ -1,0 +1,52 @@
+[
+  {
+    "name": "optimistic_phase_1",
+    "success_probability": 0.51,
+    "execution_failure_probability": 0.001,
+    "correct_reward": 1.0,
+    "wrong_reward": -1.0,
+    "failure_reward": -1.0,
+    "cost": 0.0387729,
+    "repetitions": 30000
+  },
+  {
+    "name": "optimistic_phase_2",
+    "success_probability": 0.55,
+    "execution_failure_probability": 0.001,
+    "correct_reward": 1.0,
+    "wrong_reward": -1.0,
+    "failure_reward": -1.0,
+    "cost": 0.0387729,
+    "repetitions": 30000
+  },
+  {
+    "name": "optimistic_phase_3",
+    "success_probability": 0.6,
+    "execution_failure_probability": 0.001,
+    "correct_reward": 1.0,
+    "wrong_reward": -1.0,
+    "failure_reward": -1.0,
+    "cost": 0.0387729,
+    "repetitions": 30000
+  },
+  {
+    "name": "optimistic_phase_4",
+    "success_probability": 0.65,
+    "execution_failure_probability": 0.001,
+    "correct_reward": 1.0,
+    "wrong_reward": -1.0,
+    "failure_reward": -1.0,
+    "cost": 0.0387729,
+    "repetitions": 30000
+  },
+  {
+    "name": "optimistic_phase_5",
+    "success_probability": 0.7,
+    "execution_failure_probability": 0.001,
+    "correct_reward": 1.0,
+    "wrong_reward": -1.0,
+    "failure_reward": -1.0,
+    "cost": 0.0387729,
+    "repetitions": 30000
+  }
+]

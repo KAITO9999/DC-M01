@@ -1,0 +1,821 @@
+{
+  "created_at_utc": "2026-11-03T17:00:08.466829+00:00",
+  "environment": {
+    "platform": "android",
+    "execution_layer": "android_proot",
+    "architecture": "aarch64",
+    "system_version": "#1 SMP PREEMPT Sat Sep 12 05:20:55 UTC 2026",
+    "python": "3.14.8 (main, Oct 18 2026, 13:48:52) [Clang 21.0.0 (https://android.googlesource.com/toolchain/llvm-project 9f872551d",
+    "rust_cpu_implementation": "rust_native",
+    "rust_zero_copy_buffer": true,
+    "wgpu_adapter": {
+      "name": "Adreno (TM) 840",
+      "device_type": "IntegratedGpu",
+      "vendor_id": 20803,
+      "device_id": 1141180977,
+      "backend": "Vulkan"
+    },
+    "wgpu_initialization_ms": 266.41744800144807,
+    "wgpu_unavailable_reason": null,
+    "thermal_state": "not instrumented in this microbenchmark",
+    "power_state": "not controlled"
+  },
+  "method": "interleaved round-robin; same deterministic array('d') inputs; Python CPU oracle; rust_native_list_ffi includes Python iterable conversion and result allocation; rust_native_in_place passes contiguous array('d') memory directly through ctypes without copying input/output buffers; wgpu Vulkan casts to f32 and includes host-to-device transfer, dispatch, sync and readback; device/pipeline initialization is timed separately",
+  "repeats": 17,
+  "warmups": 3,
+  "results": [
+    {
+      "operation": "add",
+      "vector_size": 16,
+      "speedup_python_over_candidate": {
+        "rust_native_in_place": 0.4085764446602667,
+        "rust_native_list_ffi": 0.4585202263676378,
+        "wgpu_vulkan_f32": 0.016831731923353913
+      },
+      "workload_fingerprint": "android-aarch64-memory_vector-add-f64-shape16-rust-list-v1-rust-buffer-v1-python-v1",
+      "schedule": "warmup_then_interleaved_round_robin",
+      "repeats": 17,
+      "warmups": 3,
+      "results": {
+        "python_reference": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 0.010938,
+          "p95_ms": 0.016031599999999997,
+          "p99_ms": 0.018663919999999997,
+          "mean_ms": 0.01166664705882353,
+          "throughput_items_per_second": 1462790.2724446882,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        },
+        "rust_native_in_place": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 0.026771,
+          "p95_ms": 0.039532,
+          "p99_ms": 0.0398648,
+          "mean_ms": 0.028186235294117647,
+          "throughput_items_per_second": 597661.6487990736,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        },
+        "rust_native_list_ffi": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 0.023855,
+          "p95_ms": 0.0407922,
+          "p99_ms": 0.04265844,
+          "mean_ms": 0.026700470588235294,
+          "throughput_items_per_second": 670718.926849717,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        },
+        "wgpu_vulkan_f32": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 0.649844,
+          "p95_ms": 0.8184165999999999,
+          "p99_ms": 0.9191833199999999,
+          "mean_ms": 0.6658241764705882,
+          "throughput_items_per_second": 24621.293725878826,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        }
+      },
+      "qualified_measurements": [
+        {
+          "backend_id": "python_reference",
+          "workload_fingerprint": "android-aarch64-memory_vector-add-f64-shape16-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 0.010938,
+          "p95_ms": 0.016031599999999997,
+          "success_rate": 1.0,
+          "qualified": true
+        },
+        {
+          "backend_id": "rust_native_in_place",
+          "workload_fingerprint": "android-aarch64-memory_vector-add-f64-shape16-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 0.026771,
+          "p95_ms": 0.039532,
+          "success_rate": 1.0,
+          "qualified": true
+        },
+        {
+          "backend_id": "rust_native_list_ffi",
+          "workload_fingerprint": "android-aarch64-memory_vector-add-f64-shape16-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 0.023855,
+          "p95_ms": 0.0407922,
+          "success_rate": 1.0,
+          "qualified": true
+        },
+        {
+          "backend_id": "wgpu_vulkan_f32",
+          "workload_fingerprint": "android-aarch64-memory_vector-add-f64-shape16-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 0.649844,
+          "p95_ms": 0.8184165999999999,
+          "success_rate": 1.0,
+          "qualified": true
+        }
+      ],
+      "measurement_note": "Latency covers the supplied adapter boundary. It does not represent kernel-only latency unless the supplied executor excludes transfers."
+    },
+    {
+      "operation": "mul",
+      "vector_size": 16,
+      "speedup_python_over_candidate": {
+        "rust_native_in_place": 0.46021718485486596,
+        "rust_native_list_ffi": 0.5283967004835498,
+        "wgpu_vulkan_f32": 0.0170929160858357
+      },
+      "workload_fingerprint": "android-aarch64-memory_vector-mul-f64-shape16-rust-list-v1-rust-buffer-v1-python-v1",
+      "schedule": "warmup_then_interleaved_round_robin",
+      "repeats": 17,
+      "warmups": 3,
+      "results": {
+        "python_reference": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 0.011146,
+          "p95_ms": 0.014572799999999993,
+          "p99_ms": 0.020872959999999996,
+          "mean_ms": 0.011752411764705883,
+          "throughput_items_per_second": 1435492.5533823795,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        },
+        "rust_native_in_place": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 0.024219,
+          "p95_ms": 0.039218799999999984,
+          "p99_ms": 0.05655256,
+          "mean_ms": 0.02628994117647059,
+          "throughput_items_per_second": 660638.3417977621,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        },
+        "rust_native_list_ffi": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 0.021094,
+          "p95_ms": 0.033010399999999995,
+          "p99_ms": 0.040643679999999995,
+          "mean_ms": 0.023011588235294117,
+          "throughput_items_per_second": 758509.5287759552,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        },
+        "wgpu_vulkan_f32": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 0.652083,
+          "p95_ms": 0.729771,
+          "p99_ms": 0.7572046,
+          "mean_ms": 0.6442525294117647,
+          "throughput_items_per_second": 24536.753756807033,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        }
+      },
+      "qualified_measurements": [
+        {
+          "backend_id": "python_reference",
+          "workload_fingerprint": "android-aarch64-memory_vector-mul-f64-shape16-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 0.011146,
+          "p95_ms": 0.014572799999999993,
+          "success_rate": 1.0,
+          "qualified": true
+        },
+        {
+          "backend_id": "rust_native_in_place",
+          "workload_fingerprint": "android-aarch64-memory_vector-mul-f64-shape16-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 0.024219,
+          "p95_ms": 0.039218799999999984,
+          "success_rate": 1.0,
+          "qualified": true
+        },
+        {
+          "backend_id": "rust_native_list_ffi",
+          "workload_fingerprint": "android-aarch64-memory_vector-mul-f64-shape16-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 0.021094,
+          "p95_ms": 0.033010399999999995,
+          "success_rate": 1.0,
+          "qualified": true
+        },
+        {
+          "backend_id": "wgpu_vulkan_f32",
+          "workload_fingerprint": "android-aarch64-memory_vector-mul-f64-shape16-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 0.652083,
+          "p95_ms": 0.729771,
+          "success_rate": 1.0,
+          "qualified": true
+        }
+      ],
+      "measurement_note": "Latency covers the supplied adapter boundary. It does not represent kernel-only latency unless the supplied executor excludes transfers."
+    },
+    {
+      "operation": "add",
+      "vector_size": 256,
+      "speedup_python_over_candidate": {
+        "rust_native_in_place": 3.652874504984296,
+        "rust_native_list_ffi": 0.9375635265006274,
+        "wgpu_vulkan_f32": 0.13794590045411276
+      },
+      "workload_fingerprint": "android-aarch64-memory_vector-add-f64-shape256-rust-list-v1-rust-buffer-v1-python-v1",
+      "schedule": "warmup_then_interleaved_round_robin",
+      "repeats": 17,
+      "warmups": 3,
+      "results": {
+        "python_reference": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 0.13375,
+          "p95_ms": 0.22363579999999997,
+          "p99_ms": 0.24593595999999998,
+          "mean_ms": 0.14374405882352942,
+          "throughput_items_per_second": 1914018.691588785,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        },
+        "rust_native_in_place": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 0.036615,
+          "p95_ms": 0.06439579999999999,
+          "p99_ms": 0.06629596,
+          "mean_ms": 0.039712058823529406,
+          "throughput_items_per_second": 6991670.080568073,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        },
+        "rust_native_list_ffi": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 0.142657,
+          "p95_ms": 0.2810522,
+          "p99_ms": 0.33058564,
+          "mean_ms": 0.1604965294117647,
+          "throughput_items_per_second": 1794514.1142740978,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        },
+        "wgpu_vulkan_f32": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 0.969583,
+          "p95_ms": 1.2889902,
+          "p99_ms": 1.3774228400000001,
+          "mean_ms": 1.0182475294117648,
+          "throughput_items_per_second": 264031.0318972177,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        }
+      },
+      "qualified_measurements": [
+        {
+          "backend_id": "python_reference",
+          "workload_fingerprint": "android-aarch64-memory_vector-add-f64-shape256-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 0.13375,
+          "p95_ms": 0.22363579999999997,
+          "success_rate": 1.0,
+          "qualified": true
+        },
+        {
+          "backend_id": "rust_native_in_place",
+          "workload_fingerprint": "android-aarch64-memory_vector-add-f64-shape256-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 0.036615,
+          "p95_ms": 0.06439579999999999,
+          "success_rate": 1.0,
+          "qualified": true
+        },
+        {
+          "backend_id": "rust_native_list_ffi",
+          "workload_fingerprint": "android-aarch64-memory_vector-add-f64-shape256-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 0.142657,
+          "p95_ms": 0.2810522,
+          "success_rate": 1.0,
+          "qualified": true
+        },
+        {
+          "backend_id": "wgpu_vulkan_f32",
+          "workload_fingerprint": "android-aarch64-memory_vector-add-f64-shape256-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 0.969583,
+          "p95_ms": 1.2889902,
+          "success_rate": 1.0,
+          "qualified": true
+        }
+      ],
+      "measurement_note": "Latency covers the supplied adapter boundary. It does not represent kernel-only latency unless the supplied executor excludes transfers."
+    },
+    {
+      "operation": "mul",
+      "vector_size": 256,
+      "speedup_python_over_candidate": {
+        "rust_native_in_place": 4.372535544005841,
+        "rust_native_list_ffi": 1.0233014002955398,
+        "wgpu_vulkan_f32": 0.16008057731349198
+      },
+      "workload_fingerprint": "android-aarch64-memory_vector-mul-f64-shape256-rust-list-v1-rust-buffer-v1-python-v1",
+      "schedule": "warmup_then_interleaved_round_robin",
+      "repeats": 17,
+      "warmups": 3,
+      "results": {
+        "python_reference": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 0.203594,
+          "p95_ms": 0.283583,
+          "p99_ms": 0.31238299999999997,
+          "mean_ms": 0.2056034117647059,
+          "throughput_items_per_second": 1257404.4421741308,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        },
+        "rust_native_in_place": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 0.046562,
+          "p95_ms": 0.0702396,
+          "p99_ms": 0.07733912,
+          "mean_ms": 0.04981623529411765,
+          "throughput_items_per_second": 5498045.616597225,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        },
+        "rust_native_list_ffi": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 0.198958,
+          "p95_ms": 0.28117759999999997,
+          "p99_ms": 0.29427712,
+          "mean_ms": 0.20224576470588237,
+          "throughput_items_per_second": 1286703.7264146202,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        },
+        "wgpu_vulkan_f32": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 1.271822,
+          "p95_ms": 1.6130208000000001,
+          "p99_ms": 1.61485376,
+          "mean_ms": 1.3233852941176472,
+          "throughput_items_per_second": 201286.0290197842,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        }
+      },
+      "qualified_measurements": [
+        {
+          "backend_id": "python_reference",
+          "workload_fingerprint": "android-aarch64-memory_vector-mul-f64-shape256-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 0.203594,
+          "p95_ms": 0.283583,
+          "success_rate": 1.0,
+          "qualified": true
+        },
+        {
+          "backend_id": "rust_native_in_place",
+          "workload_fingerprint": "android-aarch64-memory_vector-mul-f64-shape256-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 0.046562,
+          "p95_ms": 0.0702396,
+          "success_rate": 1.0,
+          "qualified": true
+        },
+        {
+          "backend_id": "rust_native_list_ffi",
+          "workload_fingerprint": "android-aarch64-memory_vector-mul-f64-shape256-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 0.198958,
+          "p95_ms": 0.28117759999999997,
+          "success_rate": 1.0,
+          "qualified": true
+        },
+        {
+          "backend_id": "wgpu_vulkan_f32",
+          "workload_fingerprint": "android-aarch64-memory_vector-mul-f64-shape256-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 1.271822,
+          "p95_ms": 1.6130208000000001,
+          "success_rate": 1.0,
+          "qualified": true
+        }
+      ],
+      "measurement_note": "Latency covers the supplied adapter boundary. It does not represent kernel-only latency unless the supplied executor excludes transfers."
+    },
+    {
+      "operation": "add",
+      "vector_size": 4096,
+      "speedup_python_over_candidate": {
+        "rust_native_in_place": 12.113771087720599,
+        "rust_native_list_ffi": 1.0360268822667036,
+        "wgpu_vulkan_f32": 0.40552452366460595
+      },
+      "workload_fingerprint": "android-aarch64-memory_vector-add-f64-shape4096-rust-list-v1-rust-buffer-v1-python-v1",
+      "schedule": "warmup_then_interleaved_round_robin",
+      "repeats": 17,
+      "warmups": 3,
+      "results": {
+        "python_reference": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 3.925625,
+          "p95_ms": 4.2162084,
+          "p99_ms": 4.29024168,
+          "mean_ms": 3.616400117647059,
+          "throughput_items_per_second": 1043400.7323674574,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        },
+        "rust_native_in_place": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 0.324063,
+          "p95_ms": 0.3637704,
+          "p99_ms": 0.37233807999999996,
+          "mean_ms": 0.3270528235294118,
+          "throughput_items_per_second": 12639517.624659402,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        },
+        "rust_native_list_ffi": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 3.789115,
+          "p95_ms": 4.104625,
+          "p99_ms": 4.1052586,
+          "mean_ms": 3.6711765294117646,
+          "throughput_items_per_second": 1080991.207709452,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        },
+        "wgpu_vulkan_f32": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 9.680364,
+          "p95_ms": 10.6374898,
+          "p99_ms": 10.681956360000001,
+          "mean_ms": 9.573979647058824,
+          "throughput_items_per_second": 423124.58498461416,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        }
+      },
+      "qualified_measurements": [
+        {
+          "backend_id": "python_reference",
+          "workload_fingerprint": "android-aarch64-memory_vector-add-f64-shape4096-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 3.925625,
+          "p95_ms": 4.2162084,
+          "success_rate": 1.0,
+          "qualified": true
+        },
+        {
+          "backend_id": "rust_native_in_place",
+          "workload_fingerprint": "android-aarch64-memory_vector-add-f64-shape4096-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 0.324063,
+          "p95_ms": 0.3637704,
+          "success_rate": 1.0,
+          "qualified": true
+        },
+        {
+          "backend_id": "rust_native_list_ffi",
+          "workload_fingerprint": "android-aarch64-memory_vector-add-f64-shape4096-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 3.789115,
+          "p95_ms": 4.104625,
+          "success_rate": 1.0,
+          "qualified": true
+        },
+        {
+          "backend_id": "wgpu_vulkan_f32",
+          "workload_fingerprint": "android-aarch64-memory_vector-add-f64-shape4096-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 9.680364,
+          "p95_ms": 10.6374898,
+          "success_rate": 1.0,
+          "qualified": true
+        }
+      ],
+      "measurement_note": "Latency covers the supplied adapter boundary. It does not represent kernel-only latency unless the supplied executor excludes transfers."
+    },
+    {
+      "operation": "mul",
+      "vector_size": 4096,
+      "speedup_python_over_candidate": {
+        "rust_native_in_place": 11.662676911652728,
+        "rust_native_list_ffi": 1.1040332506079304,
+        "wgpu_vulkan_f32": 0.3836111315226514
+      },
+      "workload_fingerprint": "android-aarch64-memory_vector-mul-f64-shape4096-rust-list-v1-rust-buffer-v1-python-v1",
+      "schedule": "warmup_then_interleaved_round_robin",
+      "repeats": 17,
+      "warmups": 3,
+      "results": {
+        "python_reference": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 1.853281,
+          "p95_ms": 1.9845835999999997,
+          "p99_ms": 2.14975032,
+          "mean_ms": 1.8572212941176471,
+          "throughput_items_per_second": 2210134.3509160243,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        },
+        "rust_native_in_place": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 0.158907,
+          "p95_ms": 0.3495515999999995,
+          "p99_ms": 0.7987855199999999,
+          "mean_ms": 0.207598,
+          "throughput_items_per_second": 25776082.866078902,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        },
+        "rust_native_list_ffi": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 1.678646,
+          "p95_ms": 2.0766245999999997,
+          "p99_ms": 2.4404921199999996,
+          "mean_ms": 1.7492861176470589,
+          "throughput_items_per_second": 2440061.8117220663,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        },
+        "wgpu_vulkan_f32": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 4.831145,
+          "p95_ms": 5.901729799999998,
+          "p99_ms": 7.520929159999999,
+          "mean_ms": 5.07577494117647,
+          "throughput_items_per_second": 847832.1391719768,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        }
+      },
+      "qualified_measurements": [
+        {
+          "backend_id": "python_reference",
+          "workload_fingerprint": "android-aarch64-memory_vector-mul-f64-shape4096-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 1.853281,
+          "p95_ms": 1.9845835999999997,
+          "success_rate": 1.0,
+          "qualified": true
+        },
+        {
+          "backend_id": "rust_native_in_place",
+          "workload_fingerprint": "android-aarch64-memory_vector-mul-f64-shape4096-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 0.158907,
+          "p95_ms": 0.3495515999999995,
+          "success_rate": 1.0,
+          "qualified": true
+        },
+        {
+          "backend_id": "rust_native_list_ffi",
+          "workload_fingerprint": "android-aarch64-memory_vector-mul-f64-shape4096-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 1.678646,
+          "p95_ms": 2.0766245999999997,
+          "success_rate": 1.0,
+          "qualified": true
+        },
+        {
+          "backend_id": "wgpu_vulkan_f32",
+          "workload_fingerprint": "android-aarch64-memory_vector-mul-f64-shape4096-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 4.831145,
+          "p95_ms": 5.901729799999998,
+          "success_rate": 1.0,
+          "qualified": true
+        }
+      ],
+      "measurement_note": "Latency covers the supplied adapter boundary. It does not represent kernel-only latency unless the supplied executor excludes transfers."
+    },
+    {
+      "operation": "add",
+      "vector_size": 32768,
+      "speedup_python_over_candidate": {
+        "rust_native_in_place": 10.428977055926207,
+        "rust_native_list_ffi": 0.9248073992676374,
+        "wgpu_vulkan_f32": 0.41041457179758944
+      },
+      "workload_fingerprint": "android-aarch64-memory_vector-add-f64-shape32768-rust-list-v1-rust-buffer-v1-python-v1",
+      "schedule": "warmup_then_interleaved_round_robin",
+      "repeats": 17,
+      "warmups": 3,
+      "results": {
+        "python_reference": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 24.461927,
+          "p95_ms": 33.6082818,
+          "p99_ms": 33.61611476,
+          "mean_ms": 25.447153823529415,
+          "throughput_items_per_second": 1339551.0500869371,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        },
+        "rust_native_in_place": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 2.345573,
+          "p95_ms": 2.503323,
+          "p99_ms": 2.5304558,
+          "mean_ms": 1.9514796470588234,
+          "throughput_items_per_second": 13970147.166598525,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        },
+        "rust_native_list_ffi": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 26.450834,
+          "p95_ms": 35.445062199999995,
+          "p99_ms": 36.210595639999994,
+          "mean_ms": 25.372019176470587,
+          "throughput_items_per_second": 1238826.7228171332,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        },
+        "wgpu_vulkan_f32": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 59.602969,
+          "p95_ms": 92.2402816,
+          "p99_ms": 94.24018111999999,
+          "mean_ms": 61.64103247058823,
+          "throughput_items_per_second": 549771.2706224417,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        }
+      },
+      "qualified_measurements": [
+        {
+          "backend_id": "python_reference",
+          "workload_fingerprint": "android-aarch64-memory_vector-add-f64-shape32768-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 24.461927,
+          "p95_ms": 33.6082818,
+          "success_rate": 1.0,
+          "qualified": true
+        },
+        {
+          "backend_id": "rust_native_in_place",
+          "workload_fingerprint": "android-aarch64-memory_vector-add-f64-shape32768-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 2.345573,
+          "p95_ms": 2.503323,
+          "success_rate": 1.0,
+          "qualified": true
+        },
+        {
+          "backend_id": "rust_native_list_ffi",
+          "workload_fingerprint": "android-aarch64-memory_vector-add-f64-shape32768-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 26.450834,
+          "p95_ms": 35.445062199999995,
+          "success_rate": 1.0,
+          "qualified": true
+        },
+        {
+          "backend_id": "wgpu_vulkan_f32",
+          "workload_fingerprint": "android-aarch64-memory_vector-add-f64-shape32768-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 59.602969,
+          "p95_ms": 92.2402816,
+          "success_rate": 1.0,
+          "qualified": true
+        }
+      ],
+      "measurement_note": "Latency covers the supplied adapter boundary. It does not represent kernel-only latency unless the supplied executor excludes transfers."
+    },
+    {
+      "operation": "mul",
+      "vector_size": 32768,
+      "speedup_python_over_candidate": {
+        "rust_native_in_place": 14.14655738661765,
+        "rust_native_list_ffi": 0.9762305149931526,
+        "wgpu_vulkan_f32": 0.4329374190945146
+      },
+      "workload_fingerprint": "android-aarch64-memory_vector-mul-f64-shape32768-rust-list-v1-rust-buffer-v1-python-v1",
+      "schedule": "warmup_then_interleaved_round_robin",
+      "repeats": 17,
+      "warmups": 3,
+      "results": {
+        "python_reference": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 33.447031,
+          "p95_ms": 35.6670108,
+          "p99_ms": 35.82444376,
+          "mean_ms": 31.263753117647056,
+          "throughput_items_per_second": 979698.3176174889,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        },
+        "rust_native_in_place": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 2.364323,
+          "p95_ms": 2.4460316,
+          "p99_ms": 2.4699983199999997,
+          "mean_ms": 2.090474882352941,
+          "throughput_items_per_second": 13859358.471748572,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        },
+        "rust_native_list_ffi": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 34.261407,
+          "p95_ms": 36.1660834,
+          "p99_ms": 36.57971668,
+          "mean_ms": 29.57687835294118,
+          "throughput_items_per_second": 956411.3931456464,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        },
+        "wgpu_vulkan_f32": {
+          "sample_count": 17,
+          "attempt_count": 17,
+          "p50_ms": 77.256041,
+          "p95_ms": 95.6136876,
+          "p99_ms": 96.78765432,
+          "mean_ms": 72.2123835882353,
+          "throughput_items_per_second": 424148.0611205537,
+          "correctness_rate": 1.0,
+          "qualified": true,
+          "errors": []
+        }
+      },
+      "qualified_measurements": [
+        {
+          "backend_id": "python_reference",
+          "workload_fingerprint": "android-aarch64-memory_vector-mul-f64-shape32768-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 33.447031,
+          "p95_ms": 35.6670108,
+          "success_rate": 1.0,
+          "qualified": true
+        },
+        {
+          "backend_id": "rust_native_in_place",
+          "workload_fingerprint": "android-aarch64-memory_vector-mul-f64-shape32768-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 2.364323,
+          "p95_ms": 2.4460316,
+          "success_rate": 1.0,
+          "qualified": true
+        },
+        {
+          "backend_id": "rust_native_list_ffi",
+          "workload_fingerprint": "android-aarch64-memory_vector-mul-f64-shape32768-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 34.261407,
+          "p95_ms": 36.1660834,
+          "success_rate": 1.0,
+          "qualified": true
+        },
+        {
+          "backend_id": "wgpu_vulkan_f32",
+          "workload_fingerprint": "android-aarch64-memory_vector-mul-f64-shape32768-rust-list-v1-rust-buffer-v1-python-v1",
+          "p50_ms": 77.256041,
+          "p95_ms": 95.6136876,
+          "success_rate": 1.0,
+          "qualified": true
+        }
+      ],
+      "measurement_note": "Latency covers the supplied adapter boundary. It does not represent kernel-only latency unless the supplied executor excludes transfers."
+    }
+  ],
+  "interpretation_limits": [
+    "This measures small vector primitives only, not Qwen3.5 inference.",
+    "The current wgpu path allocates transient storage/readback buffers per dispatch.",
+    "GPU timing includes host/device transfers and synchronization.",
+    "The CPU/GPU comparison uses f64 CPU and f32 GPU, qualified by tolerance rather than bitwise identity.",
+    "Rust in-place performance applies only when the caller already owns compatible contiguous f64 buffers.",
+    "The measurements are specific to the current Android CPU/GPU, driver, runtime and load state.",
+    "Thermal throttling, energy and sustained performance are not instrumented."
+  ]
+}

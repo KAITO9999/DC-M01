@@ -1,0 +1,3 @@
+# Keep archived source snapshots and one-off migration/patch scripts out of the live lint scope.
+# Active implementation, tests, and executable project scripts remain checked.
+extend-exclude = ["backups", "build"]

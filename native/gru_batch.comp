@@ -1,0 +1,89 @@
+#version 450
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(set = 0, binding = 0, std430) readonly buffer Weights { float w[]; };
+layout(set = 0, binding = 1, std430) readonly buffer Hidden { float h[]; };
+layout(set = 0, binding = 2, std430) writeonly buffer NextHidden { float next_h[]; };
+layout(set = 0, binding = 3, std430) writeonly buffer OutputValues { float out_values[]; };
+layout(set = 0, binding = 4, std430) readonly buffer TokenIds { uint token_ids[]; };
+
+layout(push_constant) uniform Params {
+    uint mode;       // 0 = GRU cell, 1 = output projection
+    uint batch_size;
+    uint vocab_size;
+    uint embed_dim;
+    uint hidden_dim;
+} p;
+
+float sigmoid_safe(float x) {
+    return 1.0 / (1.0 + exp(clamp(-x, -40.0, 40.0)));
+}
+
+void main() {
+    uint invocation = gl_GlobalInvocationID.x;
+    uint V = p.vocab_size;
+    uint E = p.embed_dim;
+    uint H = p.hidden_dim;
+
+    uint embedding_offset = 0;
+    uint wi_offset = V * E;
+    uint wh_offset = wi_offset + 3 * H * E;
+    uint bi_offset = wh_offset + 3 * H * H;
+    uint bh_offset = bi_offset + 3 * H;
+    uint output_w_offset = bh_offset + 3 * H;
+    uint output_b_offset = output_w_offset + V * H;
+
+    if (p.mode == 0) {
+        if (invocation >= H * p.batch_size) return;
+        uint batch_index = invocation / H;
+        uint hidden_index = invocation % H;
+        uint token_id = token_ids[batch_index];
+
+        // PAD tokens preserve each sample's hidden state independently.
+        if (token_id == 0) {
+            next_h[invocation] = h[invocation];
+            return;
+        }
+
+        float ir = w[bi_offset + hidden_index];
+        float iz = w[bi_offset + H + hidden_index];
+        float inew = w[bi_offset + 2 * H + hidden_index];
+        float hr = w[bh_offset + hidden_index];
+        float hz = w[bh_offset + H + hidden_index];
+        float hn = w[bh_offset + 2 * H + hidden_index];
+        float x_ir = ir;
+        float x_iz = iz;
+        float x_in = inew;
+        float h_hr = hr;
+        float h_hz = hz;
+        float h_hn = hn;
+
+        for (uint i = 0; i < E; ++i) {
+            float x = w[embedding_offset + token_id * E + i];
+            x_ir += w[wi_offset + hidden_index * E + i] * x;
+            x_iz += w[wi_offset + (H + hidden_index) * E + i] * x;
+            x_in += w[wi_offset + (2 * H + hidden_index) * E + i] * x;
+        }
+        for (uint i = 0; i < H; ++i) {
+            float old_h = h[batch_index * H + i];
+            h_hr += w[wh_offset + hidden_index * H + i] * old_h;
+            h_hz += w[wh_offset + (H + hidden_index) * H + i] * old_h;
+            h_hn += w[wh_offset + (2 * H + hidden_index) * H + i] * old_h;
+        }
+        float r = sigmoid_safe(x_ir + h_hr);
+        float z = sigmoid_safe(x_iz + h_hz);
+        float n = tanh(x_in + r * h_hn);
+        uint hidden_offset = batch_index * H + hidden_index;
+        next_h[hidden_offset] = (1.0 - z) * n + z * h[hidden_offset];
+    } else {
+        if (invocation >= V * p.batch_size) return;
+        uint batch_index = invocation / V;
+        uint vocab_index = invocation % V;
+        float value = w[output_b_offset + vocab_index];
+        uint hidden_offset = batch_index * H;
+        for (uint i = 0; i < H; ++i) {
+            value += w[output_w_offset + vocab_index * H + i] * h[hidden_offset + i];
+        }
+        out_values[batch_index * V + vocab_index] = value;
+    }
+}

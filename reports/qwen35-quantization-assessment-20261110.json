@@ -1,0 +1,132 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-11-10",
+  "subject": "Qwen3.5-0.8B weight-space-programming source checkpoint quantization decision",
+  "decision": "preserve_bf16_safetensors_as_immutable_source_master",
+  "runtime_decision": "keep_existing_iq4_xs_gguf_as_the_only_verified_llama_cpp_inference_artifact",
+  "reason": "Neither block alignment nor available cross-model PPL data establishes Qwen3.5-specific quality superiority for IQ4_NL. There is no pinned Safetensors-to-GGUF converter or Qwen-specific paired behavioral/perplexity evaluation available in this Termux environment. A safe conversion cannot be justified.",
+  "source": {
+    "path": "/storage/emulated/0/Download/AI_models/model.safetensors-00001-of-00001.safetensors",
+    "format": "safetensors",
+    "precision": "BF16",
+    "size_bytes": 1746943032,
+    "sha256": "fd1e42acdd118ac1b300d37500fd2885e75f5a09de3a33010d802bf7f737b553",
+    "verified": true,
+    "mutated": false
+  },
+  "current_inference": {
+    "path": "/storage/emulated/0/Download/AI_models/Qwen3.5-0.8B-weight-space-programming.IQ4_XS.gguf",
+    "format": "GGUF",
+    "quantization": "IQ4_XS",
+    "sha256": "027a831c4b50ebfc8357370155da81d9316dfcda49f721ef0e93a655441fc77c",
+    "verified": true,
+    "kept_unchanged": true,
+    "vision_enabled": false
+  },
+  "architecture": {
+    "tensor_count": 488,
+    "dtype_counts": {
+      "BF16": 452,
+      "F32": 36
+    },
+    "layer_count": 24,
+    "layer_type_counts": {
+      "full_attention": 6,
+      "linear_attention": 18
+    },
+    "matrix_tensor_count": 246,
+    "non_matrix_tensor_counts_by_rank": {
+      "1": 223,
+      "3": 18,
+      "5": 1
+    },
+    "special_non_matrix_tensor_counts": {
+      "linear_attention_state_or_conv": 72,
+      "mtp": 7,
+      "other_non_matrix": 61,
+      "vision": 102
+    },
+    "vision_and_mtp_present": true
+  },
+  "format_comparison": {
+    "shared_mapping": "Both IQ4_NL and IQ4_XS use the same IQ4 nonlinear 16-value mapping family; XS changes how block scales are represented and grouped.",
+    "iq4_nl": {
+      "block_values": 32,
+      "scale": "FP16 per 32-value block",
+      "nominal_bpw": 4.5,
+      "source": "https://github.com/ggml-org/llama.cpp/pull/5590"
+    },
+    "iq4_xs": {
+      "superblock_values": 256,
+      "subblocks": 8,
+      "scale": "6-bit relative scales for the 32-value subblocks within a 256-value superblock",
+      "nominal_bpw": 4.25,
+      "source": "https://github.com/ggml-org/llama.cpp/pull/5747"
+    },
+    "size_difference": "IQ4_XS is about 5.56% smaller than IQ4_NL at nominal bpw (4.25 vs 4.5); this does not mean the quality loss is fixed or negligible."
+  },
+  "layout_preflight": {
+    "iq4_nl": {
+      "block_width": 32,
+      "compatible_tensor_count": 246,
+      "incompatible_tensor_count": 0,
+      "incompatible_tensors": []
+    },
+    "iq4_xs": {
+      "block_width": 256,
+      "compatible_tensor_count": 246,
+      "incompatible_tensor_count": 0,
+      "incompatible_tensors": []
+    },
+    "conclusion": "All 246 2-D matrix tensors pass the tested 32/256 width divisibility checks. This is shape compatibility only, not accuracy or quality evidence."
+  },
+  "quality_evidence": {
+    "qwen35_ppl_comparison": "not_available",
+    "qwen35_held_out_behavioral_comparison": "not_run",
+    "historical_reference": "IQ4_NL historical PPL tables in PR #5590 cover LLaMA-v1/v2 and Mistral, not Qwen3.5. They cannot be transferred as a Qwen quality ranking.",
+    "status": "not_measured"
+  },
+  "conversion_constraints": {
+    "python_gguf_converter": "not_installed",
+    "python_safetensors": "not_installed",
+    "transformers": "not_installed",
+    "llama_quantize_reads_safetensors_directly": false,
+    "requantize_existing_iq4_xs": "rejected; llama-quantize documents severe quality loss risk when requantizing instead of using 16/32-bit source",
+    "vision_projector": "not_configured",
+    "active_backend": "CPU; llama-cli reports no devices",
+    "architecture_converter_research": {
+      "candidate": "ikawrakow/ik_llama.cpp Qwen3.5/3.6 converter work",
+      "reference": "https://github.com/ikawrakow/ik_llama.cpp/pull/1654",
+      "scope": "Dense text + MTP and separate Vision/mmproj conversion. Converter changes include Gated DeltaNet tensor renames/splits, A_log transform, V-head reordering, conv1d squeeze/F32, nested RoPE/SSM metadata, vision skip or separate mmproj handling.",
+      "validation_scope": "Reported end-to-end Qwen3.5/3.6 tests include dense 27B MTP and Qwen3.6 35B-A3B; no reported paired IQ4_NL/IQ4_XS test for this 0.8B checkpoint.",
+      "decision": "Do not install or run an unpinned fork as a production converter. Pin a specific commit and run its converter regression/0.8B smoke tests before producing candidate files."
+    }
+  },
+  "policy": "Keep raw BF16 checkpoint unchanged. Do not replace or rewrite it with IQ4_NL or IQ4_XS. Keep the current IQ4_XS GGUF in active runtime until a pinned converter, identical calibration/evaluation set, paired Qwen3.5 quality tests, and user-approved promotion gate exist.",
+  "references": [
+    {
+      "title": "llama.cpp IQ4_NL design and historical PPL/performance discussion",
+      "url": "https://github.com/ggml-org/llama.cpp/pull/5590"
+    },
+    {
+      "title": "llama.cpp IQ4_XS superblock and 6-bit scale design",
+      "url": "https://github.com/ggml-org/llama.cpp/pull/5747"
+    },
+    {
+      "title": "Qwen3.5-0.8B pinned architecture configuration",
+      "url": "https://huggingface.co/Qwen/Qwen3.5-0.8B/resolve/e2ef7817335642e36630277239ea21d48f4e9fb4/config.json"
+    },
+    {
+      "title": "Qwen3.5 GGUF converter support investigation",
+      "url": "https://github.com/ikawrakow/ik_llama.cpp/issues/1654"
+    },
+    {
+      "title": "ik_llama.cpp Qwen3.5/3.6 converter work (dense text + MTP + Vision/mmproj)",
+      "url": "https://github.com/ikawrakow/ik_llama.cpp/pull/1654"
+    },
+    {
+      "title": "upstream llama.cpp Qwen3.5 text conversion support issue",
+      "url": "https://github.com/ggml-org/llama.cpp/issues/20116"
+    }
+  ]
+}

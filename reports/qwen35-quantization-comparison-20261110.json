@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-11-10",
+  "subject": "Qwen3.5-0.8B weight-space-programming IQ4_NL vs IQ4_XS",
+  "decision": "promote_direct_bf16_derived_iq4_nl_as_dc_m01_active_artifact",
+  "source_master": {
+    "path": "/storage/emulated/0/Download/AI_models/model.safetensors-00001-of-00001.safetensors",
+    "precision": "BF16",
+    "size_bytes": 1746943032,
+    "sha256": "fd1e42acdd118ac1b300d37500fd2885e75f5a09de3a33010d802bf7f737b553",
+    "mutated": false
+  },
+  "conversion": {
+    "route": "Safetensors -> architecture-aware BF16 GGUF -> llama-quantize",
+    "text_tensor_count": 335,
+    "vision_projector_tensor_count": 154,
+    "mtp_tensor_group": "blk.24.nextn.*",
+    "not_requantized_from": "existing IQ4_XS GGUF",
+    "note": "The default quantizer keeps selected tensors at Q5_K/F32/BF16; target suffix does not mean every tensor uses that type.",
+    "converter_repository": "https://github.com/markaalonzo/ik_llama.cpp",
+    "converter_commit": "4dacfe8facfa6f193f065d8e7081c2bbced463ad",
+    "converter_worktree_clean": true,
+    "tokenizer_validation": {
+      "reference": "Qwen3.5-4B GGUF tokenizer metadata, validated against the 0.8B source files",
+      "token_count": 248320,
+      "source_vocab_entries": 248044,
+      "merge_count": 247587,
+      "base_vocab_full_match": true,
+      "added_token_match": true,
+      "merge_list_match": true
+    }
+  },
+  "paired_artifacts": {
+    "IQ4_NL": {
+      "path": "/storage/emulated/0/Download/AI_models/Qwen3.5-0.8B-weight-space-programming.IQ4_NL.gguf",
+      "size_bytes": 528968032,
+      "sha256": "f2a562044067cff305142aeb6c4bb81e1c83b8abc04cb858b576a680f633cf90",
+      "quantize_seconds": 80.22323,
+      "reported_bpw": 5.36,
+      "ppl_windows": [
+        42.2732,
+        39.1286
+      ],
+      "simple_mean_window_ppl": 40.7009
+    },
+    "IQ4_XS": {
+      "path": "~/.cache/dc-m01-qwen35-source/qwen35-dcm-iq4-xs.gguf",
+      "size_bytes": 516776288,
+      "sha256": "fb88dcda033e58283ac07574a7ff8211209bb6f063d9cbca7d05a06d73f3890d",
+      "quantize_seconds": 64.74357,
+      "reported_bpw": 5.24,
+      "ppl_windows": [
+        43.2129,
+        39.6247
+      ],
+      "simple_mean_window_ppl": 41.4188,
+      "role": "paired comparator only; not promoted"
+    }
+  },
+  "ppl_evaluation": {
+    "corpus": "local DC-M01 project documentation excerpts assembled in quant-eval.txt",
+    "tokens": 6782,
+    "chunks": 2,
+    "effective_context_tokens": 1280,
+    "batch_size": 128,
+    "ppl_stride": 512,
+    "same_text_and_settings_for_both": true,
+    "mean_window_delta_nl_minus_xs": -0.7179,
+    "relative_mean_window_change_percent": -1.733,
+    "window_1_relative_change_percent": -2.174,
+    "window_2_relative_change_percent": -1.252,
+    "interpretation": "IQ4_NL lower PPL in both windows; small project-doc diagnostic only, not held-out/general-language quality evidence."
+  },
+  "size_tradeoff": {
+    "size_delta_bytes": 12191744,
+    "relative_increase_percent": 2.359,
+    "interpretation": "IQ4_NL about 11.62 MiB larger than the paired IQ4_XS artifact in this build."
+  },
+  "live_validation": {
+    "provider": "qwen35-memory",
+    "model_load": "passed",
+    "mmproj_sha_verification": "passed",
+    "vision_answer": "The green square is centered on the red background.",
+    "synthetic_image": "red background with centered green square",
+    "image_bytes": 801,
+    "vision_latency_ms": 59822.773,
+    "mtp_enabled": true,
+    "mtp_draft_max": 3,
+    "observed_mtp_acceptance": "5 accepted / 15 generated; mean draft length 2.00",
+    "memory_recall": "remembered Blue Orbit 731, then direct question retrieved one memory and answered exact value after recall-intent fix",
+    "arithmetic": "17 * 19 -> 323",
+    "backend": "CPU",
+    "scope": "functional smoke tests, not broad quality benchmark"
+  },
+  "active_profile": {
+    "path": "configs/model_profiles/qwen35-memory.json",
+    "model_id": "qwen35-0.8b-weight-space-programming-iq4_nl",
+    "vision_enabled": true,
+    "mmproj": "F16",
+    "speculative_type": "draft-mtp",
+    "speculative_draft_max": 3,
+    "context_size": 4096,
+    "backend": "CPU"
+  },
+  "promotion_policy": "BF16 source remains immutable; previous IQ4_XS file is preserved as rollback. Active profile points to IQ4_NL and matching F16 mmproj."
+}

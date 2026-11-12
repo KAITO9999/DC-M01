@@ -1,0 +1,72 @@
+{
+  "experiment_name": "DC-M01-01-tiny-sft-random-holdout",
+  "seed": 42,
+  "model_type": "tiny_char_gru",
+  "embedding_dim": 32,
+  "hidden_dim": 64,
+  "batch_size": 2,
+  "learning_rate": 0.003,
+  "epochs": 120,
+  "log_interval": 10,
+  "train_data": "data/train_random_holdout.jsonl",
+  "valid_data": "data/valid_random_holdout.jsonl",
+  "checkpoint_interval": 1,
+  "persistent_memory": true,
+  "evaluation_enabled": true,
+  "elite_snapshot_capacity": 5,
+  "rl_steps": 0,
+  "rl_samples_per_step": 4,
+  "rl_temperature": 1.0,
+  "rl_entropy_coefficient": 0.01,
+  "qat": {
+    "enabled": true,
+    "stage": 4,
+    "chunk_size": 256,
+    "chunks_per_step": 1,
+    "format_id": "DCM01_TQ4_PROXY_V1"
+  },
+  "attention_io_mode": true,
+  "reward_control": {
+    "ema_alpha": 0.2,
+    "variance_alpha": 0.2,
+    "warmup": 4,
+    "sigma_threshold": 2.5,
+    "absolute_drop_floor": 0.025,
+    "minimum_lr_scale": 0.25,
+    "recovery_step": 0.05,
+    "rollout_ema_alpha": 0.1,
+    "progress_reward_scale": 0.05,
+    "conservative_reward_tolerance": 0.02,
+    "conservative_loss_tolerance": 0.05,
+    "progress_gamma": 1.0,
+    "max_progress_keys": 128
+  },
+  "external_evaluation": {
+    "enabled": false,
+    "path": "data/external_evaluation/feedback.jsonl",
+    "levels": {
+      "1": {
+        "label": "highest_priority",
+        "multiplier": 1.5
+      },
+      "2": {
+        "label": "high_priority",
+        "multiplier": 1.25
+      },
+      "3": {
+        "label": "normal_priority",
+        "multiplier": 1.0
+      },
+      "4": {
+        "label": "low_priority",
+        "multiplier": 0.75
+      }
+    }
+  },
+  "latent_moe": {
+    "enabled": false,
+    "expert_count": 4,
+    "top_k": 2,
+    "auxiliary_loss_coefficient": 0.01
+  }
+}

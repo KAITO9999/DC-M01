@@ -1,0 +1,153 @@
+{
+  "benchmark": "vector_binary",
+  "capabilities": {
+    "android_nnapi": {
+      "accelerator_count": 0,
+      "candidate_libraries": [
+        "/system/lib64/libneuralnetworks_packageinfo.so"
+      ],
+      "candidate_library_status": "candidate_library_found",
+      "device_count": 1,
+      "devices": [
+        {
+          "driver_version": "SCG38KDU1BZI9",
+          "feature_level": 1000008,
+          "index": 0,
+          "name": "nnapi-reference",
+          "type": "cpu",
+          "type_code": 2
+        }
+      ],
+      "enumeration_errors": [],
+      "execution_verified": false,
+      "note": "Device enumeration is not proof of model compilation or execution on that device.",
+      "runtime_library": "libneuralnetworks.so",
+      "status": "reference_device_only"
+    },
+    "cpu": {
+      "logical_cpu_count": 8,
+      "status": "available"
+    },
+    "opencl": {
+      "detail": "Number of platforms                               0\n\nICD loader properties\n  ICD loader Name                                 OpenCL ICD Loader\n  ICD loader Vendor                               OCL Icd free software\n  ICD loader Version                              2.3.5\n  ICD loader Profile                              OpenCL 3.1\n",
+      "platform_count": 0,
+      "status": "no_platform"
+    },
+    "qualcomm_qnn_htp": {
+      "candidate_libraries": [
+        "/vendor/lib64/libSnpeHtpV81Stub.so",
+        "/vendor/lib64/libnspextensiongenericqnnservice.so",
+        "/vendor/lib64/rfs/dsp/libHexlpQnnHtp.so",
+        "/vendor/lib64/rfs/dsp/libHexlpQnnSystem.so",
+        "/vendor/lib64/rfs/dsp/libSnpeHtpV81Skel.so",
+        "/vendor/lib64/rfs/dsp/libVppFrcQnnHtp.so",
+        "/vendor/lib64/rfs/dsp/libnspextensiongenericqnnprovider.so"
+      ],
+      "checked_libraries": [
+        "libQnnHtp.so",
+        "libQnnSystem.so",
+        "libQnnCpu.so",
+        "libSNPE.so"
+      ],
+      "errors": {
+        "libQnnCpu.so": "OSError: dlopen failed: library \"libQnnCpu.so\" not found",
+        "libQnnHtp.so": "OSError: dlopen failed: library \"libQnnHtp.so\" not found",
+        "libQnnSystem.so": "OSError: dlopen failed: library \"libQnnSystem.so\" not found",
+        "libSNPE.so": "OSError: dlopen failed: library \"libSNPE.so\" not found"
+      },
+      "execution_verified": false,
+      "loadable_libraries": [],
+      "note": "Vendor service/stub/skeleton files are not equivalent to a loadable QNN client runtime; no HTP model dispatch or latency is verified.",
+      "status": "candidate_libraries_found_but_client_runtime_unavailable"
+    },
+    "ranked_routes": "Only routes with measured execution results are ranked by backend_benchmark.",
+    "schema_version": 1
+  },
+  "fastest_measured_order": [
+    "CPU",
+    "GPU"
+  ],
+  "note": "Microbenchmark only; does not establish model-inference speed or NPU availability.",
+  "results": [
+    {
+      "backend": "CPU",
+      "correctness": "pass",
+      "device_compute_duration": {
+        "samples": 0,
+        "scope": null,
+        "status": "unavailable_without_device_timestamp_support",
+        "timing_ns": null
+      },
+      "execution_start_latency_ms": null,
+      "execution_start_latency_status": "not_inferred_from_compute_pass_timestamps",
+      "operation": "add",
+      "repeats": 3,
+      "timing": {
+        "mean_ms": 0.08843733333333333,
+        "median_ms": 0.071615,
+        "min_ms": 0.048906,
+        "p95_ms": 0.144791
+      },
+      "timing_scope": "host_call_to_result_available_end_to_end",
+      "transfer_bytes": 0,
+      "transfer_count": 0,
+      "transfer_status": "not_applicable_cpu",
+      "utilization": null,
+      "utilization_status": "unavailable_without_driver_counter",
+      "vector_size": 128,
+      "warmup": 1
+    },
+    {
+      "backend": "GPU",
+      "correctness": "pass",
+      "device_compute_duration": {
+        "samples": 3,
+        "scope": "GPU compute-pass begin-to-end timestamp delta; excludes queue wait, transfer, and host overhead",
+        "source": "device_timestamp_query",
+        "status": "measured_device_duration",
+        "timing_ns": {
+          "mean_ns": 5607.666666666667,
+          "median_ns": 6823,
+          "min_ns": 2969,
+          "p95_ns": 7031
+        }
+      },
+      "execution_start_latency_ms": null,
+      "execution_start_latency_status": "not_inferred_from_compute_pass_timestamps",
+      "operation": "add",
+      "repeats": 3,
+      "timing": {
+        "mean_ms": 0.8931423333333334,
+        "median_ms": 0.92974,
+        "min_ms": 0.812916,
+        "p95_ms": 0.936771
+      },
+      "timing_scope": "host_call_to_result_available_end_to_end",
+      "transfer_bytes": 4608,
+      "transfer_count": 9,
+      "transfer_status": "host data payload transfers issued through this Python adapter; dispatch parameters and driver-internal movement are excluded",
+      "utilization": null,
+      "utilization_status": "unavailable_without_driver_counter",
+      "vector_size": 128,
+      "warmup": 1
+    },
+    {
+      "backend": "GPU",
+      "probe": {
+        "available": false,
+        "device_count": 0,
+        "library": "libOpenCL.so",
+        "platform_count": 0,
+        "reason": "no_platform"
+      },
+      "status": "unavailable"
+    },
+    {
+      "backend": "NNAPI_ACCELERATOR",
+      "note": "Exact accelerator selection is used; no NNAPI CPU fallback is allowed.",
+      "reason": "no NNAPI device of type 'accelerator' is exposed",
+      "status": "unavailable"
+    }
+  ],
+  "schema_version": 1
+}

@@ -1,0 +1,122 @@
+{
+  "benchmark": "vector_binary",
+  "capabilities": {
+    "android_nnapi": {
+      "candidate_libraries": [
+        "/system/lib64/libneuralnetworks_packageinfo.so"
+      ],
+      "execution_verified": false,
+      "note": "System library presence does not verify app-level NNAPI delegation from this host.",
+      "status": "candidate_library_found"
+    },
+    "cpu": {
+      "logical_cpu_count": 8,
+      "status": "available"
+    },
+    "opencl": {
+      "detail": "Number of platforms                               0\n\nICD loader properties\n  ICD loader Name                                 OpenCL ICD Loader\n  ICD loader Vendor                               OCL Icd free software\n  ICD loader Version                              2.3.5\n  ICD loader Profile                              OpenCL 3.1\n",
+      "platform_count": 0,
+      "status": "no_platform"
+    },
+    "qualcomm_qnn_htp": {
+      "candidate_libraries": [
+        "/data/data/com.termux/files/usr/lib/clang/21/include/hexagon_circ_brev_intrinsics.h",
+        "/data/data/com.termux/files/usr/lib/clang/21/include/hexagon_protos.h",
+        "/data/data/com.termux/files/usr/lib/clang/21/include/hexagon_types.h",
+        "/data/data/com.termux/files/usr/lib/clang/21/include/hvx_hexagon_protos.h",
+        "/vendor/lib64/libSnpeHtpV81Stub.so",
+        "/vendor/lib64/libnspextensiongenericqnnservice.so",
+        "/vendor/lib64/rfs/dsp/libHexlpQnnHtp.so",
+        "/vendor/lib64/rfs/dsp/libHexlpQnnSystem.so",
+        "/vendor/lib64/rfs/dsp/libSnpeHtpV81Skel.so",
+        "/vendor/lib64/rfs/dsp/libVppFrcQnnHtp.so",
+        "/vendor/lib64/rfs/dsp/libnspextensiongenericqnnprovider.so"
+      ],
+      "execution_verified": false,
+      "note": "QNN/HTP files are candidates only; no NPU model dispatch or latency was verified.",
+      "status": "candidate_libraries_found"
+    },
+    "ranked_routes": "Only routes with measured execution results are ranked by backend_benchmark.",
+    "schema_version": 1
+  },
+  "fastest_measured_order": [
+    "CPU",
+    "GPU"
+  ],
+  "note": "Microbenchmark only; does not establish model-inference speed or NPU availability.",
+  "results": [
+    {
+      "backend": "CPU",
+      "correctness": "pass",
+      "device_compute_duration": {
+        "samples": 0,
+        "scope": null,
+        "status": "unavailable_without_device_timestamp_support",
+        "timing_ns": null
+      },
+      "execution_start_latency_ms": null,
+      "execution_start_latency_status": "not_inferred_from_compute_pass_timestamps",
+      "operation": "add",
+      "repeats": 5,
+      "timing": {
+        "mean_ms": 0.6989582000000001,
+        "median_ms": 0.69823,
+        "min_ms": 0.64052,
+        "p95_ms": 0.732135
+      },
+      "timing_scope": "host_call_to_result_available_end_to_end",
+      "transfer_bytes": 0,
+      "transfer_count": 0,
+      "transfer_status": "not_applicable_cpu",
+      "utilization": null,
+      "utilization_status": "unavailable_without_driver_counter",
+      "vector_size": 1024,
+      "warmup": 2
+    },
+    {
+      "backend": "GPU",
+      "correctness": "pass",
+      "device_compute_duration": {
+        "samples": 5,
+        "scope": "GPU compute-pass begin-to-end timestamp delta; excludes queue wait, transfer, and host overhead",
+        "status": "measured_device_timestamp_query",
+        "timing_ns": {
+          "mean_ns": 6729.0,
+          "median_ns": 6667,
+          "min_ns": 6510,
+          "p95_ns": 7083
+        }
+      },
+      "execution_start_latency_ms": null,
+      "execution_start_latency_status": "not_inferred_from_compute_pass_timestamps",
+      "operation": "add",
+      "repeats": 5,
+      "timing": {
+        "mean_ms": 1.905792,
+        "median_ms": 1.982032,
+        "min_ms": 1.616355,
+        "p95_ms": 2.042917
+      },
+      "timing_scope": "host_call_to_result_available_end_to_end",
+      "transfer_bytes": 61440,
+      "transfer_count": 15,
+      "transfer_status": "host data payload transfers issued through this Python adapter; dispatch parameters and driver-internal movement are excluded",
+      "utilization": null,
+      "utilization_status": "unavailable_without_driver_counter",
+      "vector_size": 1024,
+      "warmup": 2
+    },
+    {
+      "backend": "GPU",
+      "probe": {
+        "available": false,
+        "device_count": 0,
+        "library": "libOpenCL.so",
+        "platform_count": 0,
+        "reason": "no_platform"
+      },
+      "status": "unavailable"
+    }
+  ],
+  "schema_version": 1
+}

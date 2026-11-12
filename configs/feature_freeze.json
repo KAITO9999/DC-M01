@@ -1,0 +1,148 @@
+{
+  "features": {
+    "agent.autonomous_tools": {
+      "frozen": true,
+      "hard": false,
+      "reason": "Model-selected file, command and remote actions remain host-frozen until training and tool-evaluation gates pass",
+      "updated_at": 1794165964.4775712,
+      "updated_by": "host_cli"
+    },
+    "compute.gpu.execute": {
+      "frozen": true,
+      "hard": false,
+      "reason": "default frozen until explicitly enabled by the host",
+      "updated_at": 1794165964.4775565,
+      "updated_by": "system_default"
+    },
+    "compute.npu.execute": {
+      "frozen": true,
+      "hard": false,
+      "reason": "default frozen until explicitly enabled by the host",
+      "updated_at": 1794165964.4775565,
+      "updated_by": "system_default"
+    },
+    "expertise.remote_ingest": {
+      "frozen": true,
+      "hard": false,
+      "reason": "default frozen until explicitly enabled by the host",
+      "updated_at": 1794165964.4775565,
+      "updated_by": "system_default"
+    },
+    "media.decode": {
+      "frozen": true,
+      "hard": false,
+      "reason": "default frozen until explicitly enabled by the host",
+      "updated_at": 1794165964.4775565,
+      "updated_by": "system_default"
+    },
+    "media.generate_2d": {
+      "frozen": true,
+      "hard": false,
+      "reason": "default frozen until explicitly enabled by the host",
+      "updated_at": 1794165964.4775565,
+      "updated_by": "system_default"
+    },
+    "media.generate_3d": {
+      "frozen": true,
+      "hard": false,
+      "reason": "default frozen until explicitly enabled by the host",
+      "updated_at": 1794165964.4775565,
+      "updated_by": "system_default"
+    },
+    "media.snapshot": {
+      "frozen": false,
+      "hard": false,
+      "reason": "Local-only FFmpeg decoder and atomic GIF output were verified with synthetic MP4 and ffprobe; inputs remain file-only and bounded.",
+      "updated_at": 1794254656.2037213,
+      "updated_by": "host_cli"
+    },
+    "model.session_state.manage": {
+      "frozen": true,
+      "hard": false,
+      "reason": "default frozen until explicitly enabled by the host",
+      "updated_at": 1794248284.8727653,
+      "updated_by": "system_default"
+    },
+    "model.student_promotion": {
+      "frozen": true,
+      "hard": false,
+      "reason": "default frozen until explicitly enabled by the host",
+      "updated_at": 1794165964.4775565,
+      "updated_by": "system_default"
+    },
+    "model.student_training": {
+      "frozen": true,
+      "hard": false,
+      "reason": "default frozen until explicitly enabled by the host",
+      "updated_at": 1794165964.4775565,
+      "updated_by": "system_default"
+    },
+    "model.weight_mutation": {
+      "frozen": true,
+      "hard": false,
+      "reason": "default frozen: model weights remain immutable until host approval",
+      "updated_at": 1794165964.4775565,
+      "updated_by": "policy_repair"
+    },
+    "runtime.context.configure": {
+      "frozen": false,
+      "hard": false,
+      "reason": "enabled read-only capability",
+      "updated_at": 1794248284.8727653,
+      "updated_by": "system_default"
+    },
+    "tools.command.execute": {
+      "frozen": true,
+      "hard": false,
+      "reason": "default frozen until explicitly enabled by the host",
+      "updated_at": 1794165964.4775565,
+      "updated_by": "system_default"
+    },
+    "tools.files.delete": {
+      "frozen": true,
+      "hard": false,
+      "reason": "default frozen until explicitly enabled by the host",
+      "updated_at": 1794165964.4775565,
+      "updated_by": "system_default"
+    },
+    "tools.files.read": {
+      "frozen": false,
+      "hard": false,
+      "reason": "enabled read-only capability",
+      "updated_at": 1794165964.4775565,
+      "updated_by": "system_default"
+    },
+    "tools.files.write": {
+      "frozen": true,
+      "hard": false,
+      "reason": "default frozen until explicitly enabled by the host",
+      "updated_at": 1794165964.4775565,
+      "updated_by": "system_default"
+    },
+    "tools.remote.mcp": {
+      "frozen": true,
+      "hard": false,
+      "reason": "default frozen until explicitly enabled by the host",
+      "updated_at": 1794165964.4775565,
+      "updated_by": "system_default"
+    },
+    "web.http": {
+      "frozen": true,
+      "hard": true,
+      "reason": "hard freeze: outbound HTTP is disabled",
+      "updated_at": 1794165964.4775565,
+      "updated_by": "system_default"
+    },
+    "web.search.readonly": {
+      "frozen": false,
+      "hard": false,
+      "reason": "Validated fixed-host query-only search remains enabled.",
+      "updated_at": 1794249523.594404,
+      "updated_by": "host"
+    }
+  },
+  "global_frozen": false,
+  "global_reason": "normal operation; only individually enabled features may run",
+  "schema_version": 1,
+  "updated_at": 1794254656.2037225
+}

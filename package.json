@@ -1,0 +1,15 @@
+{
+  "name": "dc-m01",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DC-M01 memory-first inference and backend manager",
+  "type": "commonjs",
+  "bin": {
+    "DC-M": "cli/dc-m.js",
+    "dc-m": "cli/dc-m.js"
+  },
+  "scripts": {
+    "test": "python -m unittest discover -s tests -v",
+    "start": "node cli/dc-m.js start"
+  }
+}

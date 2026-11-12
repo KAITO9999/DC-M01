@@ -1,0 +1,153 @@
+{
+  "dataset": {
+    "train_rows": 80,
+    "verified_proxy_rows": 10,
+    "untouched_test_rows": 10,
+    "synthetic_label_noise_fraction": 0.2
+  },
+  "outputs": [
+    {
+      "variant": "uniform_replay",
+      "seed": 20261106,
+      "steps": 20,
+      "initial": {
+        "loss": 3.171491861343384,
+        "exact": 0,
+        "count": 10,
+        "accuracy": 0.0
+      },
+      "final": {
+        "loss": 3.166018009185791,
+        "exact": 0,
+        "count": 10,
+        "accuracy": 0.0
+      },
+      "accepted_meta_updates": 0,
+      "mean_weight_spread": 0.0,
+      "elapsed_seconds": 2.9863392179831862,
+      "test_loss_improvement_per_second": 0.0018329639595630132
+    },
+    {
+      "variant": "verified_meta",
+      "seed": 20261106,
+      "steps": 20,
+      "initial": {
+        "loss": 3.171491861343384,
+        "exact": 0,
+        "count": 10,
+        "accuracy": 0.0
+      },
+      "final": {
+        "loss": 3.1660051345825195,
+        "exact": 0,
+        "count": 10,
+        "accuracy": 0.0
+      },
+      "accepted_meta_updates": 20,
+      "mean_weight_spread": 0.4208022175337435,
+      "elapsed_seconds": 1.5169128119887318,
+      "test_loss_improvement_per_second": 0.003617035018427292
+    },
+    {
+      "variant": "uniform_replay",
+      "seed": 20261107,
+      "steps": 20,
+      "initial": {
+        "loss": 3.2625980377197266,
+        "exact": 0,
+        "count": 10,
+        "accuracy": 0.0
+      },
+      "final": {
+        "loss": 3.2571516036987305,
+        "exact": 0,
+        "count": 10,
+        "accuracy": 0.0
+      },
+      "accepted_meta_updates": 0,
+      "mean_weight_spread": 0.0,
+      "elapsed_seconds": 0.5090903640084434,
+      "test_loss_improvement_per_second": 0.010698363995956056
+    },
+    {
+      "variant": "verified_meta",
+      "seed": 20261107,
+      "steps": 20,
+      "initial": {
+        "loss": 3.2625980377197266,
+        "exact": 0,
+        "count": 10,
+        "accuracy": 0.0
+      },
+      "final": {
+        "loss": 3.257089376449585,
+        "exact": 0,
+        "count": 10,
+        "accuracy": 0.0
+      },
+      "accepted_meta_updates": 20,
+      "mean_weight_spread": 0.25754072413195667,
+      "elapsed_seconds": 1.5359621869865805,
+      "test_loss_improvement_per_second": 0.0035864563052486983
+    },
+    {
+      "variant": "uniform_replay",
+      "seed": 20261108,
+      "steps": 20,
+      "initial": {
+        "loss": 3.236905097961426,
+        "exact": 1,
+        "count": 10,
+        "accuracy": 0.1
+      },
+      "final": {
+        "loss": 3.2302098274230957,
+        "exact": 1,
+        "count": 10,
+        "accuracy": 0.1
+      },
+      "accepted_meta_updates": 0,
+      "mean_weight_spread": 0.0,
+      "elapsed_seconds": 0.5682014580233954,
+      "test_loss_improvement_per_second": 0.011783268845562174
+    },
+    {
+      "variant": "verified_meta",
+      "seed": 20261108,
+      "steps": 20,
+      "initial": {
+        "loss": 3.236905097961426,
+        "exact": 1,
+        "count": 10,
+        "accuracy": 0.1
+      },
+      "final": {
+        "loss": 3.230337142944336,
+        "exact": 1,
+        "count": 10,
+        "accuracy": 0.1
+      },
+      "accepted_meta_updates": 20,
+      "mean_weight_spread": 0.5195511947489065,
+      "elapsed_seconds": 1.555364790983731,
+      "test_loss_improvement_per_second": 0.004222774653999831
+    }
+  ],
+  "aggregates": {
+    "uniform_replay": {
+      "mean_final_test_loss": 3.2177931467692056,
+      "mean_final_test_accuracy": 0.03333333333333333,
+      "mean_elapsed_seconds": 1.3545436800050084,
+      "mean_loss_improvement_per_second": 0.008104865600360415,
+      "mean_accepted_meta_updates": 0.0
+    },
+    "verified_meta": {
+      "mean_final_test_loss": 3.21781055132548,
+      "mean_final_test_accuracy": 0.03333333333333333,
+      "mean_elapsed_seconds": 1.5360799299863477,
+      "mean_loss_improvement_per_second": 0.0038087553258919406,
+      "mean_accepted_meta_updates": 20.0
+    }
+  },
+  "interpretation": "This is a small noisy-label stress test. It is not a general claim about learning speed or broad task generalization."
+}

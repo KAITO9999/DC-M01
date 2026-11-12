@@ -1,0 +1,21 @@
+[package]
+name = "dc_m01_core"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+default = []
+wgpu-backend = ["dep:wgpu", "dep:pollster"]
+
+[dependencies]
+wgpu = { version = "30.0.1", default-features = false, features = ["std", "vulkan", "gles", "wgsl"], optional = true }
+pollster = { version = "0.4.0", optional = true }
+
+[lib]
+name = "dc_m01_core"
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "wgpu_probe"
+path = "src/bin/wgpu_probe.rs"
+required-features = ["wgpu-backend"]

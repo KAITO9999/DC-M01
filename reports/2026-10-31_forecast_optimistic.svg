@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="760" viewBox="0 0 1080 760">
+<rect width="100%" height="100%" fill="#fbfcfe"/>
+<style>text{font-family:system-ui,sans-serif;fill:#172033}.title{font-size:26px;font-weight:700}.label{font-size:16px}.small{font-size:12px}.axis{stroke:#aab4c4;stroke-width:1}.line1{fill:none;stroke:#2563eb;stroke-width:3}.line2{fill:none;stroke:#08916e;stroke-width:3}.line3{fill:none;stroke:#c17b18;stroke-width:3}.line4{fill:none;stroke:#8b5cf6;stroke-width:3}</style>
+<text x="50" y="42" class="title">DC-M01 virtual learning forecast (not measured outcome)</text>
+<text x="50" y="67" class="label">Net P/L balance</text>
+<line x1="100" y1="230" x2="1000" y2="230" class="axis"/>
+<polyline points="100.00,226.78 280.00,230.00 460.00,219.49 640.00,191.82 820.00,146.99 1000.00,85.00" class="line1"/>
+<text x="50" y="252" class="small">range -563.187 to 24784.065</text>
+<text x="50" y="297" class="label">Reward balance and operating cost</text>
+<line x1="100" y1="460" x2="1000" y2="460" class="axis"/>
+<polyline points="100.00,460.00 280.00,457.16 460.00,442.94 640.00,414.51 820.00,371.86 1000.00,315.00" class="line2"/>
+<polyline points="100.00,460.00 280.00,454.49 460.00,448.98 640.00,443.46 820.00,437.95 1000.00,432.44" class="line3"/>
+<text x="820" y="290" class="small">green: reward / amber: cost (shared scale)</text>
+<text x="50" y="527" class="label">Learning weight and expected accuracy</text>
+<line x1="100" y1="690" x2="1000" y2="690" class="axis"/>
+<polyline points="100.00,618.36 280.00,563.74 460.00,620.41 640.00,623.05 820.00,626.05 1000.00,629.25" class="line4"/>
+<polyline points="100.00,616.64 280.00,616.39 460.00,614.59 640.00,611.95 820.00,608.95 1000.00,605.75" class="line2"/>
+<text x="820" y="520" class="small">purple: learning weight (1.0..1.5) / green: accuracy (0..1)</text>
+<text x="50" y="740" class="small">scenarios=5 | projected tasks=191921 | task P/L=24784.065 | reward=30600.000 | cost=5815.935 | legacy attempt P/L=-42378.899 (separate legacy attempt account)</text>
+</svg>

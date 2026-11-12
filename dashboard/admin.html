@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>DC-M01 · Admin / Experiments</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0e14;--panel:#121824;--line:#29364a;--text:#e8eef8;--muted:#93a3b9;--accent:#83b7ff;--good:#7dd8ad;--warn:#e5bd72;--bad:#ee8c91}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#172235 0,#0b0e14 48rem);color:var(--text);font:14px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1120px;margin:auto;padding:24px 18px 48px}h1{font-size:26px;margin:4px 0 6px}h2{font-size:16px;margin:0 0 8px}.eyebrow{color:var(--accent);font-size:11px;font-weight:750;letter-spacing:.16em}.muted,.small{color:var(--muted)}.small{font-size:11px}.top{display:flex;gap:20px;justify-content:space-between;align-items:flex-end;margin-bottom:20px}.status{font-size:12px;color:var(--muted);white-space:nowrap}
+.grid{display:grid;gap:14px}.cols{grid-template-columns:1fr 1fr}.panel{background:linear-gradient(160deg,rgba(24,34,50,.96),rgba(17,24,36,.96));border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0;box-shadow:0 12px 35px #0002}.section{margin:20px 0 9px;display:flex;justify-content:space-between;align-items:baseline}.section span{font-size:12px;color:var(--muted)}
+label{display:block;font-size:12px;color:var(--muted);margin:0 0 5px}input,textarea,select{width:100%;background:#0b111b;border:1px solid #33445c;border-radius:8px;color:var(--text);padding:10px;font:inherit}input[type=checkbox]{width:auto;padding:0;margin:0 8px 0 0;vertical-align:middle}textarea{min-height:104px;resize:vertical}.fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.field{min-width:0}.wide{grid-column:1/-1}
+button{background:#26364c;color:var(--text);border:1px solid #40536d;border-radius:8px;padding:9px 12px;font:inherit;font-weight:650;cursor:pointer}button.primary{background:#244b7c;border-color:#487bb5}button:hover{filter:brightness(1.15)}button:disabled{opacity:.5;cursor:wait}.controls{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.output{background:#080d15;border:1px solid #26354a;border-radius:9px;padding:12px;min-height:48px;max-height:440px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;color:#c8d8ee;margin:10px 0 0}
+.badge{display:inline-block;border:1px solid #314c6b;background:#172a40;color:#bdd6f6;border-radius:99px;padding:2px 8px;font-size:11px}.good{color:var(--good)}.warn{color:var(--warn)}.bad{color:var(--bad)}.note{font-size:12px;color:var(--muted);margin-top:9px}
+canvas{width:100%;height:220px;display:block;background:#080d15;border:1px solid #26354a;border-radius:9px;margin-top:10px}.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;min-width:580px;font-size:12px}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted)}details{margin-top:14px}summary{cursor:pointer;color:var(--accent);font-weight:650}.turn{padding:9px;border-bottom:1px solid var(--line)}.turn strong{display:block;color:var(--accent);font-size:12px}.turn p{margin:4px 0;white-space:pre-wrap}
+@media(max-width:760px){.cols{grid-template-columns:1fr}.top{align-items:flex-start;flex-direction:column}.fields{grid-template-columns:1fr 1fr}}
+@media(max-width:500px){main{padding:18px 12px 35px}.fields{grid-template-columns:1fr}h1{font-size:22px}}
+</style>
+</head>
+<body><main>
+<header class="top">
+<div><div class="eyebrow">DC-M01 · ADMIN / EXPERIMENTS</div><h1>Admin / Experiments</h1><div class="muted">管理・ベンチマーク・モデル検証用。通常の対話は <a href="/">Chat</a> を使用。</div></div>
+<div class="status"><span id="modelState" class="badge">model loading</span><div id="runtimeState" style="margin-top:6px">runtime —</div></div>
+</header>
+
+<div class="section"><h2>01 · Model inference</h2><span>実モデル生成窓口</span></div>
+<section class="panel">
+<div class="fields">
+<div class="field"><label for="backend">Execution route</label><select id="backend"><option value="cpu">CPU · llama.cpp</option><option value="gpu">GPU · llama.cpp offload</option><option value="npu">NPU · QNN/HTP</option></select></div>
+<div class="field"><label for="tokens">Max new tokens</label><input id="tokens" type="number" min="1" max="256" value="64"></div>
+<div class="field"><label for="threads">CPU threads</label><input id="threads" type="number" min="1" max="16" value="4"></div>
+<div class="field wide"><label for="prompt">Prompt</label><textarea id="prompt">What is 12 plus 7? Give the number only.</textarea></div>
+<div class="field wide"><label for="context">Memory context (one fact per line, optional)</label><textarea id="context" placeholder="必要な記憶・前提をここに追加"></textarea></div>
+</div>
+<div class="controls"><button class="primary" id="generate">Generate</button><button id="memoryReason">Memory graph → infer → commit test</button><button id="clearPrompt">Clear</button></div>
+<div class="note">GPU/NPUは、実行できなければ成功に見せかけずエラー/未接続を返します。メモリグラフの検証は状態選択・プロンプト組立・回答コミットの経路を確認し、モデル内部の学習済み記憶を証明するものではありません。</div>
+<pre class="output" id="inferenceOutput">推論結果がここに表示されます。</pre>
+</section>
+
+<div class="section"><h2>02 · Memory-layout reasoning</h2><span>LLM・数値演算器を使わない構造推論</span></div>
+<section class="panel">
+<div class="fields">
+<div class="field wide"><label for="layoutFacts">Memory facts · JSON triples</label><textarea id="layoutFacts">[
+  {"subject":"X","relation":"parent_of","object":"Y"},
+  {"subject":"Y","relation":"parent_of","object":"Z"},
+  {"subject":"U","relation":"parent_of","object":"V"},
+  {"subject":"A","relation":"parent_of","object":"B"},
+  {"subject":"B","relation":"parent_of","object":"C"},
+  {"subject":"C","relation":"parent_of","object":"D"}
+]</textarea></div>
+<div class="field wide"><label for="layoutQuery">Query · JSON</label><textarea id="layoutQuery">{"subject":"A","via_relation":"parent_of","relation":"ancestor_of","object":"D"}</textarea></div>
+<div class="field"><label for="memoryLayout">Memory layout</label><select id="memoryLayout"><option value="input_order">Input order</option><option value="source_chain">Source-chain packed</option><option value="target_chain">Target-chain packed</option><option value="bidirectional_chain">Bidirectional chain</option><option value="high_degree_first">High-degree first</option><option value="rare_relation_first">Rare relation first</option><option value="relation_grouped">Relation grouped</option><option value="conflict_adjacent">Conflict adjacent</option><option value="reverse_order">Reverse order</option></select></div>
+<div class="field"><label for="readBudget">Read budget</label><input id="readBudget" type="number" min="1" max="64" value="3"></div>
+<div class="field"><label for="layoutBudget">Initial strategy count</label><input id="layoutBudget" type="number" min="3" max="5" value="4"></div>
+<div class="field"><label for="maxLayouts">Maximum strategies</label><input id="maxLayouts" type="number" min="3" max="5" value="5"></div>
+<div class="field"><label for="maxReadBudget">Maximum read budget</label><input id="maxReadBudget" type="number" min="1" max="64" value="64"></div>
+<div class="field"><label for="failureAnalysis">Diagnostic mode</label><label><input id="failureAnalysis" type="checkbox">Enable 7–9 strategy failure analysis</label></div>
+<div class="field"><label for="expectedResult">Expected result (for comparison)</label><select id="expectedResult"><option value="true">Supported</option><option value="false">Not supported</option><option value="null">Unknown / no label</option></select></div>
+</div>
+<div class="controls"><button class="primary" id="layoutRun">Run selected layout</button><button class="primary" id="adaptiveLayoutRun">Run adaptive reasoning</button><button id="layoutCompare">Compare all 9 layouts</button><button id="layoutBenchmark">9-layout benchmark</button></div>
+<div class="note">通常は初期4配置・最大5配置。未解決なら読取予算を拡大し、全走査後も証明できない場合に配置を段階追加します。7〜9配置は診断モードを明示した場合だけ許可。成功時は検証で停止し、失敗時は不明と未立証を区別した診断を返します。配置比較と推論はPythonホストのCPU上で実行し、LLM・GPU・NPUへの演算委譲は行いません。</div>
+<pre class="output" id="layoutOutput">配置依存推論の結果がここに表示されます。</pre>
+</section>
+
+<div class="section"><h2>03 · Backend execution test</h2><span>モデル同一・短い固定プロンプト</span></div>
+<section class="panel">
+<div class="controls"><button data-probe="cpu">Test CPU</button><button data-probe="gpu">Test GPU</button><button data-probe="npu">Test NPU</button><button id="testSlotState">Test KV state roundtrip</button><button id="refreshModel">Refresh model/runtime info</button></div>
+<pre class="output" id="backendOutput">未テスト。各ルートは独立して検証します。</pre>
+</section>
+
+<div class="section"><h2>04 · AI execution resource profile</h2><span>要求値の編集・容量検証</span></div>
+<section class="panel">
+<div class="fields">
+ <div class="field"><label for="sbMemory">Memory limit (MB)</label><input id="sbMemory" type="number" min="128" value="1024"></div>
+ <div class="field"><label for="sbCpu">CPU cores</label><input id="sbCpu" type="number" min="1" value="2"></div>
+ <div class="field"><label for="sbFrequency">Target CPU frequency (MHz)</label><input id="sbFrequency" type="number" min="300" max="6000" value="1700"></div>
+ <div class="field"><label for="sbGpuPercent">GPU utilization target (%)</label><input id="sbGpuPercent" type="number" min="0" max="100" value="30"></div>
+ <div class="field"><label for="sbGpuMemory">GPU memory request (MB)</label><input id="sbGpuMemory" type="number" min="0" value="2048"></div>
+ <div class="field"><label for="sbStorage">Workspace storage cap (MB)</label><input id="sbStorage" type="number" min="64" value="1024"></div>
+</div>
+<div class="controls"><button class="primary" id="sbSave">Validate & save requested profile</button><button id="sbReload">Reload profile</button></div>
+<div class="note">現在の値は実行環境への割当ではなく、要求プロファイルです。空きRAM・CPU数・空きストレージを超える値は保存できません。Web検索は固定ホストへの読み取り専用クエリのみで、任意URL取得・リンク先取得・ダウンロードは無効です。PRootではSELinuxポリシー・namespace・cgroupによる隔離、GPUメモリ予約、CPU周波数固定は実施できません。モデル自身によるツール選択も未接続です。</div>
+<pre class="output" id="sbStatus">Resource profile loading…</pre>
+</section>
+
+<div class="section"><h2>05 · AI ↔ AI dialogue</h2><span>役割Aと役割Bの往復</span></div>
+<section class="grid cols">
+<div class="panel">
+<label for="dialogueTopic">Topic</label><textarea id="dialogueTopic">小型AIの外部メモリ推論は、どの条件なら役に立つか？</textarea>
+<div class="fields" style="margin-top:10px">
+<div class="field"><label for="rounds">Round pairs (1–4)</label><input id="rounds" type="number" min="1" max="4" value="2"></div>
+<div class="field"><label for="dialogueBackend">Backend</label><select id="dialogueBackend"><option value="cpu">CPU</option><option value="gpu">GPU</option></select></div>
+<div class="field"><label for="dialogueTokens">Tokens / turn</label><input id="dialogueTokens" type="number" min="16" max="256" value="96"></div>
+</div>
+<div class="controls"><button class="primary" id="startDialogue">Start dialogue</button></div>
+<div class="note">初期実装は同一360M重みを2つの役割プロンプトで交互に呼び出します。独立した2モデルの会話ではありません。</div>
+</div>
+<div class="panel"><h2>Transcript</h2><div id="dialogueOutput" class="output">対話ログがここに表示されます。</div></div>
+</section>
+
+<div class="section"><h2>05 · Trial stream & latency graph</h2><span id="streamMeta">loading</span></div>
+<section class="panel">
+<div class="small">Legacy benchmark events と、通常の推論・メモリ推論・バックエンド検証を同じ時系列へ表示します。グラフはベンチマーク専用ではありません。</div>
+<canvas id="latencyChart" width="1000" height="260" aria-label="推論とベンチマークの遅延グラフ"></canvas>
+<div class="controls"><button id="refreshStream">Refresh stream</button><span class="small" id="streamLegend">Latency: ms · missing values are omitted</span></div>
+<div class="tablewrap"><table><thead><tr><th>Time</th><th>Source / event</th><th>Backend</th><th>Latency</th><th>Result / detail</th></tr></thead><tbody id="streamRows"><tr><td colspan="5">履歴取得中</td></tr></tbody></table></div>
+</section>
+
+
+<details id="learningAdmin" open>
+<summary>06 · Learning data & jobs · candidate inspection / deletion / evaluation promotion</summary>
+<section class="grid cols" style="margin-top:12px">
+<div class="panel">
+  <h2>Teacher dataset</h2>
+  <div class="controls">
+    <label><input id="teacherRaw" type="checkbox">Raw prompt/answerを内部表示</label>
+    <button id="refreshTeachers">Refresh</button>
+    <label>HTML dataset <input id="teacherHtmlFile" type="file" accept=".html,.htm,text/html"></label>
+    <button class="primary" id="importTeacherHtml">Import HTML as candidates</button>
+    <button class="primary" id="aggregateTeachers">Aggregate teachers</button>
+  </div>
+  <div class="note">既定表示はpreviewのみ。Rawを有効にした場合だけ全文を読み込みます。HTML importは明示的なDC-M形式だけを候補として保存し、自動承認・学習投入は行いません。形式: meta name="dc-m-teacher-id" / "dc-m-model-version" / "dc-m-source" と、article data-dc-m-task-id 内の data-dc-m-role="prompt" / "answer"。Aggregateも承認は行いません。</div>
+  <div class="tablewrap"><table><thead><tr><th>ID / status</th><th>Teacher / source</th><th>Prompt / answer</th><th>Action</th></tr></thead><tbody id="teacherRows"><tr><td colspan="4">Loading…</td></tr></tbody></table></div>
+  <pre class="output" id="teacherDetail">選択したデータの詳細が表示されます。</pre>
+</div>
+<div class="panel">
+  <h2>Learning jobs</h2>
+  <div class="controls"><button id="refreshJobs">Refresh jobs</button></div>
+  <div class="note">学習実行はCLIの <code>ai native jobs start</code> から開始します。候補checkpointは隔離ディレクトリで検証され、合格したものだけを昇格できます。</div>
+  <div class="tablewrap"><table><thead><tr><th>Job / state</th><th>Evaluation</th><th>Action</th></tr></thead><tbody id="learningJobRows"><tr><td colspan="3">Loading…</td></tr></tbody></table></div>
+  <pre class="output" id="learningJobDetail">選択したJobの詳細が表示されます。</pre>
+</div>
+</section>
+</details>
+
+<details>
+<summary>Advanced diagnostics · existing runtime and benchmark status</summary>
+<section class="grid cols" style="margin-top:12px">
+<div class="panel"><h2>DC-M01 runtime</h2><div class="controls"><button id="startRuntime">Start</button><button id="stopRuntime">Stop</button><button id="legacyBenchmark">Legacy benchmark</button></div><pre class="output" id="runtimeOutput">runtime status</pre></div>
+<div class="panel"><h2>Model & backend report</h2><pre class="output" id="modelInfoOutput">model info</pre></div>
+</section>
+</details>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+async function api(path){const r=await fetch(path,{cache:"no-store"});const d=await r.json();if(!r.ok)throw Error(d.error||("HTTP "+r.status));return d}
+async function control(action,payload={},target="inferenceOutput"){const out=$(target);out.textContent="Running "+action+"…";try{const r=await fetch("/api/control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,...payload})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||("HTTP "+r.status));out.textContent=JSON.stringify(d.result,null,2);await refreshStream();return d.result}catch(e){out.textContent="ERROR: "+e.message;throw e}}
+function values(){return {prompt:$("prompt").value,backend:$("backend").value,max_new_tokens:Number($("tokens").value),threads:Number($("threads").value)}}
+$("generate").onclick=()=>control("model_generate",values());
+function layoutPayload(){return {facts:JSON.parse($("layoutFacts").value),query:JSON.parse($("layoutQuery").value),read_budget:Number($("readBudget").value)}}
+const allLayoutNames=()=>["input_order","source_chain","target_chain","bidirectional_chain","high_degree_first","rare_relation_first","relation_grouped","conflict_adjacent","reverse_order"];
+function updateLayoutBounds(){const max=$("failureAnalysis").checked?9:5;for(const id of ["layoutBudget","maxLayouts"]){$(id).max=String(max);if(Number($(id).value)>max)$(id).value=String(max)}}
+$("failureAnalysis").onchange=updateLayoutBounds;
+$("layoutRun").onclick=()=>{try{control("memory_layout_reason",{...layoutPayload(),layout:$("memoryLayout").value},"layoutOutput")}catch(e){$("layoutOutput").textContent="ERROR: "+e.message}};
+$("adaptiveLayoutRun").onclick=()=>{try{control("memory_layout_adaptive",{...layoutPayload(),layout_budget:Number($("layoutBudget").value),max_layouts:Number($("maxLayouts").value),max_read_budget:Number($("maxReadBudget").value),failure_analysis:$("failureAnalysis").checked},"layoutOutput")}catch(e){$("layoutOutput").textContent="ERROR: "+e.message}};
+$("layoutCompare").onclick=()=>{try{const expected=$("expectedResult").value;control("memory_layout_compare",{...layoutPayload(),layouts:allLayoutNames(),expected_supported:expected==="null"?null:expected==="true"},"layoutOutput")}catch(e){$("layoutOutput").textContent="ERROR: "+e.message}};
+$("layoutBenchmark").onclick=()=>{try{const base=layoutPayload(),n=base.facts.length,orders=[base.facts, [...base.facts].reverse(), ...[1,2].map(k=>base.facts.slice(Math.floor(n*k/3)).concat(base.facts.slice(0,Math.floor(n*k/3))))];const expected=$("expectedResult").value;if(expected==="null")throw Error("Benchmark needs a labelled expected result");const cases=orders.map(facts=>({facts,query:base.query,expected_supported:expected==="true"}));control("memory_layout_benchmark",{cases,read_budget:base.read_budget,layouts:allLayoutNames()},"layoutOutput")}catch(e){$("layoutOutput").textContent="ERROR: "+e.message}};
+$("memoryReason").onclick=()=>control("memory_reasoning_test",{...values(),context:$("context").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)},"inferenceOutput");
+$("clearPrompt").onclick=()=>{$("prompt").value="";$("context").value="";$("inferenceOutput").textContent="入力をクリアしました。"};
+document.querySelectorAll("[data-probe]").forEach(b=>b.onclick=()=>control("model_backend_test",{backend:b.dataset.probe},"backendOutput"));
+$("refreshModel").onclick=refreshModel;
+$("testSlotState").onclick=()=>control("model_state_test",{},"backendOutput");
+$("startDialogue").onclick=()=>control("model_dialogue",{prompt:$("dialogueTopic").value,rounds:Number($("rounds").value),backend:$("dialogueBackend").value,max_new_tokens:Number($("dialogueTokens").value)},"dialogueOutput");
+$("refreshStream").onclick=refreshStream;
+$("startRuntime").onclick=()=>control("runtime_start",{},"runtimeOutput");
+$("stopRuntime").onclick=()=>control("runtime_stop",{},"runtimeOutput");
+$("legacyBenchmark").onclick=()=>control("benchmark_start",{},"runtimeOutput");
+async function refreshModel(){try{const d=await api("/api/model-info");$("modelState").textContent=d.model_found?"360M model found":"model missing";$("modelState").className="badge "+(d.model_found?"good":"bad");$("modelInfoOutput").textContent=JSON.stringify(d,null,2)}catch(e){$("modelState").textContent="model status error";$("modelInfoOutput").textContent=e.message}}
+async function refreshRuntime(){try{const d=await api("/api/runtime");$("runtimeState").textContent=d.running?"DC-M01 running · PID "+d.pid:"DC-M01 stopped";$("runtimeOutput").textContent=JSON.stringify(d,null,2)}catch(e){$("runtimeState").textContent="runtime status unavailable"}}
+function drawChart(rows){
+ const c=$("latencyChart"),ctx=c.getContext("2d"),w=c.width,h=c.height,pad=42;ctx.clearRect(0,0,w,h);ctx.strokeStyle="#29364a";ctx.fillStyle="#93a3b9";ctx.font="12px system-ui";
+ const samples=rows.map((r,i)=>({i,v:Number(r.latency_ms??r.inference_ms??r.end_to_end_ms),kind:r.event||r.stream_source})).filter(x=>Number.isFinite(x.v)&&x.v>=0);
+ for(let k=0;k<=4;k++){let y=pad+(h-pad*1.5)*k/4;ctx.beginPath();ctx.moveTo(pad,y);ctx.lineTo(w-pad/2,y);ctx.stroke();ctx.fillText((Math.max(...samples.map(s=>s.v),1)*(1-k/4)).toFixed(0),4,y+4)}
+ if(samples.length<2){ctx.fillText("遅延データが2点以上でないため線グラフは未描画",pad,h/2);return}
+ const max=Math.max(...samples.map(s=>s.v),1),xspan=w-pad*1.5, yspan=h-pad*1.5;
+ ctx.strokeStyle="#83b7ff";ctx.lineWidth=2;ctx.beginPath();samples.forEach((s,i)=>{const x=pad+xspan*i/(samples.length-1),y=h-pad-yspan*s.v/max;i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.stroke();
+ ctx.fillStyle="#7dd8ad";samples.forEach((s,i)=>{const x=pad+xspan*i/(samples.length-1),y=h-pad-yspan*s.v/max;ctx.beginPath();ctx.arc(x,y,3,0,Math.PI*2);ctx.fill()});
+}
+async function refreshStream(){try{const d=await api("/api/trial-stream?limit=300"),rows=d.events||[];$("streamMeta").textContent=rows.length+" events · total "+d.total;drawChart(rows);$("streamRows").innerHTML=rows.slice().reverse().slice(0,120).map(r=>{let result=r.answer??r.case?.predicted??r.detail??r.state??r.status??"";if(typeof result==="string"&&result.startsWith("Loading model..."))result="[pre-fix CLI capture diagnostic; answer extraction was not yet active]";const time=r.timestamp?new Date(r.timestamp).toLocaleTimeString():"—";return "<tr><td>"+esc(time)+"</td><td>"+esc(r.stream_source||"legacy_trial")+" / "+esc(r.event||r.phase||"—")+"</td><td>"+esc(r.backend_actual||r.backend||"—")+"</td><td>"+esc(r.latency_ms??r.inference_ms??r.end_to_end_ms??"—")+"</td><td>"+esc(String(result).slice(0,220))+"</td></tr>"}).join("")||'<tr><td colspan="5">履歴なし</td></tr>'}catch(e){$("streamMeta").textContent="stream error: "+e.message}}
+
+async function importTeacherHtml(){
+ const file=$("teacherHtmlFile").files?.[0];
+ if(!file){$("teacherDetail").textContent="HTMLファイルを選択してください。";return}
+ if(!/\.html?$/i.test(file.name)){$("teacherDetail").textContent=".html または .htm のみ取り込めます。";return}
+ if(file.size>1024*1024){$("teacherDetail").textContent="HTMLファイルは1 MiB以下にしてください。";return}
+ try{
+  const bytes=new Uint8Array(await file.arrayBuffer());
+  let binary="";
+  for(let offset=0;offset<bytes.length;offset+=0x8000){binary+=String.fromCharCode(...bytes.subarray(offset,offset+0x8000))}
+  const response=await fetch("/api/teacher-import-html",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({filename:file.name,content_base64:btoa(binary)})});
+  const payload=await response.json();
+  if(!response.ok||!payload.ok)throw Error(payload.error||("HTTP "+response.status));
+  $("teacherDetail").textContent=JSON.stringify(payload.result,null,2);
+  $("teacherHtmlFile").value="";
+  await refreshTeachers();
+ }catch(error){$("teacherDetail").textContent="HTML import failed: "+error.message}
+}
+
+async function refreshTeachers(){
+ const raw=$("teacherRaw").checked?1:0;
+ try{
+  const d=await api("/api/teacher-candidates?limit=100&raw="+raw);
+  const rows=d.items||[];
+  $("teacherRows").innerHTML=rows.map(row=>{
+   const p=row.provenance||{};
+   const prompt=row.prompt??row.prompt_preview??"";
+   const answer=row.answer??row.answer_preview??"";
+   return "<tr><td><code>"+esc(row.id)+"</code><br><span class=\"badge\">"+esc(row.status)+"</span></td><td>"+esc(p.teacher_id||"—")+"<br>"+esc(p.source||"—")+"</td><td>"+esc(prompt).slice(0,240)+"<hr>"+esc(answer).slice(0,240)+"</td><td><button data-teacher-view=\""+esc(row.id)+"\">Inspect</button> <button data-teacher-delete=\""+esc(row.id)+"\">Delete</button></td></tr>";
+  }).join("")||'<tr><td colspan="4">Teacher candidates are empty.</td></tr>';
+  document.querySelectorAll("[data-teacher-view]").forEach(button=>button.onclick=()=>{
+   const item=rows.find(row=>row.id===button.dataset.teacherView);
+   $("teacherDetail").textContent=JSON.stringify(item,null,2);
+  });
+  document.querySelectorAll("[data-teacher-delete]").forEach(button=>button.onclick=async()=>{
+   const id=button.dataset.teacherDelete;
+   if(!confirm("この教師データを完全削除します。復元できません。\n"+id))return;
+   try{const result=await control("teacher_candidate_delete",{artifact_id:id},"teacherDetail");$("teacherDetail").textContent=JSON.stringify(result,null,2);await refreshTeachers();}
+   catch(e){$("teacherDetail").textContent="ERROR: "+e.message}
+  });
+ }catch(e){$("teacherRows").innerHTML='<tr><td colspan="4">'+esc(e.message)+'</td></tr>'}
+}
+async function refreshLearningJobs(){
+ try{
+  const d=await api("/api/learning-jobs"),jobs=d.jobs||[];
+  $("learningJobRows").innerHTML=jobs.map(job=>{
+   const evaluation=job.evaluation||{},candidate=evaluation.candidate||{};
+   const metric=evaluation.passed===true?"PASS":evaluation.passed===false?"BLOCKED":"—";
+   return "<tr><td><code>"+esc(job.id)+"</code><br><span class=\"badge\">"+esc(job.state)+"</span></td><td>"+esc(metric)+"<br>exact "+esc(candidate.exact_matches??"—")+" / "+esc(candidate.examples??"—")+"<br>loss "+esc(candidate.loss??"—")+"</td><td><button data-job-view=\""+esc(job.id)+"\">Inspect</button> "+(job.state==="evaluated"?"<button data-job-promote=\""+esc(job.id)+"\">Promote</button>":"")+(job.state==="promoted"?"<button data-job-rollback=\""+esc(job.id)+"\">Rollback</button>":"")+"</td></tr>";
+  }).join("")||'<tr><td colspan="3">Learning jobs are empty.</td></tr>';
+  const show=id=>{const item=jobs.find(job=>job.id===id);$("learningJobDetail").textContent=JSON.stringify(item,null,2)};
+  document.querySelectorAll("[data-job-view]").forEach(button=>button.onclick=()=>show(button.dataset.jobView));
+  document.querySelectorAll("[data-job-promote]").forEach(button=>button.onclick=async()=>{
+   const id=button.dataset.jobPromote;if(!confirm("評価済みcandidate checkpointを本番へ昇格しますか？\n"+id))return;
+   try{const result=await control("learning_job_promote",{job_id:id},"learningJobDetail");$("learningJobDetail").textContent=JSON.stringify(result,null,2);await refreshLearningJobs();}catch(e){$("learningJobDetail").textContent="ERROR: "+e.message}
+  });
+  document.querySelectorAll("[data-job-rollback]").forEach(button=>button.onclick=async()=>{
+   const id=button.dataset.jobRollback;if(!confirm("現在のactive checkpointがこのJobの昇格hashと一致する場合のみrollbackします。\n"+id))return;
+   try{const result=await control("learning_job_rollback",{job_id:id},"learningJobDetail");$("learningJobDetail").textContent=JSON.stringify(result,null,2);await refreshLearningJobs();}catch(e){$("learningJobDetail").textContent="ERROR: "+e.message}
+  });
+ }catch(e){$("learningJobRows").innerHTML='<tr><td colspan="3">'+esc(e.message)+'</td></tr>'}
+}
+$("teacherRaw").onchange=refreshTeachers;
+$("importTeacherHtml").onclick=importTeacherHtml;
+$("refreshTeachers").onclick=refreshTeachers;
+$("aggregateTeachers").onclick=async()=>{if(!confirm("一致候補を教師データへ追加します。Approvedにはなりません。続けますか？"))return;try{const result=await control("teacher_candidate_aggregate",{},"teacherDetail");$("teacherDetail").textContent=JSON.stringify(result,null,2);await refreshTeachers()}catch(e){$("teacherDetail").textContent="ERROR: "+e.message}};
+$("refreshJobs").onclick=refreshLearningJobs;
+
+async function loadSandboxProfile(){
+ const out=$("sbStatus");
+ try{
+  const response=await fetch("/api/sandbox-profile",{cache:"no-store"});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||("HTTP "+response.status));
+  const v=data.profile||{},c=data.capacity||{};
+  $("sbMemory").value=v.memory_mb??1024;
+  $("sbCpu").value=v.cpu_cores??2;
+  $("sbFrequency").value=v.cpu_frequency_mhz??1700;
+  $("sbGpuPercent").value=v.gpu_percent??30;
+  $("sbGpuMemory").value=v.gpu_memory_mb??2048;
+  $("sbStorage").value=v.storage_mb??1024;
+  if(c.available_memory_mb!=null)$("sbMemory").max=c.available_memory_mb;
+  if(c.online_cpu_count!=null)$("sbCpu").max=c.online_cpu_count;
+  if(c.free_disk_mb!=null)$("sbStorage").max=c.free_disk_mb;
+  out.textContent=JSON.stringify(data,null,2);
+ }catch(e){out.textContent="ERROR: "+e.message}
+}
+async function saveSandboxProfile(){
+ const out=$("sbStatus"),button=$("sbSave");button.disabled=true;
+ const profile={
+  memory_mb:Number($("sbMemory").value),cpu_cores:Number($("sbCpu").value),
+  cpu_frequency_mhz:Number($("sbFrequency").value),gpu_percent:Number($("sbGpuPercent").value),
+  gpu_memory_mb:Number($("sbGpuMemory").value),storage_mb:Number($("sbStorage").value)
+ };
+ try{
+  const response=await fetch("/api/sandbox-profile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({profile})});
+  const data=await response.json();
+  if(!response.ok||data.ok!==true)throw new Error(data.error||("HTTP "+response.status));
+  out.textContent=JSON.stringify(data.result,null,2);
+ }catch(e){out.textContent="ERROR: "+e.message}
+ finally{button.disabled=false}
+}
+$("sbSave").onclick=saveSandboxProfile;
+$("sbReload").onclick=loadSandboxProfile;
+async function refresh(){await Promise.all([refreshModel(),refreshRuntime(),refreshStream(),refreshTeachers(),refreshLearningJobs()])}
+refresh();loadSandboxProfile();setInterval(refresh,5000);
+</script>
+</body></html>

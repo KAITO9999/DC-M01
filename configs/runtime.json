@@ -1,0 +1,33 @@
+{
+  "configured_backend": "CPU",
+  "context_budget": {
+    "budget_ratio": 2,
+    "context_display": "4K",
+    "context_tokens": 4096,
+    "input_tokens": 1536,
+    "intake_leverage": 2,
+    "max_leverage": 4,
+    "output_draft_leverage": 2,
+    "output_tokens": 512,
+    "phase_smoothing_fraction": 0.1,
+    "phase_weighting_enabled": true,
+    "raw_intake_tokens": 3072,
+    "workbench_draft_tokens": 1024
+  },
+  "context_exploration_enabled": false,
+  "context_reallocation_enabled": true,
+  "curiosity_budget": 1,
+  "curiosity_enabled": true,
+  "fallback_notice_consumed": false,
+  "gpu_batch_size": 80,
+  "memory_executor": "AUTO",
+  "memory_first": true,
+  "model_id": "tiny-char-gru",
+  "provider_id": "qwen35-memory",
+  "reasoning_mode": "adaptive",
+  "schema_version": 1,
+  "suppress_gpu_warning": false,
+  "test_model_id": "standard",
+  "ui_language": "ja",
+  "user_selected_backend": true
+}

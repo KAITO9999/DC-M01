@@ -1,0 +1,42 @@
+# Python / tooling caches
+.venv/
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+.coverage*
+node_modules/
+
+# Local build outputs and native toolchain artifacts
+/build/
+native/**/target/
+/native/**/*.so
+/native/**/*.a
+/native/**/*.rlib
+/native/**/*.o
+/native/**/*.spv
+
+# Large or mutable operational state: keep out of source history
+/backups/
+/cache/
+/runtime/
+/workspace/
+/checkpoints/*
+!/checkpoints/.gitkeep
+/logs/*
+!/logs/.gitkeep
+/memory/*
+!/memory/.gitkeep
+
+# Generated model / database / lock artifacts
+*.pt
+*.pth
+*.npz
+*.sqlite
+*.sqlite3
+*.db
+*.lock
+
+# External feedback can contain reviewer identity and private notes
+/data/external_evaluation/*.jsonl

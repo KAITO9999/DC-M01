@@ -1,0 +1,569 @@
+{
+  "schema_version": 1,
+  "experiment": "DC-M01 paired TinyCharGRU latent-MoE smoke comparison",
+  "status": "exploratory_not_statistically_conclusive",
+  "dataset": {
+    "train_path": "data/train_random_holdout.jsonl",
+    "validation_path": "data/valid_random_holdout.jsonl",
+    "train_rows": 80,
+    "validation_rows": 20,
+    "fingerprint": "2e856e0060d2d3ba4b8ec8111736fb4c4fa76c24b6be1061795592f69b8a23f0"
+  },
+  "controls": {
+    "seeds": [
+      17,
+      42,
+      73
+    ],
+    "epochs": 8,
+    "batch_size": 2,
+    "optimizer_steps_per_run": 320,
+    "embedding_dim": 32,
+    "hidden_dim": 64,
+    "attention_io_mode": true,
+    "learning_rate": 0.003,
+    "qat": false,
+    "evidence_weighting": false,
+    "external_evaluation": false,
+    "rl_steps": 0,
+    "moe_experts": 4,
+    "moe_top_k": 2,
+    "moe_auxiliary_loss_coefficient": 0.01,
+    "same_dataset_and_update_count": true,
+    "isolated_temp_checkpoints_and_logs": true
+  },
+  "runs": [
+    {
+      "seed": 17,
+      "mode": "moe_off",
+      "enabled": false,
+      "elapsed_seconds": 5.848,
+      "epochs": 8,
+      "optimizer_steps": 320,
+      "final_train_loss": 0.5183575302362442,
+      "final_valid_loss": 0.7687052077260511,
+      "final_valid_exact_matches": 1,
+      "valid_examples": 20,
+      "epoch_expert_stats": null,
+      "dataset_fingerprint": "2e856e0060d2d3ba4b8ec8111736fb4c4fa76c24b6be1061795592f69b8a23f0",
+      "parameter_count": 21338
+    },
+    {
+      "seed": 17,
+      "mode": "moe_on",
+      "enabled": true,
+      "elapsed_seconds": 6.0968,
+      "epochs": 8,
+      "optimizer_steps": 320,
+      "final_train_loss": 0.11009060772947776,
+      "final_valid_loss": 0.18587587831606125,
+      "final_valid_exact_matches": 14,
+      "valid_examples": 20,
+      "epoch_expert_stats": {
+        "expert_count": 4,
+        "top_k": 2,
+        "batch_count": 40,
+        "valid_token_count": 1428,
+        "assignment_count": 2856,
+        "load": [
+          488,
+          684,
+          779,
+          905
+        ],
+        "load_fraction": [
+          0.17086834733893558,
+          0.23949579831932774,
+          0.27275910364145656,
+          0.3168767507002801
+        ],
+        "importance": [
+          0.19865940893147171,
+          0.26997605249995277,
+          0.20075358325192907,
+          0.3306109616819884
+        ],
+        "routing_entropy": 1.199634961721276,
+        "load_imbalance_cv": 0.21319130647012377,
+        "active_expert_count": 4
+      },
+      "dataset_fingerprint": "2e856e0060d2d3ba4b8ec8111736fb4c4fa76c24b6be1061795592f69b8a23f0",
+      "parameter_count": 87898
+    },
+    {
+      "seed": 42,
+      "mode": "moe_off",
+      "enabled": false,
+      "elapsed_seconds": 2.8832,
+      "epochs": 8,
+      "optimizer_steps": 320,
+      "final_train_loss": 0.5897389671996108,
+      "final_valid_loss": 0.7667868507319483,
+      "final_valid_exact_matches": 4,
+      "valid_examples": 20,
+      "epoch_expert_stats": null,
+      "dataset_fingerprint": "2e856e0060d2d3ba4b8ec8111736fb4c4fa76c24b6be1061795592f69b8a23f0",
+      "parameter_count": 21338
+    },
+    {
+      "seed": 42,
+      "mode": "moe_on",
+      "enabled": true,
+      "elapsed_seconds": 3.2293,
+      "epochs": 8,
+      "optimizer_steps": 320,
+      "final_train_loss": 0.0741212223457475,
+      "final_valid_loss": 0.021318191421571476,
+      "final_valid_exact_matches": 20,
+      "valid_examples": 20,
+      "epoch_expert_stats": {
+        "expert_count": 4,
+        "top_k": 2,
+        "batch_count": 40,
+        "valid_token_count": 1428,
+        "assignment_count": 2856,
+        "load": [
+          637,
+          955,
+          441,
+          823
+        ],
+        "load_fraction": [
+          0.22303921568627452,
+          0.33438375350140054,
+          0.15441176470588236,
+          0.28816526610644255
+        ],
+        "importance": [
+          0.2405298648803842,
+          0.2842504824576926,
+          0.19336859234908715,
+          0.28185106200330395
+        ],
+        "routing_entropy": 1.1396753963302164,
+        "load_imbalance_cv": 0.27159675999109806,
+        "active_expert_count": 4
+      },
+      "dataset_fingerprint": "2e856e0060d2d3ba4b8ec8111736fb4c4fa76c24b6be1061795592f69b8a23f0",
+      "parameter_count": 87898
+    },
+    {
+      "seed": 73,
+      "mode": "moe_off",
+      "enabled": false,
+      "elapsed_seconds": 1.7898,
+      "epochs": 8,
+      "optimizer_steps": 320,
+      "final_train_loss": 0.5641350517542953,
+      "final_valid_loss": 0.675334515242741,
+      "final_valid_exact_matches": 4,
+      "valid_examples": 20,
+      "epoch_expert_stats": null,
+      "dataset_fingerprint": "2e856e0060d2d3ba4b8ec8111736fb4c4fa76c24b6be1061795592f69b8a23f0",
+      "parameter_count": 21338
+    },
+    {
+      "seed": 73,
+      "mode": "moe_on",
+      "enabled": true,
+      "elapsed_seconds": 2.9895,
+      "epochs": 8,
+      "optimizer_steps": 320,
+      "final_train_loss": 0.4170687636280926,
+      "final_valid_loss": 0.34697924220356446,
+      "final_valid_exact_matches": 13,
+      "valid_examples": 20,
+      "epoch_expert_stats": {
+        "expert_count": 4,
+        "top_k": 2,
+        "batch_count": 40,
+        "valid_token_count": 1428,
+        "assignment_count": 2856,
+        "load": [
+          922,
+          993,
+          476,
+          465
+        ],
+        "load_fraction": [
+          0.3228291316526611,
+          0.3476890756302521,
+          0.16666666666666666,
+          0.16281512605042017
+        ],
+        "importance": [
+          0.26272281939659464,
+          0.29497071061314656,
+          0.19685072984014237,
+          0.24545573766658954
+        ],
+        "routing_entropy": 1.0174221055848258,
+        "load_imbalance_cv": 0.34288706365112304,
+        "active_expert_count": 4
+      },
+      "dataset_fingerprint": "2e856e0060d2d3ba4b8ec8111736fb4c4fa76c24b6be1061795592f69b8a23f0",
+      "parameter_count": 87898
+    }
+  ],
+  "paired_deltas": [
+    {
+      "seed": 17,
+      "valid_loss_delta_on_minus_off": -0.582829,
+      "valid_exact_delta_on_minus_off": 13,
+      "train_time_ratio_on_over_off": 1.0425,
+      "off_valid_loss": 0.7687052077260511,
+      "on_valid_loss": 0.18587587831606125,
+      "off_exact": 1,
+      "on_exact": 14,
+      "on_expert_stats": {
+        "expert_count": 4,
+        "top_k": 2,
+        "batch_count": 40,
+        "valid_token_count": 1428,
+        "assignment_count": 2856,
+        "load": [
+          488,
+          684,
+          779,
+          905
+        ],
+        "load_fraction": [
+          0.17086834733893558,
+          0.23949579831932774,
+          0.27275910364145656,
+          0.3168767507002801
+        ],
+        "importance": [
+          0.19865940893147171,
+          0.26997605249995277,
+          0.20075358325192907,
+          0.3306109616819884
+        ],
+        "routing_entropy": 1.199634961721276,
+        "load_imbalance_cv": 0.21319130647012377,
+        "active_expert_count": 4
+      }
+    },
+    {
+      "seed": 42,
+      "valid_loss_delta_on_minus_off": -0.745469,
+      "valid_exact_delta_on_minus_off": 16,
+      "train_time_ratio_on_over_off": 1.12,
+      "off_valid_loss": 0.7667868507319483,
+      "on_valid_loss": 0.021318191421571476,
+      "off_exact": 4,
+      "on_exact": 20,
+      "on_expert_stats": {
+        "expert_count": 4,
+        "top_k": 2,
+        "batch_count": 40,
+        "valid_token_count": 1428,
+        "assignment_count": 2856,
+        "load": [
+          637,
+          955,
+          441,
+          823
+        ],
+        "load_fraction": [
+          0.22303921568627452,
+          0.33438375350140054,
+          0.15441176470588236,
+          0.28816526610644255
+        ],
+        "importance": [
+          0.2405298648803842,
+          0.2842504824576926,
+          0.19336859234908715,
+          0.28185106200330395
+        ],
+        "routing_entropy": 1.1396753963302164,
+        "load_imbalance_cv": 0.27159675999109806,
+        "active_expert_count": 4
+      }
+    },
+    {
+      "seed": 73,
+      "valid_loss_delta_on_minus_off": -0.328355,
+      "valid_exact_delta_on_minus_off": 9,
+      "train_time_ratio_on_over_off": 1.6703,
+      "off_valid_loss": 0.675334515242741,
+      "on_valid_loss": 0.34697924220356446,
+      "off_exact": 4,
+      "on_exact": 13,
+      "on_expert_stats": {
+        "expert_count": 4,
+        "top_k": 2,
+        "batch_count": 40,
+        "valid_token_count": 1428,
+        "assignment_count": 2856,
+        "load": [
+          922,
+          993,
+          476,
+          465
+        ],
+        "load_fraction": [
+          0.3228291316526611,
+          0.3476890756302521,
+          0.16666666666666666,
+          0.16281512605042017
+        ],
+        "importance": [
+          0.26272281939659464,
+          0.29497071061314656,
+          0.19685072984014237,
+          0.24545573766658954
+        ],
+        "routing_entropy": 1.0174221055848258,
+        "load_imbalance_cv": 0.34288706365112304,
+        "active_expert_count": 4
+      }
+    }
+  ],
+  "interpretation_limits": [
+    "Only three seeds and eight epochs; treat this as an engineering smoke comparison, not statistically conclusive evidence.",
+    "The dataset is a tiny numeric response holdout. Results do not establish broad reasoning or transfer improvements.",
+    "MoE-on includes extra trainable parameters and routing compute; report parameter and time overhead when interpreting any gain.",
+    "The MoE model has substantially more parameters (~4.12x total in this configuration); the observed gain cannot be attributed to routing alone without parameter-matched controls.",
+    "A parameter-matched wide-GRU dense control has now been run, but it changes recurrent width as well as feed-forward capacity; it is a useful budget control, not a perfectly isolated conditional-routing ablation.",
+    "A benchmark-only dense residual FFN matched the latent-MoE parameter budget within 68 parameters. It applies one wide FFN to every valid token, so compute is not matched: this is a capacity-matched control, not a FLOP-matched one."
+  ],
+  "summary": {
+    "moe_off": {
+      "mean_final_valid_loss": 0.7369421912335801,
+      "mean_exact_matches_out_of_20": 3.0,
+      "mean_exact_accuracy": 0.15,
+      "mean_elapsed_seconds": 3.507,
+      "parameter_count": 21338
+    },
+    "moe_on": {
+      "mean_final_valid_loss": 0.18472443731373242,
+      "mean_exact_matches_out_of_20": 15.666666666666666,
+      "mean_exact_accuracy": 0.7833333333333333,
+      "mean_elapsed_seconds": 4.1052,
+      "parameter_count": 87898,
+      "expert_load_fraction_mean": [
+        0.2389122315592904,
+        0.3071895424836601,
+        0.19794584500466852,
+        0.25595238095238093
+      ],
+      "expert_importance_mean": [
+        0.2339706977361502,
+        0.2830657485235973,
+        0.1969909684803862,
+        0.28597258711729395
+      ],
+      "routing_entropy_mean": 1.1189108212121062,
+      "load_imbalance_cv_mean": 0.2758917100374483
+    },
+    "difference_on_minus_off": {
+      "mean_final_valid_loss": -0.5522177539198476,
+      "mean_exact_accuracy_percentage_points": 63.33333333333333,
+      "mean_elapsed_seconds": 0.5981999999999998,
+      "parameter_count": 66560,
+      "parameter_ratio": 4.119317649264223,
+      "extra_parameters_percentage": 311.9317649264223
+    },
+    "inference_path_verified": "TinyCharGRU.generate calls self(input_ids), so the latent expert pool is active during autoregressive validation generation.",
+    "dense_ffn_parameter_matched": {
+      "mean_final_train_loss": 0.1243055783382745,
+      "mean_final_valid_loss": 0.0899842927401237,
+      "mean_exact_matches_out_of_20": 18.666666666666668,
+      "mean_exact_accuracy": 0.9333333333333333,
+      "mean_elapsed_seconds": 3.9413666666666667,
+      "parameter_count": 87966
+    },
+    "moe_vs_dense_ffn": {
+      "mean_valid_loss_delta_moe_minus_dense": 0.09474014457360869,
+      "exact_accuracy_percentage_points_moe_minus_dense": -15.000000000000002,
+      "mean_elapsed_seconds_delta_moe_minus_dense": 0.16383333333333328,
+      "parameter_difference_moe_minus_dense": -68,
+      "parameter_difference_percentage_of_moe": 0.0773623973241712
+    },
+    "dense_wide_gru_control": {
+      "mean_final_train_loss": 0.47367195707568077,
+      "mean_final_valid_loss": 0.7527649745173838,
+      "mean_exact_matches_out_of_20": 3.3333333333333335,
+      "mean_exact_accuracy": 0.16666666666666669,
+      "mean_elapsed_seconds": 2.4398,
+      "parameter_count": 89626,
+      "hidden_dim": 152
+    }
+  },
+  "parameter_matched_dense_control": [
+    {
+      "seed": 17,
+      "mode": "wide_dense_param_matched",
+      "enabled": false,
+      "hidden_dim": 152,
+      "parameter_count": 89626,
+      "elapsed_seconds": 3.9806,
+      "epochs": 8,
+      "optimizer_steps": 320,
+      "final_train_loss": 0.38892788350836843,
+      "final_valid_loss": 0.764349546925775,
+      "final_valid_exact_matches": 2,
+      "valid_examples": 20,
+      "dataset_fingerprint": "2e856e0060d2d3ba4b8ec8111736fb4c4fa76c24b6be1061795592f69b8a23f0"
+    },
+    {
+      "seed": 42,
+      "mode": "wide_dense_param_matched",
+      "enabled": false,
+      "hidden_dim": 152,
+      "parameter_count": 89626,
+      "elapsed_seconds": 1.6557,
+      "epochs": 8,
+      "optimizer_steps": 320,
+      "final_train_loss": 0.5651414446596407,
+      "final_valid_loss": 0.8332018194527462,
+      "final_valid_exact_matches": 4,
+      "valid_examples": 20,
+      "dataset_fingerprint": "2e856e0060d2d3ba4b8ec8111736fb4c4fa76c24b6be1061795592f69b8a23f0"
+    },
+    {
+      "seed": 73,
+      "mode": "wide_dense_param_matched",
+      "enabled": false,
+      "hidden_dim": 152,
+      "parameter_count": 89626,
+      "elapsed_seconds": 1.6831,
+      "epochs": 8,
+      "optimizer_steps": 320,
+      "final_train_loss": 0.4669465430590332,
+      "final_valid_loss": 0.6607435571736303,
+      "final_valid_exact_matches": 4,
+      "valid_examples": 20,
+      "dataset_fingerprint": "2e856e0060d2d3ba4b8ec8111736fb4c4fa76c24b6be1061795592f69b8a23f0"
+    }
+  ],
+  "parameter_matched_comparison": [
+    {
+      "seed": 17,
+      "wide_dense_parameters": 89626,
+      "moe_parameters": 87898,
+      "parameter_difference": 1728,
+      "wide_dense_valid_loss": 0.764349546925775,
+      "moe_valid_loss": 0.18587587831606125,
+      "wide_dense_exact": 2,
+      "moe_exact": 14,
+      "wide_dense_seconds": 3.9806,
+      "moe_seconds": 6.0968
+    },
+    {
+      "seed": 42,
+      "wide_dense_parameters": 89626,
+      "moe_parameters": 87898,
+      "parameter_difference": 1728,
+      "wide_dense_valid_loss": 0.8332018194527462,
+      "moe_valid_loss": 0.021318191421571476,
+      "wide_dense_exact": 4,
+      "moe_exact": 20,
+      "wide_dense_seconds": 1.6557,
+      "moe_seconds": 3.2293
+    },
+    {
+      "seed": 73,
+      "wide_dense_parameters": 89626,
+      "moe_parameters": 87898,
+      "parameter_difference": 1728,
+      "wide_dense_valid_loss": 0.6607435571736303,
+      "moe_valid_loss": 0.34697924220356446,
+      "wide_dense_exact": 4,
+      "moe_exact": 13,
+      "wide_dense_seconds": 1.6831,
+      "moe_seconds": 2.9895
+    }
+  ],
+  "dense_ffn_parameter_matched_control": [
+    {
+      "seed": 17,
+      "mode": "dense_ffn_parameter_matched",
+      "enabled": false,
+      "hidden_dim": 64,
+      "dense_expansion_width": 516,
+      "parameter_count": 87966,
+      "elapsed_seconds": 5.6438,
+      "epochs": 8,
+      "optimizer_steps": 320,
+      "final_train_loss": 0.2844460190066861,
+      "final_valid_loss": 0.16118086839158988,
+      "final_valid_exact_matches": 18,
+      "valid_examples": 20,
+      "dataset_fingerprint": "2e856e0060d2d3ba4b8ec8111736fb4c4fa76c24b6be1061795592f69b8a23f0"
+    },
+    {
+      "seed": 42,
+      "mode": "dense_ffn_parameter_matched",
+      "enabled": false,
+      "hidden_dim": 64,
+      "dense_expansion_width": 516,
+      "parameter_count": 87966,
+      "elapsed_seconds": 2.7634,
+      "epochs": 8,
+      "optimizer_steps": 320,
+      "final_train_loss": 0.06587261883101031,
+      "final_valid_loss": 0.0009670179779591151,
+      "final_valid_exact_matches": 20,
+      "valid_examples": 20,
+      "dataset_fingerprint": "2e856e0060d2d3ba4b8ec8111736fb4c4fa76c24b6be1061795592f69b8a23f0"
+    },
+    {
+      "seed": 73,
+      "mode": "dense_ffn_parameter_matched",
+      "enabled": false,
+      "hidden_dim": 64,
+      "dense_expansion_width": 516,
+      "parameter_count": 87966,
+      "elapsed_seconds": 3.4169,
+      "epochs": 8,
+      "optimizer_steps": 320,
+      "final_train_loss": 0.0225980971771271,
+      "final_valid_loss": 0.10780499185082214,
+      "final_valid_exact_matches": 18,
+      "valid_examples": 20,
+      "dataset_fingerprint": "2e856e0060d2d3ba4b8ec8111736fb4c4fa76c24b6be1061795592f69b8a23f0"
+    }
+  ],
+  "dense_ffn_parameter_matched_comparison": [
+    {
+      "seed": 17,
+      "dense_parameters": 87966,
+      "moe_parameters": 87898,
+      "parameter_difference": 68,
+      "dense_valid_loss": 0.16118086839158988,
+      "moe_valid_loss": 0.18587587831606125,
+      "dense_exact": 18,
+      "moe_exact": 14,
+      "dense_seconds": 5.6438,
+      "moe_seconds": 6.0968
+    },
+    {
+      "seed": 42,
+      "dense_parameters": 87966,
+      "moe_parameters": 87898,
+      "parameter_difference": 68,
+      "dense_valid_loss": 0.0009670179779591151,
+      "moe_valid_loss": 0.021318191421571476,
+      "dense_exact": 20,
+      "moe_exact": 20,
+      "dense_seconds": 2.7634,
+      "moe_seconds": 3.2293
+    },
+    {
+      "seed": 73,
+      "dense_parameters": 87966,
+      "moe_parameters": 87898,
+      "parameter_difference": 68,
+      "dense_valid_loss": 0.10780499185082214,
+      "moe_valid_loss": 0.34697924220356446,
+      "dense_exact": 18,
+      "moe_exact": 13,
+      "dense_seconds": 3.4169,
+      "moe_seconds": 2.9895
+    }
+  ],
+  "conclusion": "On this tiny numeric-response holdout, sparse MoE beats the small base model but loses to a parameter-matched dense residual FFN. The present experiment does not demonstrate an advantage from conditional routing."
+}
