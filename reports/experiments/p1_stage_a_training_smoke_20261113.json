@@ -1,7 +1,7 @@
 {
   "active_checkpoint_modified": false,
   "batch_size": 4,
-  "candidate_checkpoint": "checkpoints/experiments/stage_a_code_smoke_byte/dc_m01_tiny.pt",
+  "candidate_checkpoint": "byte and char candidates remain isolated; neither is promoted",
   "elite_snapshots_selected": 0,
   "epochs": 1,
   "experiment": "stage_a_code_continuation_training_smoke",
@@ -35,6 +35,36 @@
     "type": "ByteTokenizer",
     "unmapped_multibyte_source_tokens": 11,
     "vocab_size": 260
+  },
+  "tokenizer_comparison": {
+    "byte": {
+      "candidate_checkpoint": "checkpoints/experiments/stage_a_code_smoke_byte/dc_m01_tiny.pt",
+      "final_train_loss": 10.900780507769008,
+      "final_validation_loss": 8.711856079101562,
+      "initial_train_loss": 13.2993,
+      "initial_validation_loss": 13.5813,
+      "model_parameters": 44036,
+      "new_rows": 245,
+      "transferred_rows": 15,
+      "unmapped_multibyte_source_tokens": 11,
+      "validation_exact_matches": 0,
+      "validation_examples": 15,
+      "vocab_size": 260
+    },
+    "char": {
+      "candidate_checkpoint": "checkpoints/experiments/stage_a_code_smoke_char/dc_m01_tiny.pt",
+      "final_train_loss": 11.5003,
+      "final_validation_loss": 9.297,
+      "initial_train_loss": 13.3903,
+      "initial_validation_loss": 13.6294,
+      "model_parameters": 32299,
+      "new_rows": 113,
+      "transferred_rows": 26,
+      "validation_exact_matches": 0,
+      "validation_examples": 15,
+      "vocab_size": 139
+    },
+    "comparison_scope": "same 30/15 data, one epoch, batch 4, same seed and GRU hidden/embedding dimensions; both tokenizers reduced loss but achieved zero exact validation completions"
   },
   "train_count": 30,
   "validation_count": 15,

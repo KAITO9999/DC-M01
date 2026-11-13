@@ -275,3 +275,8 @@ The selected research-to-implementation path, paper comparison, architecture bou
 - Created a balanced 30-train / 15-validation smoke subset (10/5 per language) with aligned evaluator sidecars.
 - One epoch, batch 4, initialized from `dc_m01_tiny.pt` via CharTokenizer→ByteTokenizer migration. Training loss 13.2993→10.9008; validation loss 13.5813→8.7119; exact completion matches 0/15; no elite snapshot selected. Candidate saved only under `checkpoints/experiments/stage_a_code_smoke_byte/`; active checkpoint and global freeze policy remain unchanged.
 - Report: `reports/experiments/p1_stage_a_training_smoke_20261113.json`. This proves the Stage-A code-data/ByteTokenizer training path executes, not that the model learned coding competence. Five validation examples per language are far below the 100-per-language/two-window gate.
+
+### P1 tokenizer comparison smoke
+
+- Repeated the same 30/15, one-epoch Stage-A smoke with an extended CharTokenizer initialized from the same active checkpoint. CharTokenizer: vocab 139, 26 rows retained + 113 new, train loss 13.3903→11.5003, validation loss 13.6294→9.2970, exact 0/15. ByteTokenizer: vocab 260, 15 rows retained + 245 new, validation loss 13.5813→8.7119, exact 0/15.
+- Both paths execute and reduce loss, but neither produces an exact continuation. This does not establish a tokenizer winner; sample size/training duration are too small. Both candidates remain isolated and unpromoted.

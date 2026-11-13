@@ -1,0 +1,91 @@
+{
+  "candidate_checkpoint": "checkpoints/experiments/stage_a_code_smoke_byte/dc_m01_tiny.pt",
+  "dataset_fingerprint": "c31d18a47e4a224bc1d2138c21f2892ca607184421b820ab0d77feabea6a5edd",
+  "diagnostic_gate": {
+    "minimum_samples_per_language": 1,
+    "promote": false,
+    "required_independent_windows": 2,
+    "stage": "stage_a_mixed",
+    "threshold": 0.9,
+    "windows": [
+      {
+        "cpp_unknown_accuracy": null,
+        "cpp_unknown_passed": null,
+        "cpp_unknown_samples": null,
+        "mask_round_coverage": null,
+        "mask_round_passed": null,
+        "passed": false,
+        "per_language": {
+          "Java": {
+            "label_accuracy": 0.0,
+            "passed": false,
+            "samples": 5,
+            "task_accuracy": 0.0
+          },
+          "Python": {
+            "label_accuracy": 0.0,
+            "passed": false,
+            "samples": 5,
+            "task_accuracy": 0.0
+          },
+          "Rust": {
+            "label_accuracy": 0.0,
+            "passed": false,
+            "samples": 5,
+            "task_accuracy": 0.0
+          }
+        },
+        "window_index": 1
+      },
+      {
+        "cpp_unknown_accuracy": null,
+        "cpp_unknown_passed": null,
+        "cpp_unknown_samples": null,
+        "mask_round_coverage": null,
+        "mask_round_passed": null,
+        "passed": false,
+        "per_language": {
+          "Java": {
+            "label_accuracy": 0.0,
+            "passed": false,
+            "samples": 5,
+            "task_accuracy": 0.0
+          },
+          "Python": {
+            "label_accuracy": 0.0,
+            "passed": false,
+            "samples": 5,
+            "task_accuracy": 0.0
+          },
+          "Rust": {
+            "label_accuracy": 0.0,
+            "passed": false,
+            "samples": 5,
+            "task_accuracy": 0.0
+          }
+        },
+        "window_index": 2
+      }
+    ]
+  },
+  "diagnostic_sample_count_per_language_per_window": 5,
+  "elapsed_seconds": 9.33,
+  "scope": "diagnostic only; deliberately below the required 100 samples per language per independent window",
+  "tokenizer": "ByteTokenizer",
+  "windows": {
+    "test": {
+      "label_accuracy": 0.0,
+      "label_correct": 0,
+      "samples": 15,
+      "task_accuracy": 0.0,
+      "task_correct": 0
+    },
+    "valid": {
+      "label_accuracy": 0.0,
+      "label_correct": 0,
+      "samples": 15,
+      "task_accuracy": 0.0,
+      "task_correct": 0
+    }
+  }
+}

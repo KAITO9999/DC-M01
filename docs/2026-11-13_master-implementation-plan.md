@@ -375,3 +375,7 @@ A 2-epoch, 600-row on-device training attempt was stopped before the first epoch
 ### 2026-11-13 P1 ByteTokenizer training smoke
 
 A reduced Stage-A smoke (30 train / 15 valid; 10/5 per Python, Java, Rust) completed one epoch, batch 4, using the active 26-token checkpoint migrated to ByteTokenizer. Initial/final train loss 13.2993→10.9008; valid loss 13.5813→8.7119; exact validation completion 0/15; no elite selected. Candidate is isolated under `checkpoints/experiments/stage_a_code_smoke_byte/`, with no active checkpoint promotion. Report: `reports/experiments/p1_stage_a_training_smoke_20261113.json`. This verifies only the training path; Stage-A quality and required independent holdout gates remain unpassed/unmeasured.
+
+### 2026-11-13 tokenizer comparison smoke
+
+On the same 30/15 Stage-A subset, one epoch, batch 4 and seed, extended CharTokenizer (vocab139; 26 retained + 113 new) reduced train/valid loss 13.3903→11.5003 / 13.6294→9.2970, exact 0/15. ByteTokenizer (vocab260; 15 retained + 245 new) reduced 13.2993→10.9008 / 13.5813→8.7119, exact 0/15. Neither candidate achieved an exact validation completion; no tokenizer winner or model competence is claimed. Report: `reports/experiments/p1_stage_a_training_smoke_20261113.json`.

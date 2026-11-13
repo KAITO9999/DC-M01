@@ -480,3 +480,8 @@ Final validation for this slice: 1,165 unit tests passed, 7 skipped; `python -m 
 
 - A balanced 30/15 subset (10/5 per language) completed one SFT epoch with ByteTokenizer and migrated initialization. Train loss 13.2993→10.9008; validation loss 13.5813→8.7119; exact matches 0/15; no elite checkpoint was selected.
 - Candidate checkpoint is isolated; active checkpoint and persistent freeze policy were not changed. This is only a pipeline smoke and cannot satisfy the 100-sample/language independent holdout gates. See `reports/experiments/p1_stage_a_training_smoke_20261113.json`.
+
+### P1 tokenizer comparison follow-up
+
+- Extended CharTokenizer and ByteTokenizer were compared on the same 30/15 Stage-A subset, one epoch and batch 4. Both reduced loss but both scored exact 0/15. CharTokenizer preserved 26 old rows and added 113; ByteTokenizer reused 15 and added 245.
+- No promotion and no tokenizer winner. The active checkpoint remains unchanged; report updated at `reports/experiments/p1_stage_a_training_smoke_20261113.json`.

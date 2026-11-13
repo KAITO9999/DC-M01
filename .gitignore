@@ -56,3 +56,5 @@ checkpoints/experiments/stage_a_code_smoke/
 checkpoints/experiments/stage_a_code_smoke_byte/
 logs/experiments/stage_a_code_smoke/
 logs/experiments/stage_a_code_smoke_byte/
+checkpoints/experiments/stage_a_code_smoke_char/
+logs/experiments/stage_a_code_smoke_char/
