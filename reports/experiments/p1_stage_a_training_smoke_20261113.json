@@ -1,0 +1,44 @@
+{
+  "active_checkpoint_modified": false,
+  "batch_size": 4,
+  "candidate_checkpoint": "checkpoints/experiments/stage_a_code_smoke_byte/dc_m01_tiny.pt",
+  "elite_snapshots_selected": 0,
+  "epochs": 1,
+  "experiment": "stage_a_code_continuation_training_smoke",
+  "final_train_loss": 10.900780507769008,
+  "final_validation_loss": 8.711856079101562,
+  "initial_train_loss": 13.2993,
+  "initial_validation_loss": 13.5813,
+  "model_parameters": 44036,
+  "per_language": {
+    "Java": {
+      "train": 10,
+      "valid": 5
+    },
+    "Python": {
+      "train": 10,
+      "valid": 5
+    },
+    "Rust": {
+      "train": 10,
+      "valid": 5
+    }
+  },
+  "promotion_performed": false,
+  "schema_version": 1,
+  "scope": "training-path smoke only; 5 validation samples per language are insufficient for the Stage-A gate; no coding competence or generalization claim",
+  "seed": 20261113,
+  "tokenizer": {
+    "new_rows": 245,
+    "source_checkpoint_vocab_size": 26,
+    "transferred_rows": 15,
+    "type": "ByteTokenizer",
+    "unmapped_multibyte_source_tokens": 11,
+    "vocab_size": 260
+  },
+  "train_count": 30,
+  "validation_count": 15,
+  "validation_exact_matches": 0,
+  "validation_examples": 15,
+  "validation_reward": -0.896942644211786
+}

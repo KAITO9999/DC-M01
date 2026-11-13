@@ -111,6 +111,44 @@ def split_utf8_code(
     return prefix, completion
 
 
+def select_stage_a_smoke_rows(
+    train_rows: list[dict[str, Any]],
+    valid_rows: list[dict[str, Any]],
+    valid_evaluation_rows: list[dict[str, Any]],
+    *,
+    train_per_language: int = 10,
+    valid_per_language: int = 5,
+) -> dict[str, Any]:
+    """Select a small balanced smoke set while keeping evaluator rows aligned."""
+    if len(valid_rows) != len(valid_evaluation_rows):
+        raise ValueError("validation SFT rows and evaluator sidecars must have equal length")
+    if train_per_language < 1 or valid_per_language < 1:
+        raise ValueError("smoke sample counts must be positive")
+    selected_train: list[dict[str, Any]] = []
+    selected_indices: list[int] = []
+    counts: dict[str, dict[str, int]] = {}
+    for language in LANGUAGE_EXTENSIONS:
+        language_train = [row for row in train_rows if row.get("language_labels", [None])[0] == language]
+        language_valid_indices = [
+            index for index, row in enumerate(valid_rows)
+            if row.get("language_labels", [None])[0] == language
+        ]
+        if len(language_train) < train_per_language or len(language_valid_indices) < valid_per_language:
+            raise ValueError(f"insufficient Stage-A rows for {language} smoke subset")
+        selected_train.extend(language_train[:train_per_language])
+        chosen_valid_indices = language_valid_indices[:valid_per_language]
+        for index in chosen_valid_indices:
+            actual = valid_evaluation_rows[index].get("ground_truth_languages", [None])[0]
+            if actual != language:
+                raise ValueError("validation evaluator sidecar language does not match its SFT row")
+        selected_indices.extend(chosen_valid_indices)
+        counts[language] = {"train": train_per_language, "valid": valid_per_language}
+    selected_valid = [valid_rows[index] for index in selected_indices]
+    selected_evaluation = [valid_evaluation_rows[index] for index in selected_indices]
+    return {"train": selected_train, "valid": selected_valid,
+            "valid_evaluation": selected_evaluation, "counts": counts}
+
+
 def _file_sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -265,4 +303,4 @@ def build_stage_a_code_dataset(
 
 
 __all__ = ["DATASET_NAME", "DATASET_URL", "LANGUAGE_EXTENSIONS", "build_stage_a_code_dataset",
-           "sample_repo_balanced", "split_repositories", "split_utf8_code"]
+           "sample_repo_balanced", "select_stage_a_smoke_rows", "split_repositories", "split_utf8_code"]

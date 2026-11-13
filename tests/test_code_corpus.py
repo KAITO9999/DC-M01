@@ -6,6 +6,7 @@ from pathlib import Path
 from src.ai.native.code_corpus import (
     build_stage_a_code_dataset,
     sample_repo_balanced,
+    select_stage_a_smoke_rows,
     split_repositories,
     split_utf8_code,
 )
@@ -42,6 +43,20 @@ class CodeCorpusTests(unittest.TestCase):
         self.assertEqual((prefix + suffix).encode("utf-8"), ("a" * 65 + "日本語" * 30).encode("utf-8")[:len((prefix + suffix).encode("utf-8"))])
         self.assertTrue(prefix.endswith("a"))
         self.assertTrue(suffix)
+
+    def test_smoke_subset_keeps_validation_sidecars_aligned(self):
+        train=[]; valid=[]; evaluation=[]
+        for language in ("Python", "Java", "Rust"):
+            train.extend({"language_labels":[language],"id":f"tr-{language}-{i}"} for i in range(3))
+            for i in range(2):
+                valid.append({"language_labels":[language],"id":f"va-{language}-{i}"})
+                evaluation.append({"ground_truth_languages":[language],"problem_id":f"p-{language}-{i}"})
+        result=select_stage_a_smoke_rows(train,valid,evaluation,train_per_language=2,valid_per_language=1)
+        self.assertEqual(len(result["train"]),6)
+        self.assertEqual(len(result["valid"]),3)
+        self.assertEqual(len(result["valid_evaluation"]),3)
+        self.assertEqual([row["problem_id"] for row in result["valid_evaluation"]],
+                         ["p-Python-0","p-Java-0","p-Rust-0"])
 
     def test_builds_repo_disjoint_stage_a_train_and_two_holdout_splits(self):
         with tempfile.TemporaryDirectory() as directory:

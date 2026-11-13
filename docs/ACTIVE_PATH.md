@@ -269,3 +269,9 @@ The selected research-to-implementation path, paper comparison, architecture bou
 - `train_sft.build_tokenizer(..., tokenizer_kind="byte")` now permits explicit CharTokenizer→ByteTokenizer migration. `transfer_checkpoint()` reuses special-token and one-byte ASCII rows; multi-byte source characters are reported as unmapped rather than guessed. Existing `dc_m01_tiny.pt` migration smoke reused 15 rows, left 245 byte rows newly initialized, and reported 11 unmapped multi-byte source tokens.
 - Candidate training config: `configs/experiments/stage_a_code_warmup.json`. A 2-epoch on-device training attempt did not reach its first epoch checkpoint; the S26+ thermal sensors reached approximately 49–50 °C during sustained CPU load. All duplicate jobs were stopped, no candidate checkpoint was produced, and the active checkpoint was not modified. Do not retry the full 600-row run on-device; use a separate host/CI or a deliberately reduced smoke run after cooling.
 - This closes Stage-A data preparation and tokenizer migration only. No SFT result or Stage-A generalization pass is claimed.
+
+### P1 Stage-A ByteTokenizer training smoke
+
+- Created a balanced 30-train / 15-validation smoke subset (10/5 per language) with aligned evaluator sidecars.
+- One epoch, batch 4, initialized from `dc_m01_tiny.pt` via CharTokenizer→ByteTokenizer migration. Training loss 13.2993→10.9008; validation loss 13.5813→8.7119; exact completion matches 0/15; no elite snapshot selected. Candidate saved only under `checkpoints/experiments/stage_a_code_smoke_byte/`; active checkpoint and global freeze policy remain unchanged.
+- Report: `reports/experiments/p1_stage_a_training_smoke_20261113.json`. This proves the Stage-A code-data/ByteTokenizer training path executes, not that the model learned coding competence. Five validation examples per language are far below the 100-per-language/two-window gate.

@@ -371,3 +371,7 @@ Added a streaming GitHub-CC0 shard reader and Stage-A code-continuation builder.
 Added explicit CharTokenizer→ByteTokenizer checkpoint transfer. The existing checkpoint migration smoke reused 15 special/ASCII rows and left 245 target byte rows newly initialized; 11 multi-byte source tokens were explicitly reported as unmapped. Candidate SFT config is `configs/experiments/stage_a_code_warmup.json`.
 
 A 2-epoch, 600-row on-device training attempt was stopped before the first epoch checkpoint after sustained CPU load raised device thermal sensors to ~49–50 °C. Multiple identical jobs had been started after a blocking Remote timeout; duplicates and the remaining job were terminated. No candidate checkpoint was created, and the active checkpoint was untouched. The full SFT run requires a separate host/CI or a reduced low-load smoke. P1 training and both 100-per-language independent holdout gates remain unverified.
+
+### 2026-11-13 P1 ByteTokenizer training smoke
+
+A reduced Stage-A smoke (30 train / 15 valid; 10/5 per Python, Java, Rust) completed one epoch, batch 4, using the active 26-token checkpoint migrated to ByteTokenizer. Initial/final train loss 13.2993→10.9008; valid loss 13.5813→8.7119; exact validation completion 0/15; no elite selected. Candidate is isolated under `checkpoints/experiments/stage_a_code_smoke_byte/`, with no active checkpoint promotion. Report: `reports/experiments/p1_stage_a_training_smoke_20261113.json`. This verifies only the training path; Stage-A quality and required independent holdout gates remain unpassed/unmeasured.

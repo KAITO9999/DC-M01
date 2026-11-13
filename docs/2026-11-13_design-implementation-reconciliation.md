@@ -475,3 +475,8 @@ Final validation for this slice: 1,165 unit tests passed, 7 skipped; `python -m 
 - Dataset license status is a publisher claim (CC0 or Unlicense); per-repository LICENSE files were not individually checked. Do not present this as independently verified legal provenance.
 - Added CharTokenizer→ByteTokenizer transfer: specials and one-byte ASCII rows copy; multibyte characters are explicitly left unmapped. Existing checkpoint smoke: 15 rows reused, 245 target rows new, 11 multibyte tokens reported.
 - Training attempt on device was terminated after thermal sensors reached ~49–50 °C; no checkpoint was written. The active checkpoint was not changed. Full SFT and Stage-A 90%/100-sample/two-window gates remain open.
+
+### P1 Stage-A reduced training smoke follow-up
+
+- A balanced 30/15 subset (10/5 per language) completed one SFT epoch with ByteTokenizer and migrated initialization. Train loss 13.2993→10.9008; validation loss 13.5813→8.7119; exact matches 0/15; no elite checkpoint was selected.
+- Candidate checkpoint is isolated; active checkpoint and persistent freeze policy were not changed. This is only a pipeline smoke and cannot satisfy the 100-sample/language independent holdout gates. See `reports/experiments/p1_stage_a_training_smoke_20261113.json`.
