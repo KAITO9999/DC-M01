@@ -218,3 +218,12 @@ The selected research-to-implementation path, paper comparison, architecture bou
 - Each stage advances only after independent heldout generalization evidence. No stage accuracy or successful promotion is claimed yet; data collection and model training have not started.
 - P5 completion now includes a DC-M v1.0 whole-project cleanup, Active Path/experimental-path boundary, checkpoint/state lineage, restore/rollback and integrated regression gate before P6 begins.
 - P6 pre-entry research memo: docs/2026-11-13_p6-learning-method-review.md. Current SFT/curriculum has not been proven superior; it is to be compared against raw-code pretraining, CodeT5-style objectives, hybrid/adaptive curricula, replay, execution feedback/RL and tokenizer alternatives under controlled budgets.
+
+
+## 2026-11-13 P3–P5 current implementation status
+
+- P3 Native state bridge: `src/ai/native/effective_neuron_bridge.py` is connected to the normal CPU cached-generation observer in `src/ai/native/provider.py`. GRU hidden state and Effective Neuron state remain distinct. Model proposals cannot mutate memory until explicit host approval and version/budget validation. Provider status reports bridge state; no GPU/NPU dispatch is claimed. Full model/tokenizer/optimizer/Workbench/TaskTree/effective-state restore is not yet integrated.
+- P3 checkpoint lineage: `src/ai/native/checkpoint_manifest.py` hashes named artifacts and fixes restore order. It reports partial state honestly and rejects incomplete manifests when full restore is required.
+- P4 primitives: `src/foundations/learning/semantic_evidence.py` validates semantic frames and evidence independence; `demo_snapshots.py` captures only verified execution traces, deduplicates event snapshots and gates consolidation on independent holdouts. These are host-side infrastructure, not trained natural-language or demonstration competence.
+- P5 primitives: `src/ai/native/effective_neuron_learning.py` provides quality-aware threshold calibration, structured top-K topology candidate rewiring and same-lineage four-way ablation reporting. It is not yet wired into the training optimizer and has no real four-way benchmark result.
+- P3–P5 remain **in progress**. P1 corpus/SFT and generalization evidence also remain outstanding. The DC-M v1.0 cleanup gate, P6 placement/backend/OS isolation and P7 release gate must not be marked complete or started early.

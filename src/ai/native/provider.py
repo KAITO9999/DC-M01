@@ -25,6 +25,7 @@ class NativeProviderSession:
         web_search=None,
         action_decoder=None,
         virtual_linux_policy=None,
+        native_memory_bridge=None,
     ) -> None:
         self.runtime = runtime
         self.backend = backend
@@ -37,6 +38,7 @@ class NativeProviderSession:
         self.web_search = web_search
         self.action_decoder = action_decoder
         self.virtual_linux_policy = virtual_linux_policy
+        self.native_memory_bridge = native_memory_bridge
 
     def handle(self, request: dict[str, Any]) -> dict[str, Any]:
         action = request.get("action")
@@ -54,6 +56,11 @@ class NativeProviderSession:
                     if self.budget_settings is not None else None
                 ),
                 "integration_contract": getattr(self, "integration_contract", None),
+                "native_memory_state_bridge": (
+                    {**self.native_memory_bridge.describe(),
+                     "active_for_inference": self.backend in {"CPU", "DC_CPU"} and self.route == "DC_MEMORY"}
+                    if self.native_memory_bridge is not None else None
+                ),
                 "host_tool_capabilities": {
                     "readonly_web_search": True,
                     "direct_http": False,
@@ -187,9 +194,11 @@ def create_session(*, settings: dict[str, Any], root: str | Path = ROOT) -> Nati
 
     from src.adaptive_core import KVStateCache
     from src.agent_runtime import PersistentAgentRuntime
+    from src.ai.native.effective_neuron_bridge import NativeMemoryStateBridge
     from src.ai.native.model import CharTokenizer, TinyCharGRU
     from src.ai.native.online_learning import OnlineLearningController
     from src.canonical_weights import CanonicalWeightStore
+    from src.foundations.compute.effective_neuron_runtime import EffectiveNeuronRuntime
     from src.foundations.compute.executor import create_memory_executor
     from src.foundations.learning.memory import FeedbackHistoryStore
     from src.foundations.runtime.context_budget import (
@@ -214,6 +223,10 @@ def create_session(*, settings: dict[str, Any], root: str | Path = ROOT) -> Nati
     model.load_state_dict(checkpoint["model_state_dict"])
     model.eval()
     torch.set_num_threads(1)
+    native_memory_bridge = (
+        NativeMemoryStateBridge(model, EffectiveNeuronRuntime(model.gru.hidden_size))
+        if not model.attention_io_mode else None
+    )
 
     budget_settings = ContextBudgetSettings.from_mapping(
         settings.get("context_budget", checkpoint.get("context_budget", {}))
@@ -274,6 +287,10 @@ def create_session(*, settings: dict[str, Any], root: str | Path = ROOT) -> Nati
                 tokenizer,
                 max_new_tokens=draft_tokens,
                 state_cache=cache,
+                state_observer=(
+                    native_memory_bridge.observe_gru_hidden
+                    if native_memory_bridge is not None else None
+                ),
             )
     else:
         def cpu_infer(prompt: str) -> str:
@@ -386,6 +403,7 @@ def create_session(*, settings: dict[str, Any], root: str | Path = ROOT) -> Nati
         context_metrics=memory_metrics,
         action_decoder=action_decoder,
         virtual_linux_policy=virtual_linux_policy,
+        native_memory_bridge=native_memory_bridge,
     )
     session.integration_contract = ModelIntegrationContract(
         provider_id="tinychargru",

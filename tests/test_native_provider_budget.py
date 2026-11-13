@@ -1,6 +1,6 @@
-import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 from src.ai.native.model import CharTokenizer
 from src.ai.native.provider import NativeProviderSession
@@ -9,8 +9,8 @@ from src.foundations.runtime.context_budget import ContextBudgetSettings
 
 class FakeRuntime:
     turn_count = 3
-    last_input_coverage = {"known": 2}
-    last_curiosity = {"skipped": True}
+    last_input_coverage: ClassVar[dict[str, int]] = {"known": 2}
+    last_curiosity: ClassVar[dict[str, bool]] = {"skipped": True}
 
     def __init__(self, answer):
         self.answer = answer
@@ -47,6 +47,35 @@ class NativeProviderBudgetTests(unittest.TestCase):
         status = session.handle({"action": "status"})
         self.assertEqual(status["context_budget"]["context_display"], "4K")
         self.assertEqual(status["context_budget"]["input_tokens"], 1536)
+
+    def test_status_exposes_native_state_bridge_without_claiming_accelerator_dispatch(self):
+        class FakeBridge:
+            def describe(self):
+                return {"state_domains_are_distinct": True, "accelerator_dispatch_verified": False}
+
+        session = NativeProviderSession(
+            FakeRuntime("answer"), backend="CPU", route="DC_MEMORY",
+            model_id="test", checkpoint_path=Path("checkpoint.pt"),
+            native_memory_bridge=FakeBridge(),
+        )
+        status = session.handle({"action": "status"})
+        self.assertTrue(status["native_memory_state_bridge"]["state_domains_are_distinct"])
+        self.assertFalse(status["native_memory_state_bridge"]["accelerator_dispatch_verified"])
+        self.assertTrue(status["native_memory_state_bridge"]["active_for_inference"])
+
+    def test_native_memory_bridge_is_not_claimed_active_on_gpu_or_model_native_routes(self):
+        class FakeBridge:
+            def describe(self):
+                return {"state_domains_are_distinct": True}
+
+        for backend, route in (("GPU", "DC_MEMORY"), ("CPU", "MODEL_NATIVE")):
+            session = NativeProviderSession(
+                FakeRuntime("answer"), backend=backend, route=route,
+                model_id="test", checkpoint_path=Path("checkpoint.pt"),
+                native_memory_bridge=FakeBridge(),
+            )
+            status = session.handle({"action": "status"})
+            self.assertFalse(status["native_memory_state_bridge"]["active_for_inference"])
 
     def test_chat_compresses_output_and_returns_diagnostic_context_data(self):
         answer = (

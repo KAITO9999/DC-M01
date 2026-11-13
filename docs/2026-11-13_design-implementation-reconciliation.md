@@ -415,3 +415,26 @@ Compatibility: `workbench_task_id` remains temporarily as an alias to the TaskTr
 - Research indicates there is no universal best curriculum ordering. A small-code-LM study supports potential benefits of hybrid curricula especially on medium/hard execution tasks, while wider LLM curriculum evidence varies with the task and difficulty measure. These studies do not prove that the current DC-M schedule is superior.
 - Candidate comparisons include raw-code next-token warmup, CodeT5-style span/identifier objectives, hybrid/adaptive difficulty, prior-language replay, unit-test execution feedback/RL, language-ID auxiliary objectives, and tokenizer variants.
 - The current method remains the baseline, not a proven winner. P3–P5 work and the P6 research dossier proceed in parallel; after the P5 completion gate, controlled equal-budget ablations determine which alternatives merit replacement.
+
+
+## 18. P3–P5 deterministic implementation slices (2026-11-13)
+
+### P3 Native state bridge
+
+- Added `NativeMemoryStateBridge`: recurrent GRU state and Effective Neuron graph state have separate owners and schemas. Cached generation can report the live GRU hidden state through a callback; provider CPU inference attaches the bridge where the GRU-only path is supported.
+- Read is non-mutating. activate/suppress/unsuppress/connect/reweight require a host-issued, one-use approval token and exact proposal fingerprint; approval and execution both check topology/state versions and a neuron budget. Runtime snapshot supports rollback.
+- The bridge snapshot is not a full model checkpoint. `NativeCheckpointManifest` tracks ten artifact classes and their SHA-256 hashes, and specifies restoration order; the full-state flag requires every artifact. Current project does not yet provide every snapshot/artifact or an integrated restore coordinator.
+
+### P4 semantic/evidence/demo primitives
+
+- `semantic_evidence.py` creates structured semantic frames and evaluates evidence by explicit relation and independent source group. `demo_snapshots.py` accepts only host-executed, evidence-backed PASS traces, captures observable process data, deduplicates, scores utility, and validates three independent retention windows before consolidation.
+- No web corpus was imported, no natural-language SFT was run, and no model competence is inferred from these deterministic validators.
+
+### P5 dynamic topology/ablation primitives
+
+- `effective_neuron_learning.py` provides per-channel threshold calibration with quality guard, per-source top-K edge prune/grow candidate generation, and a strict four-variant ablation report contract with shared dataset/seed/update budget.
+- The learner is not a gradient-based RigL implementation and is not yet integrated into training. No model-level quality/performance/energy/thermal ablation has been performed.
+
+### Current validation and boundary
+
+Final validation for this slice: 1,165 unit tests passed, 7 skipped; `python -m compileall -q src tests` passed; `git diff --check` passed; Ruff passed on all changed Python files. A repository-wide `ruff check src tests` still reports 87 findings in other existing files; those were not mass-reformatted as part of this phase work. These implementation slices do not meet P3/P4/P5 research completion gates. P6 remains unstarted until trained holdout evidence and real P5 ablation results exist and the DC-M v1.0 whole-project gate is passed.

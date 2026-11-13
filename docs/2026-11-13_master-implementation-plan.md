@@ -315,3 +315,31 @@ P2のSceneGraph・synthetic curriculumはP0/P1の完了を待たず並行開発�
 9. P7: 統合benchmark / security / migration / final release gate。
 
 P3〜P5を完了する前に大規模な構造再配置を先行させない。P6の実装もP5後のv1.0完成ゲート後に開始する。
+
+
+## 7. P3–P5実装進捗追記 (2026-11-13)
+
+### P3 — Native state bridge / checkpoint lineage
+
+- `src/ai/native/effective_neuron_bridge.py` を追加。GRU hidden state (torch tensor) とEffective Neuron SoA/CSR logical memoryを別state domainとして保持する。
+- `TinyCharGRU.generate_cached()` に任意のstate observerを追加し、通常のGRU cached generationがprefix/各token後のhidden stateをbridgeへ通知できる。出力生成の経路は従来と同じで、observer有無の生成一致テストを追加。
+- Native provider CPU routeでbridgeを生成し、statusへ状態domain/dispatch検証状態を公開。attention I/O経路は未対応としてbridgeを接続しない。
+- Memory proposalはread / activate / suppress / unsuppress / connect / reweightを型検証。mutationはhost approval token、neuron budget、topology/state versionの再確認後のみ実行。stale/改変proposalは拒否し、runtime snapshotをrollback材料にする。
+- bridge snapshotはGRU hiddenとEffective Neuron stateを別々に保存し、model architecture signatureとrestore orderを検査。
+- `src/ai/native/checkpoint_manifest.py` を追加。model checkpoint / tokenizer / optimizer / Workbench / TaskTree / Effective Neuron state / config / dataset / tool tracesをhashで追跡し、復元順序を定義。未取得artifactを明示し、full state gateでは全artifactが存在しない限り拒否する。実際の全artifact一括checkpoint/restoreは未接続。
+
+### P4 — Semantic/evidence/demo learning primitives
+
+- `semantic_evidence.py`: intent/constraint/assumption/ambiguity/unknown/response planの厳密frameとSFT record builder。
+- Claim judgementは明示的support/refute relationとindependence groupで評価し、2 independent groups未満はinsufficient、両方向の証拠はconflicting、時点依存で証拠が古い場合はtime_sensitiveとする。文体/断定口調は根拠にしない。
+- `demo_snapshots.py`: accepted+executed+PASS+evidence付きVerifiedToolTraceだけをsnapshot化。観測可能なgoal/action/observation/result/evidence/state deltaのみ保存し、hidden chain-of-thoughtは対象外。content dedup、quality/冗長性/storage費用のutility reward、3つの独立holdout windowによるretention gate、証拠を再検査するconsolidation manifestを実装。
+- これらはhost-side learning/data primitivesであり、自然言語能力・Web truth judgement・demo reproductionの学習済み性能を示さない。外部教材/claim corpus収集、SFT、blind holdoutは未実施。
+
+### P5 — Dynamic activation/topology/MoE comparison primitives
+
+- `effective_neuron_learning.py`: channel別quality guard付きthreshold calibration、per-source top-K prune/grow、Dense / Effective Neuron / MoE / combinedの同一dataset/seed/update budget比較schemaを追加。
+- 実モデルへのtopology optimizer接続、RigL相当のgradient-based growth、実タスクでの4-way ablation/energy/thermal計測は未実施。比較関数は結果を集計するだけで勝者を自動断定しない。
+
+### Completion gate status
+
+P3–P5の決定論的実装基盤と単体テストは追加されたが、各phaseの完了条件（full checkpoint restore、trained semantic/demo performance、実モデル4-way ablation）は未達。したがってDC-M v1.0 whole-project gate、P6、P7へは進まない。P6のplacement/OS sandbox実装は未開始。

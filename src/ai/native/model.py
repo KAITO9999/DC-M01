@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import math
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 import torch
 from torch import nn
@@ -450,7 +450,8 @@ class TinyCharGRU(nn.Module):
     @torch.no_grad()
     def generate_cached(self, prompt: str, tokenizer: CharTokenizer, max_new_tokens: int = 32,
                         state_cache: KVStateCache | None = None,
-                        routing_context: str | None = None) -> str:
+                        routing_context: str | None = None,
+                        state_observer: Callable[[torch.Tensor], None] | None = None) -> str:
         """Use cached GRU prefix state, or the full causal decoder when attention is active.
 
         The GRU-only cache cannot reproduce sequence attention unless all previous
@@ -458,6 +459,8 @@ class TinyCharGRU(nn.Module):
         """
         self.eval()
         if self.attention_io_mode:
+            if state_observer is not None:
+                raise ValueError("state_observer is supported only by the GRU-only cached path")
             return self.generate(prompt, tokenizer, max_new_tokens=max_new_tokens,
                                  routing_context=routing_context)
         prefix = tokenizer.encode(prompt) + [SEP_ID]
@@ -487,6 +490,8 @@ class TinyCharGRU(nn.Module):
         else:
             hidden = cached_state["hidden"].clone()
             logits = cached_state["logits"].clone()
+        if state_observer is not None:
+            state_observer(hidden.detach().clone())
         generated: list[int] = []
         for _ in range(max(1, max_new_tokens)):
             next_id = int(torch.argmax(logits[0]).item())
@@ -503,6 +508,8 @@ class TinyCharGRU(nn.Module):
                 output = output + expert_output
                 self.last_auxiliary_loss, self.last_expert_stats = auxiliary_loss, stats
             logits = self.output(output[:, -1, :])
+            if state_observer is not None:
+                state_observer(hidden.detach().clone())
         return tokenizer.decode(generated)
 
     @torch.no_grad()
