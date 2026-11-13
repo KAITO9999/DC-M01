@@ -359,3 +359,7 @@ Semantic SFT records can now carry required source/license/hash and problem/temp
 ### 2026-11-13 P5 scheduler measurement smoke
 
 A deterministic 256-neuron / 507-edge CPU graph was measured with event/dense/auto schedulers (2 warmups, 7 interleaved repeats). All three passed output-state parity. This single run recorded event p50 4.492 ms, dense 6.976 ms, auto 6.608 ms; mean neuron scans 41 / 6,656 / 41. Raw report: `reports/experiments/p5_effective_neuron_scheduler_smoke_20261113.json`. This is scheduler-level CPU evidence only; it does not satisfy the four-architecture model ablation or energy/thermal/device-backend gates.
+
+### 2026-11-13 P2 expanded visual training smoke
+
+Ran 20 epochs with the shared TinyCharGRU visual route: 32 synthetic train scenes (seed 31001), 8 independent-seed validation scenes (seed 42002), ByteTokenizer, patch size 8, batch 4, hidden size 12. Mean train loss decreased from 5.401 to 3.115; validation token accuracy was 16.49% (219/1,328) and exact-sequence accuracy 0/8 (train exact 0/32). The implementation is executable and learns some token statistics, but has not achieved usable scene decoding. Full report: `reports/experiments/p2_visual_shared_gru_smoke_20261113.json`. This is not a P2 generalization pass.

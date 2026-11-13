@@ -463,3 +463,8 @@ Final validation for this slice: 1,165 unit tests passed, 7 skipped; `python -m 
 - Added a reproducible raw benchmark report for a 256-neuron/507-edge graph, event/dense/auto, 2 warmups and 7 interleaved repeats. All output states matched Dense parity.
 - One host run: p50 event 4.492 ms, dense 6.976 ms, auto 6.608 ms; mean neuron scans 41, 6,656, 41. No energy/thermal or GPU/NPU metrics were collected, and no architecture winner or universal threshold is inferred.
 - Report: `reports/experiments/p5_effective_neuron_scheduler_smoke_20261113.json`. P5's four-variant model ablation remains open.
+
+### P2 expanded visual training evidence
+
+- A 20-epoch shared-GRU run on 32 synthetic scenes and 8 independent-seed validation scenes completed in 13.033 s. Train loss 5.401→3.115; validation token accuracy 16.49%, exact sequence 0/8; train exact sequence 0/32.
+- This exposes the current quality gap: the visual training path executes and improves loss but does not yet decode complete scene structures. Report: `reports/experiments/p2_visual_shared_gru_smoke_20261113.json`.

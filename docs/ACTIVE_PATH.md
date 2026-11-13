@@ -254,3 +254,9 @@ The selected research-to-implementation path, paper comparison, architecture bou
 - Ran the existing Effective Neuron benchmark on a deterministic 256-neuron / 507-edge graph, one input activation, 2 warmups and 7 interleaved repeats across event/dense/auto schedulers.
 - All three outputs matched Dense parity. The recorded run showed p50 wall time event 4.492 ms, dense 6.976 ms, auto 6.608 ms; mean neuron scans were 41 / 6,656 / 41 respectively. This is one tiny CPU-resident graph on the current Android/Termux host; it is not a model-level Dense/EN/MoE comparison and does not measure energy/thermal or GPU/NPU.
 - Full raw report: `reports/experiments/p5_effective_neuron_scheduler_smoke_20261113.json`. No universal cutover threshold is inferred from this run.
+
+## 22. P2 expanded synthetic visual training smoke
+
+- Ran the same shared TinyCharGRU visual path for 20 epochs on 32 synthetic scenes (seed 31001), validating on 8 independently seeded scenes (seed 42002), ByteTokenizer, patch size 8, batch 4, hidden 12.
+- Mean training loss fell 5.401 → 3.115. Validation token accuracy was 16.49% (219/1,328); exact-sequence accuracy remained 0/8. Training exact-sequence accuracy was also 0/32. This confirms the train path and measurable loss reduction, but the model has not learned usable scene decoding at this scale.
+- Report: `reports/experiments/p2_visual_shared_gru_smoke_20261113.json`. No real-image or broad generalization claim.

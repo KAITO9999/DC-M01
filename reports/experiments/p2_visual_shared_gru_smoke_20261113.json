@@ -1,0 +1,62 @@
+{
+  "batch_size": 4,
+  "elapsed_seconds": 13.033,
+  "epochs": 20,
+  "experiment": "p2_shared_gru_visual_synthetic_smoke_20ep",
+  "model": {
+    "embedding_dim": 8,
+    "hidden_dim": 12,
+    "multimodal_enabled": true
+  },
+  "patch_size": 8,
+  "schema_version": 1,
+  "scope": "small synthetic smoke only; no real-image, unseen-primitive, broad-generalization, or cycle-consistency claim",
+  "tokenizer": "ByteTokenizer",
+  "train_count": 32,
+  "train_evaluation": {
+    "exact_sequence_accuracy": 0.0,
+    "exact_sequence_correct": 0,
+    "exact_sequence_count": 32,
+    "token_accuracy": 0.17545180722891565,
+    "token_correct": 932,
+    "token_count": 5312
+  },
+  "train_generator_seed": 31001,
+  "train_history": [
+    {
+      "batches": 8,
+      "epoch": 1,
+      "mean_loss": 5.400818645954132
+    },
+    {
+      "batches": 8,
+      "epoch": 2,
+      "mean_loss": 5.112757444381714
+    },
+    {
+      "batches": 8,
+      "epoch": 5,
+      "mean_loss": 4.261577725410461
+    },
+    {
+      "batches": 8,
+      "epoch": 10,
+      "mean_loss": 3.4985946118831635
+    },
+    {
+      "batches": 8,
+      "epoch": 20,
+      "mean_loss": 3.1148246228694916
+    }
+  ],
+  "validation": {
+    "exact_sequence_accuracy": 0.0,
+    "exact_sequence_correct": 0,
+    "exact_sequence_count": 8,
+    "token_accuracy": 0.16490963855421686,
+    "token_correct": 219,
+    "token_count": 1328
+  },
+  "validation_count": 8,
+  "validation_generator_seed": 42002
+}
