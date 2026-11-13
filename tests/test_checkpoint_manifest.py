@@ -81,3 +81,79 @@ class NativeCheckpointManifestTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class NativeCheckpointRestoreCoordinatorTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.paths = {}
+        for name in COMPONENTS:
+            path = self.root / f"{name}.bin"
+            path.write_bytes(name.encode())
+            self.paths[name] = path
+
+    def test_restore_runs_in_declared_order_after_full_preflight(self):
+        from src.ai.native.checkpoint_manifest import NativeCheckpointRestoreCoordinator
+
+        manifest = NativeCheckpointManifest.build(
+            components=self.paths, code_revision="rev-1", architecture_signature="sig-1",
+        )
+        state = {name: f"old-{name}" for name in COMPONENTS}
+        events = []
+        loaders = {name: (lambda path, key=name: (events.append(key), state.__setitem__(key, path.read_text())))
+                   for name in COMPONENTS}
+        snapshotters = {name: (lambda key=name: state[key]) for name in COMPONENTS}
+        restorers = {name: (lambda value, key=name: state.__setitem__(key, value)) for name in COMPONENTS}
+        result = NativeCheckpointRestoreCoordinator.restore(
+            manifest, loaders=loaders, snapshotters=snapshotters, restorers=restorers,
+            expected_code_revision="rev-1", expected_architecture_signature="sig-1",
+        )
+        self.assertEqual(events, [name for name in RESTORE_ORDER if name in COMPONENTS])
+        self.assertEqual(result["status"], "restored_full")
+        self.assertEqual(state, {name: name for name in COMPONENTS})
+
+    def test_restore_rolls_back_already_loaded_components_on_failure(self):
+        from src.ai.native.checkpoint_manifest import NativeCheckpointRestoreCoordinator
+
+        manifest = NativeCheckpointManifest.build(
+            components=self.paths, code_revision="rev-1", architecture_signature="sig-1",
+        )
+        state = {name: f"old-{name}" for name in COMPONENTS}
+        first = RESTORE_ORDER[0]
+        second = RESTORE_ORDER[1]
+        ordered = [name for name in RESTORE_ORDER if name in COMPONENTS]
+        fail_name = ordered[2]
+
+        def failing_loader(path):
+            raise RuntimeError("injected loader failure")
+
+        loaders = {name: (failing_loader if name == fail_name else
+                          (lambda path, key=name: state.__setitem__(key, path.read_text())))
+                   for name in COMPONENTS}
+        snapshotters = {name: (lambda key=name: state[key]) for name in COMPONENTS}
+        restorers = {name: (lambda value, key=name: state.__setitem__(key, value)) for name in COMPONENTS}
+        with self.assertRaisesRegex(RuntimeError, "injected loader failure"):
+            NativeCheckpointRestoreCoordinator.restore(
+                manifest, loaders=loaders, snapshotters=snapshotters, restorers=restorers,
+            )
+        self.assertEqual(state, {name: f"old-{name}" for name in COMPONENTS})
+        self.assertNotEqual(first, second)
+
+    def test_restore_rejects_revision_or_architecture_before_mutation(self):
+        from src.ai.native.checkpoint_manifest import NativeCheckpointRestoreCoordinator
+
+        manifest = NativeCheckpointManifest.build(
+            components=self.paths, code_revision="rev-1", architecture_signature="sig-1",
+        )
+        state = {name: f"old-{name}" for name in COMPONENTS}
+        loaders = {name: (lambda path, key=name: state.__setitem__(key, path.read_text()))
+                   for name in COMPONENTS}
+        snapshotters = {name: (lambda key=name: state[key]) for name in COMPONENTS}
+        restorers = {name: (lambda value, key=name: state.__setitem__(key, value)) for name in COMPONENTS}
+        with self.assertRaisesRegex(ValueError, "code revision"):
+            NativeCheckpointRestoreCoordinator.restore(
+                manifest, loaders=loaders, snapshotters=snapshotters, restorers=restorers,
+                expected_code_revision="rev-2",
+            )
+        self.assertEqual(state, {name: f"old-{name}" for name in COMPONENTS})

@@ -149,4 +149,66 @@ class NativeCheckpointManifest:
         return manifest
 
 
-__all__ = ["COMPONENTS", "REQUIRED_COMPONENTS", "RESTORE_ORDER", "NativeCheckpointManifest"]
+class NativeCheckpointRestoreCoordinator:
+    """Preflight and transactionally restore manifest components in declared order.
+
+    The coordinator deliberately delegates serialization to component-specific
+    loaders. It snapshots every target before the first mutation and rolls back
+    in reverse order if any loader fails.
+    """
+
+    @classmethod
+    def restore(
+        cls,
+        manifest: Mapping[str, Any],
+        *,
+        loaders: Mapping[str, Any],
+        snapshotters: Mapping[str, Any],
+        restorers: Mapping[str, Any],
+        expected_code_revision: str | None = None,
+        expected_architecture_signature: str | None = None,
+        require_full_state: bool = True,
+    ) -> dict[str, Any]:
+        verification = NativeCheckpointManifest.verify(manifest, require_full_state=require_full_state)
+        if expected_code_revision is not None and manifest["code_revision"] != expected_code_revision:
+            raise ValueError("checkpoint code revision does not match the requested revision")
+        if (expected_architecture_signature is not None
+                and manifest["architecture_signature"] != expected_architecture_signature):
+            raise ValueError("checkpoint architecture signature does not match the requested architecture")
+
+        present = {name for name, artifact in manifest["components"].items() if artifact is not None}
+        for label, callbacks in (("loaders", loaders), ("snapshotters", snapshotters), ("restorers", restorers)):
+            if not isinstance(callbacks, Mapping) or set(callbacks) != present:
+                raise ValueError(f"{label} must provide exactly the present checkpoint components")
+            if any(not callable(callback) for callback in callbacks.values()):
+                raise TypeError(f"{label} values must be callable")
+
+        ordered = [name for name in RESTORE_ORDER if name in present]
+        # Capture all rollback states before invoking any loader.
+        rollback_states = {name: snapshotters[name]() for name in ordered}
+        attempted: list[str] = []
+        try:
+            for name in ordered:
+                attempted.append(name)
+                loaders[name](Path(manifest["components"][name]["path"]))
+        except BaseException as error:
+            rollback_errors: list[str] = []
+            for name in reversed(attempted):
+                try:
+                    restorers[name](rollback_states[name])
+                except Exception as rollback_error:  # noqa: BLE001 -- rollback must continue for every component.
+                    rollback_errors.append(f"{name}: {type(rollback_error).__name__}: {rollback_error}")
+            if rollback_errors:
+                error.add_note("checkpoint restore rollback failures: " + "; ".join(rollback_errors))
+            raise
+
+        return {
+            "status": "restored_full" if verification["full_state_complete"] else "restored_partial",
+            "restored_components": ordered,
+            "skipped_components": verification["missing_components"],
+            "rollback_available": True,
+            "verification": verification,
+        }
+
+
+__all__ = ["COMPONENTS", "REQUIRED_COMPONENTS", "RESTORE_ORDER", "NativeCheckpointManifest", "NativeCheckpointRestoreCoordinator"]

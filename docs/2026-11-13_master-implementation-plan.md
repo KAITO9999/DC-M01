@@ -343,3 +343,7 @@ P3〜P5を完了する前に大規模な構造再配置を先行させない。P
 ### Completion gate status
 
 P3–P5の決定論的実装基盤と単体テストは追加されたが、各phaseの完了条件（full checkpoint restore、trained semantic/demo performance、実モデル4-way ablation）は未達。したがってDC-M v1.0 whole-project gate、P6、P7へは進まない。P6のplacement/OS sandbox実装は未開始。
+
+### 2026-11-13 P3 restore transaction follow-up
+
+`NativeCheckpointRestoreCoordinator` now provides a transactional orchestration API: verify all artifact hashes/completeness and optional revision/architecture constraints before mutation; require exact callbacks for every present component; snapshot all live targets; restore in the declared order; rollback in reverse order on failure, including the component whose loader may have partially mutated state. Three new tests cover ordered full restore, rollback after an injected loader failure, and revision mismatch before mutation. This closes the generic orchestration primitive only. Component-specific production codecs and an end-to-end DC-M restart/restore test remain open, so P3 is not marked complete.

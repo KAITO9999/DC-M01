@@ -227,3 +227,11 @@ The selected research-to-implementation path, paper comparison, architecture bou
 - P4 primitives: `src/foundations/learning/semantic_evidence.py` validates semantic frames and evidence independence; `demo_snapshots.py` captures only verified execution traces, deduplicates event snapshots and gates consolidation on independent holdouts. These are host-side infrastructure, not trained natural-language or demonstration competence.
 - P5 primitives: `src/ai/native/effective_neuron_learning.py` provides quality-aware threshold calibration, structured top-K topology candidate rewiring and same-lineage four-way ablation reporting. It is not yet wired into the training optimizer and has no real four-way benchmark result.
 - P3–P5 remain **in progress**. P1 corpus/SFT and generalization evidence also remain outstanding. The DC-M v1.0 cleanup gate, P6 placement/backend/OS isolation and P7 release gate must not be marked complete or started early.
+
+## 19. P3 checkpoint restore transaction (2026-11-13)
+
+- Added `NativeCheckpointRestoreCoordinator.restore()` to `src/ai/native/checkpoint_manifest.py`.
+- The coordinator verifies manifest hashes and completeness before mutation, optionally checks code revision and architecture signature, requires an exact callback set for every present artifact, snapshots every target first, and loads components in `RESTORE_ORDER`.
+- If a loader fails, rollback runs in reverse order and includes the component whose loader failed (it may have partially mutated state). Rollback failures are attached to the original exception as diagnostic notes.
+- This is a transaction coordinator with component-specific loader/snapshot/restore callbacks. It does **not** yet supply production codecs/wiring for TinyCharGRU, tokenizer, optimizer, Workbench, TaskTree, topology/state, config, dataset and traces. Therefore it does not yet prove an actual DC-M full-state restore/restart cycle.
+- Focused validation: `python -m unittest tests.test_checkpoint_manifest -q` (8 passed); changed-file Ruff and compileall pass.

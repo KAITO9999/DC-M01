@@ -438,3 +438,10 @@ Compatibility: `workbench_task_id` remains temporarily as an alias to the TaskTr
 ### Current validation and boundary
 
 Final validation for this slice: 1,165 unit tests passed, 7 skipped; `python -m compileall -q src tests` passed; `git diff --check` passed; Ruff passed on all changed Python files. A repository-wide `ruff check src tests` still reports 87 findings in other existing files; those were not mass-reformatted as part of this phase work. These implementation slices do not meet P3/P4/P5 research completion gates. P6 remains unstarted until trained holdout evidence and real P5 ablation results exist and the DC-M v1.0 whole-project gate is passed.
+
+## 19. P3 restore orchestration follow-up (2026-11-13)
+
+- `NativeCheckpointRestoreCoordinator` now preflights hash-verified manifest contents, expected revision/architecture, and exact callback coverage before changing live state.
+- It snapshots all target components before loading and restores attempted components in reverse order after a loader exception. The failing component is included because a loader may mutate before raising.
+- The coordinator is intentionally codec-agnostic. Actual TinyCharGRU/tokenizer/optimizer/Workbench/TaskTree/Effective-Neuron/config/dataset/trace adapters and a real restart round-trip remain necessary before claiming full P3 restore completion.
+- `tests.test_checkpoint_manifest`: 8 passed; changed-file Ruff, compileall, and `git diff --check` passed.
