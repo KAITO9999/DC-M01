@@ -45,3 +45,9 @@ native/**/target/
 !/workspace/
 !/workspace/virtual_linux/
 !/workspace/virtual_linux/README.md
+
+# Generated external code-curriculum inputs and derived training splits
+data/external_evaluation/github_cc0/
+data/curriculum/stage_a_code_next_token/
+checkpoints/experiments/stage_a_code_warmup/
+logs/experiments/stage_a_code_warmup/

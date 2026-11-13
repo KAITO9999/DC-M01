@@ -468,3 +468,10 @@ Final validation for this slice: 1,165 unit tests passed, 7 skipped; `python -m 
 
 - A 20-epoch shared-GRU run on 32 synthetic scenes and 8 independent-seed validation scenes completed in 13.033 s. Train loss 5.401→3.115; validation token accuracy 16.49%, exact sequence 0/8; train exact sequence 0/32.
 - This exposes the current quality gap: the visual training path executes and improves loss but does not yet decode complete scene structures. Report: `reports/experiments/p2_visual_shared_gru_smoke_20261113.json`.
+
+## 23. P1 Stage-A code data and tokenizer migration follow-up
+
+- Added a deterministic repo-disjoint code corpus builder for Python/Java/Rust. Eight GitHub-CC0 shards (592,590 source rows scanned) yielded 200 train + 100 valid + 100 test rows per language. Valid/test repository sets are disjoint from train and each other. The split manifest records shard SHA-256 hashes and selected repository counts.
+- Dataset license status is a publisher claim (CC0 or Unlicense); per-repository LICENSE files were not individually checked. Do not present this as independently verified legal provenance.
+- Added CharTokenizer→ByteTokenizer transfer: specials and one-byte ASCII rows copy; multibyte characters are explicitly left unmapped. Existing checkpoint smoke: 15 rows reused, 245 target rows new, 11 multibyte tokens reported.
+- Training attempt on device was terminated after thermal sensors reached ~49–50 °C; no checkpoint was written. The active checkpoint was not changed. Full SFT and Stage-A 90%/100-sample/two-window gates remain open.

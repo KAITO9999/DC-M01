@@ -7,7 +7,7 @@ from typing import Any
 
 import torch
 
-from src.ai.native.model import SPECIAL_COUNT, CharTokenizer
+from src.ai.native.model import SPECIAL_COUNT, ByteTokenizer, CharTokenizer
 from src.foundations.runtime.feature_freeze import FeatureFreezeController
 
 
@@ -26,7 +26,7 @@ def extend_tokenizer(
 
 def transfer_checkpoint(
     model,
-    tokenizer: CharTokenizer,
+    tokenizer: CharTokenizer | ByteTokenizer,
     checkpoint_path: str | Path,
     *,
     expected_attention_io_mode: bool | None = None,
@@ -67,7 +67,25 @@ def transfer_checkpoint(
     newly_initialized_parameters = []
     old_map = {char: index for index, char in enumerate(old_vocab)}
     new_map = tokenizer.char_to_id
-    shared = sorted(set(old_map).intersection(new_map))
+    if isinstance(tokenizer, ByteTokenizer):
+        token_pairs = [(token, token_id) for token, token_id in old_map.items() if token in new_map]
+        for token, old_id in old_map.items():
+            if old_id < SPECIAL_COUNT:
+                continue
+            encoded = token.encode("utf-8")
+            if len(encoded) == 1:
+                byte_token = f"<0x{encoded[0]:02X}>"
+                if byte_token in new_map:
+                    token_pairs.append((byte_token, old_id))
+        token_pairs = list(dict.fromkeys(token_pairs))
+        mapped_source_tokens = {old_id for _, old_id in token_pairs}
+        unmapped_source_tokens = [token for token, old_id in old_map.items()
+                                  if old_id >= SPECIAL_COUNT and old_id not in mapped_source_tokens]
+        transfer_mode = "char_to_utf8_byte"
+    else:
+        token_pairs = [(token, old_map[token]) for token in sorted(set(old_map).intersection(new_map))]
+        unmapped_source_tokens = []
+        transfer_mode = "character_vocab"
     with torch.no_grad():
         for name, target in target_state.items():
             if name in {"embedding.weight", "output.weight", "output.bias"}:
@@ -80,8 +98,8 @@ def transfer_checkpoint(
                 raise ValueError(f"initial checkpoint tensor mismatch: {name}")
             target.copy_(source)
             copied_parameters.append(name)
-        for char in shared:
-            old_id, new_id = old_map[char], new_map[char]
+        for token, old_id in token_pairs:
+            new_id = new_map[token]
             model.embedding.weight[new_id].copy_(old_state["embedding.weight"][old_id])
             model.output.weight[new_id].copy_(old_state["output.weight"][old_id])
             model.output.bias[new_id].copy_(old_state["output.bias"][old_id])
@@ -92,8 +110,10 @@ def transfer_checkpoint(
         "source_checkpoint_sha256": digest,
         "source_vocab_size": len(old_vocab),
         "target_vocab_size": tokenizer.vocab_size,
-        "shared_token_count": len(shared),
-        "new_token_count": tokenizer.vocab_size - len(shared),
+        "shared_token_count": len(token_pairs),
+        "new_token_count": tokenizer.vocab_size - len({new_map[token] for token, _ in token_pairs}),
+        "unmapped_source_tokens": unmapped_source_tokens,
+        "tokenizer_transfer_mode": transfer_mode,
         "copied_parameter_tensors": copied_parameters,
         "architecture": {
             "embedding_dim": int(model.embedding.embedding_dim),
@@ -105,7 +125,8 @@ def transfer_checkpoint(
         },
         "newly_initialized_expert_parameters": newly_initialized_parameters,
         "mode": (
-            "character-aware checkpoint continuation with vocabulary expansion"
+            ("UTF-8 byte checkpoint migration with ASCII row reuse" if transfer_mode == "char_to_utf8_byte"
+             else "character-aware checkpoint continuation with vocabulary expansion")
             + (" and optional new experts" if newly_initialized_parameters else "")
         ),
     }

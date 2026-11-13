@@ -5,8 +5,11 @@ from pathlib import Path
 import torch
 
 from src.ai.native.checkpoint_transfer import extend_tokenizer, transfer_checkpoint
-from src.ai.native.model import CharTokenizer, TinyCharGRU
-from src.foundations.runtime.feature_freeze import FeatureFreezeController, FeatureFrozenError
+from src.ai.native.model import ByteTokenizer, CharTokenizer, TinyCharGRU
+from src.foundations.runtime.feature_freeze import (
+    FeatureFreezeController,
+    FeatureFrozenError,
+)
 
 
 class CheckpointTransferTests(unittest.TestCase):
@@ -82,6 +85,39 @@ class CheckpointTransferTests(unittest.TestCase):
                 torch.testing.assert_close(
                     new_model.output.bias[new_id], old_model.output.bias[old_id]
                 )
+            for name, tensor in old_model.state_dict().items():
+                if name in {"embedding.weight", "output.weight", "output.bias"}:
+                    continue
+                torch.testing.assert_close(new_model.state_dict()[name], tensor)
+
+    def test_character_checkpoint_transfers_ascii_rows_into_byte_tokenizer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "legacy.pt"
+            old_tokenizer = CharTokenizer.from_texts(["01a", "あ"])
+            old_model = TinyCharGRU(old_tokenizer.vocab_size, embedding_dim=6, hidden_dim=10)
+            with torch.no_grad():
+                for token_id in old_tokenizer.char_to_id.values():
+                    old_model.embedding.weight[token_id].fill_(float(token_id))
+                    old_model.output.weight[token_id].fill_(float(token_id) + 0.5)
+                    old_model.output.bias[token_id] = float(token_id) + 1.0
+            torch.save({
+                "model_type": "tiny_char_gru",
+                "model_config": {"vocab_size": old_tokenizer.vocab_size, "embedding_dim": 6,
+                                 "hidden_dim": 10, "attention_io_mode": False},
+                "tokenizer_vocab": old_tokenizer.id_to_char,
+                "model_state_dict": old_model.state_dict(),
+            }, path)
+            new_tokenizer = ByteTokenizer()
+            new_model = TinyCharGRU(new_tokenizer.vocab_size, embedding_dim=6, hidden_dim=10)
+            report = self.transfer(new_model, new_tokenizer, path)
+            for char in "01a":
+                old_id = old_tokenizer.char_to_id[char]
+                new_id = new_tokenizer.char_to_id[f"<0x{ord(char):02X}>"]
+                torch.testing.assert_close(new_model.embedding.weight[new_id], old_model.embedding.weight[old_id])
+                torch.testing.assert_close(new_model.output.weight[new_id], old_model.output.weight[old_id])
+                torch.testing.assert_close(new_model.output.bias[new_id], old_model.output.bias[old_id])
+            self.assertIn("あ", report["unmapped_source_tokens"])
+            self.assertEqual(report["tokenizer_transfer_mode"], "char_to_utf8_byte")
             for name, tensor in old_model.state_dict().items():
                 if name in {"embedding.weight", "output.weight", "output.bias"}:
                     continue

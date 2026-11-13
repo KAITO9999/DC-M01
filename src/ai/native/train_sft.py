@@ -21,7 +21,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.ai.native.latent_experts import aggregate_expert_stats
-from src.ai.native.model import EOS_ID, PAD_ID, SEP_ID, ByteTokenizer, CharTokenizer, TinyCharGRU
+from src.ai.native.model import (
+    EOS_ID,
+    PAD_ID,
+    SEP_ID,
+    ByteTokenizer,
+    CharTokenizer,
+    TinyCharGRU,
+)
 from src.elite_snapshots import EliteSnapshotPool
 from src.foundations.evaluation.external_feedback import ExternalFeedbackStore
 from src.foundations.evaluation.model_evaluator import evaluate_model_candidate
@@ -162,7 +169,9 @@ def build_tokenizer(
         raise ValueError("tokenizer_kind must be 'char' or 'byte'")
     if retained_vocab is not None:
         is_byte_vocab = retained_vocab == ByteTokenizer().id_to_char
-        if tokenizer_kind is not None and (tokenizer_kind == "byte") != is_byte_vocab:
+        if tokenizer_kind == "byte":
+            return ByteTokenizer.from_vocab(retained_vocab) if is_byte_vocab else ByteTokenizer()
+        if tokenizer_kind == "char" and is_byte_vocab:
             raise ValueError("requested tokenizer_kind conflicts with the initial checkpoint")
         if is_byte_vocab:
             return ByteTokenizer.from_vocab(retained_vocab)
@@ -594,10 +603,10 @@ def main():
     # budget validation, so corrected targets are represented end-to-end.
     external_feedback_config = config.get("external_evaluation", {})
     if not isinstance(external_feedback_config, dict):
-        raise ValueError("external_evaluation must be a JSON object")
+        raise TypeError("external_evaluation must be a JSON object")
     external_config_enabled = external_feedback_config.get("enabled", False)
     if not isinstance(external_config_enabled, bool):
-        raise ValueError("external_evaluation.enabled must be a boolean")
+        raise TypeError("external_evaluation.enabled must be a boolean")
     external_feedback_enabled = bool(
         args.external_feedback_weighting or external_config_enabled
     )
@@ -656,10 +665,10 @@ def main():
     attention_io_mode = bool(config.get("attention_io_mode", initial_model_config.get("attention_io_mode", False)))
     latent_moe_config = config.get("latent_moe", {})
     if not isinstance(latent_moe_config, dict):
-        raise ValueError("latent_moe must be a JSON object")
+        raise TypeError("latent_moe must be a JSON object")
     latent_moe_enabled = latent_moe_config.get("enabled", initial_model_config.get("latent_moe_enabled", False))
     if not isinstance(latent_moe_enabled, bool):
-        raise ValueError("latent_moe.enabled must be a boolean")
+        raise TypeError("latent_moe.enabled must be a boolean")
     expert_count = latent_moe_config.get(
         "expert_count", initial_model_config.get("expert_count", 4)
     )
@@ -754,10 +763,10 @@ def main():
 
     evidence_config = config.get("evidence_weighting", {})
     if not isinstance(evidence_config, dict):
-        raise ValueError("evidence_weighting must be a JSON object")
+        raise TypeError("evidence_weighting must be a JSON object")
     config_evidence_enabled = evidence_config.get("enabled", False)
     if not isinstance(config_evidence_enabled, bool):
-        raise ValueError("evidence_weighting.enabled must be a boolean")
+        raise TypeError("evidence_weighting.enabled must be a boolean")
     evidence_weighting_enabled = bool(args.evidence_weighting or config_evidence_enabled)
     source_reliability_ledger = None
     dataset_evidence_weighting = None

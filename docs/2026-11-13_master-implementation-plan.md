@@ -363,3 +363,11 @@ A deterministic 256-neuron / 507-edge CPU graph was measured with event/dense/au
 ### 2026-11-13 P2 expanded visual training smoke
 
 Ran 20 epochs with the shared TinyCharGRU visual route: 32 synthetic train scenes (seed 31001), 8 independent-seed validation scenes (seed 42002), ByteTokenizer, patch size 8, batch 4, hidden size 12. Mean train loss decreased from 5.401 to 3.115; validation token accuracy was 16.49% (219/1,328) and exact-sequence accuracy 0/8 (train exact 0/32). The implementation is executable and learns some token statistics, but has not achieved usable scene decoding. Full report: `reports/experiments/p2_visual_shared_gru_smoke_20261113.json`. This is not a P2 generalization pass.
+
+### 2026-11-13 P1 Stage-A code corpus follow-up
+
+Added a streaming GitHub-CC0 shard reader and Stage-A code-continuation builder. It scanned 592,590 source rows from 8 shards and emitted 200 train + 100 valid + 100 test examples per language (Python/Java/Rust), with repository-disjoint splits, 30-file per-repository cap, source hashes, and evaluator-only sidecars. Repository counts per split: Python 129/43/44, Java 21/7/7, Rust 35/11/13. Exact code hashes repeated under different language labels are excluded. Dataset publisher claims source repositories are CC0 or Unlicense; individual LICENSE files were not verified. Provenance: `reports/experiments/stage_a_code_dataset_manifest_20261113.json`.
+
+Added explicit CharTokenizer→ByteTokenizer checkpoint transfer. The existing checkpoint migration smoke reused 15 special/ASCII rows and left 245 target byte rows newly initialized; 11 multi-byte source tokens were explicitly reported as unmapped. Candidate SFT config is `configs/experiments/stage_a_code_warmup.json`.
+
+A 2-epoch, 600-row on-device training attempt was stopped before the first epoch checkpoint after sustained CPU load raised device thermal sensors to ~49–50 °C. Multiple identical jobs had been started after a blocking Remote timeout; duplicates and the remaining job were terminated. No candidate checkpoint was created, and the active checkpoint was untouched. The full SFT run requires a separate host/CI or a reduced low-load smoke. P1 training and both 100-per-language independent holdout gates remain unverified.

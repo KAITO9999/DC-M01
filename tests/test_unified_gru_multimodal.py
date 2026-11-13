@@ -36,6 +36,12 @@ class UnifiedTinyCharGRUTests(unittest.TestCase):
         self.assertGreater(float(model.gru.weight_ih_l0.grad.abs().sum()), 0.0)
         self.assertTrue(bool((targets < tokenizer.vocab_size).all()))
 
+    def test_sft_can_migrate_character_checkpoint_vocab_to_byte_tokenizer(self):
+        legacy_vocab = CharTokenizer.from_texts(["123"]).id_to_char
+        migrated = build_tokenizer([], retained_vocab=legacy_vocab, tokenizer_kind="byte")
+        self.assertIsInstance(migrated, ByteTokenizer)
+        self.assertEqual(migrated.vocab_size, 260)
+
     def test_sft_rejects_tokenizer_kind_mismatch_with_checkpoint(self):
         vocab = ByteTokenizer().id_to_char
         with self.assertRaisesRegex(ValueError, "conflicts"):
