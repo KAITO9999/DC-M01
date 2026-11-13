@@ -347,3 +347,7 @@ P3–P5の決定論的実装基盤と単体テストは追加されたが、各p
 ### 2026-11-13 P3 restore transaction follow-up
 
 `NativeCheckpointRestoreCoordinator` now provides a transactional orchestration API: verify all artifact hashes/completeness and optional revision/architecture constraints before mutation; require exact callbacks for every present component; snapshot all live targets; restore in the declared order; rollback in reverse order on failure, including the component whose loader may have partially mutated state. Three new tests cover ordered full restore, rollback after an injected loader failure, and revision mismatch before mutation. This closes the generic orchestration primitive only. Component-specific production codecs and an end-to-end DC-M restart/restore test remain open, so P3 is not marked complete.
+
+### 2026-11-13 P3 bridge persistence follow-up
+
+`NativeMemoryStateBridge` now atomically saves and loads its recurrent hidden state and Effective Neuron mutable runtime state in a non-pickle NPZ archive. Topology remains an independently restored/fingerprinted prerequisite; model weights, tokenizer and optimizer remain separate manifest components. Round-trip and corrupted-archive tests pass. This makes bridge-state persistence concrete but does not close the full multi-component restart test.

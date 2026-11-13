@@ -106,6 +106,39 @@ class NativeMemoryStateBridgeTests(unittest.TestCase):
         torch.testing.assert_close(restored_runtime.activations(), self.runtime.activations())
         self.assertEqual(restored_runtime.state_version, self.runtime.state_version)
 
+    def test_bridge_snapshot_persists_without_pickle_and_restores_both_state_domains(self):
+        import tempfile
+        from pathlib import Path
+
+        _, hidden = self.bridge.forward_step(torch.tensor([[1]], dtype=torch.long))
+        proposal = self.bridge.propose_memory_operation('activate', neuron_ids=[0], values=[1.0])
+        approval = self.bridge.approve_proposal(proposal, max_neurons=1)
+        self.bridge.execute_approved(proposal, approval)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'bridge.npz'
+            self.bridge.save_snapshot(path)
+            restored_runtime = EffectiveNeuronRuntime(5, self.bridge.connection_rows())
+            restored = NativeMemoryStateBridge(self.model, restored_runtime)
+            restored.load_snapshot(path)
+        self.assertTrue(torch.equal(restored.gru_hidden_state, hidden))
+        torch.testing.assert_close(restored_runtime.activations(), self.runtime.activations())
+        self.assertEqual(restored_runtime.state_version, self.runtime.state_version)
+
+    def test_bridge_snapshot_rejects_corrupt_archive_without_mutating_live_state(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'bridge.npz'
+            self.bridge.save_snapshot(path)
+            path.write_bytes(b'not an npz archive')
+            before = self.runtime.state_dict()
+            with self.assertRaises(ValueError):
+                self.bridge.load_snapshot(path)
+            after = self.runtime.state_dict()
+        self.assertEqual(before['state_version'], after['state_version'])
+        self.assertTrue((before['activations'] == after['activations']).all())
+
     def test_snapshot_rejects_model_shape_mismatch_without_mutating_runtime(self):
         snapshot = self.bridge.state_dict()
         incompatible_model = TinyCharGRU(vocab_size=8, embedding_dim=4, hidden_dim=6)

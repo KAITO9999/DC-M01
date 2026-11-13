@@ -8,10 +8,14 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
+import tempfile
 import uuid
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
+import numpy as np
 import torch
 
 from src.foundations.compute.effective_neuron_runtime import EffectiveNeuronRuntime
@@ -245,6 +249,94 @@ class NativeMemoryStateBridge:
         self.runtime.load_state_dict(runtime_state)
         self.gru_hidden_state = hidden
         self._approvals.clear()
+
+    def save_snapshot(self, path: str | os.PathLike[str]) -> dict[str, Any]:
+        """Atomically persist bridge state in a non-pickle NPZ archive."""
+        target = Path(path).expanduser().resolve()
+        if not target.parent.is_dir():
+            raise FileNotFoundError(target.parent)
+        snapshot = self.state_dict()
+        runtime_state = snapshot["runtime_state"]
+        hidden = snapshot["gru_hidden_state"]
+        if hidden is not None and hidden.dtype not in {torch.float16, torch.float32, torch.float64}:
+            raise ValueError("persistent GRU hidden state supports float16/float32/float64 only")
+        metadata = {
+            "schema_version": snapshot["schema_version"],
+            "model_signature": snapshot["model_signature"],
+            "state_domains": snapshot["state_domains"],
+            "restore_order": snapshot["restore_order"],
+            "runtime_state": {key: value for key, value in runtime_state.items()
+                              if not isinstance(value, np.ndarray)},
+            "hidden_present": hidden is not None,
+        }
+        arrays = {key: runtime_state[key] for key in (
+            "activations", "potentials", "states", "suppressed_mask", "suppressed_ids", "pending_frontier"
+        )}
+        arrays["gru_hidden_state"] = (
+            hidden.numpy() if hidden is not None else np.empty((0,), dtype=np.float32)
+        )
+        fd, temporary = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=target.parent)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                np.savez_compressed(
+                    stream,
+                    metadata=np.asarray(json.dumps(metadata, sort_keys=True, separators=(",", ":"))),
+                    **arrays,
+                )
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, target)
+        except BaseException:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+            raise
+        return {"status": "saved", "path": str(target), "format": "npz_no_pickle"}
+
+    def load_snapshot(self, path: str | os.PathLike[str]) -> None:
+        """Load a non-pickle bridge snapshot after validating the complete archive."""
+        expected_arrays = {
+            "activations", "potentials", "states", "suppressed_mask", "suppressed_ids",
+            "pending_frontier", "gru_hidden_state",
+        }
+        with np.load(Path(path).expanduser(), allow_pickle=False) as archive:
+            if set(archive.files) != expected_arrays | {"metadata"}:
+                raise ValueError("native bridge snapshot archive fields are invalid")
+            metadata = json.loads(str(archive["metadata"].item()))
+            if not isinstance(metadata, dict) or set(metadata) != {
+                "schema_version", "model_signature", "state_domains", "restore_order",
+                "runtime_state", "hidden_present",
+            }:
+                raise ValueError("native bridge snapshot metadata is invalid")
+            runtime_metadata = metadata["runtime_state"]
+            if not isinstance(runtime_metadata, dict) or set(runtime_metadata) != {
+                "schema_version", "topology_fingerprint", "topology_version", "state_version",
+            }:
+                raise ValueError("native bridge runtime metadata is invalid")
+            runtime_state = dict(runtime_metadata)
+            for name in expected_arrays - {"gru_hidden_state"}:
+                runtime_state[name] = archive[name].copy()
+            hidden_array = archive["gru_hidden_state"].copy()
+            if not isinstance(metadata["hidden_present"], bool):
+                raise TypeError("native bridge hidden-state flag must be boolean")
+            if metadata["hidden_present"]:
+                if hidden_array.ndim != 3 or hidden_array.dtype not in (np.float16, np.float32, np.float64):
+                    raise ValueError("native bridge GRU hidden-state array is invalid")
+                hidden = torch.from_numpy(hidden_array)
+            else:
+                if hidden_array.shape != (0,):
+                    raise ValueError("absent native bridge hidden state must use an empty array")
+                hidden = None
+            snapshot = {
+                "schema_version": metadata["schema_version"],
+                "model_signature": metadata["model_signature"],
+                "state_domains": metadata["state_domains"],
+                "restore_order": metadata["restore_order"],
+                "runtime_state": runtime_state,
+                "gru_hidden_state": hidden,
+            }
+        self.load_state_dict(snapshot)
 
     def describe(self) -> dict[str, Any]:
         return {"state_ownership": {"gru_hidden": "torch_tensor", "effective_neuron": "cpu_soa_csr"},

@@ -445,3 +445,9 @@ Final validation for this slice: 1,165 unit tests passed, 7 skipped; `python -m 
 - It snapshots all target components before loading and restores attempted components in reverse order after a loader exception. The failing component is included because a loader may mutate before raising.
 - The coordinator is intentionally codec-agnostic. Actual TinyCharGRU/tokenizer/optimizer/Workbench/TaskTree/Effective-Neuron/config/dataset/trace adapters and a real restart round-trip remain necessary before claiming full P3 restore completion.
 - `tests.test_checkpoint_manifest`: 8 passed; changed-file Ruff, compileall, and `git diff --check` passed.
+
+### P3 bridge snapshot persistence follow-up
+
+- Added atomic `NativeMemoryStateBridge.save_snapshot()` / `load_snapshot()` using NPZ with pickle disabled on load. The runtime topology must be restored separately and match the embedded fingerprint before mutable state can be applied.
+- GRU hidden and Effective Neuron state remain distinct fields/state owners; no model weights or tokenizer are embedded in this file.
+- `tests.test_effective_neuron_bridge`: 13 passed; changed-file Ruff and compileall pass.

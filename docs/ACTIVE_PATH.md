@@ -235,3 +235,9 @@ The selected research-to-implementation path, paper comparison, architecture bou
 - If a loader fails, rollback runs in reverse order and includes the component whose loader failed (it may have partially mutated state). Rollback failures are attached to the original exception as diagnostic notes.
 - This is a transaction coordinator with component-specific loader/snapshot/restore callbacks. It does **not** yet supply production codecs/wiring for TinyCharGRU, tokenizer, optimizer, Workbench, TaskTree, topology/state, config, dataset and traces. Therefore it does not yet prove an actual DC-M full-state restore/restart cycle.
 - Focused validation: `python -m unittest tests.test_checkpoint_manifest -q` (8 passed); changed-file Ruff and compileall pass.
+
+### P3 bridge snapshot persistence follow-up
+
+- `NativeMemoryStateBridge.save_snapshot()` / `load_snapshot()` now persist the GRU hidden state and Effective Neuron mutable state together in an atomic NPZ archive with `allow_pickle=False` on read. The topology itself remains an independently fingerprinted prerequisite and must already be restored to a matching runtime before state load.
+- The archive stores the two state domains separately; it does not bundle model weights/tokenizer/optimizer or replace the full manifest coordinator. Float16/32/64 hidden tensors are supported; other tensor dtypes fail closed.
+- Focused bridge tests: 13 passed, including persisted round-trip and corrupted-archive non-mutation.
