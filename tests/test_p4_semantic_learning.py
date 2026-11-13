@@ -12,6 +12,7 @@ from src.foundations.learning.semantic_evidence import (
     judge_claim_evidence,
     make_semantic_sft_record,
     validate_semantic_frame,
+    write_semantic_splits,
 )
 
 
@@ -37,6 +38,28 @@ class SemanticEvidenceTests(unittest.TestCase):
         record = make_semantic_sft_record(prompt="Compare A and B", frame=normalized)
         self.assertEqual(record["task_family"], "semantic_frame")
         self.assertEqual(json.loads(record["completion"])["ambiguities"], normalized["ambiguities"])
+
+    def test_semantic_dataset_writer_separates_targets_and_rejects_split_leakage(self):
+        records = []
+        for split in ("train", "valid", "test"):
+            records.append(make_semantic_sft_record(
+                prompt=f"Interpret request {split}", frame=self.frame(),
+                problem_id=f"problem-{split}", template_family=f"template-{split}",
+                source="dc-m-authored", source_url="https://example.invalid/dc-m-authored",
+                license_id="CC0-1.0", content_sha256=("a" if split == "train" else "b" if split == "valid" else "c") * 64,
+                split=split,
+            ))
+        with tempfile.TemporaryDirectory() as directory:
+            result = write_semantic_splits(records, directory)
+            train_rows = [json.loads(line) for line in (Path(directory) / "train.jsonl").read_text().splitlines()]
+            eval_rows = [json.loads(line) for line in (Path(directory) / "train.eval.jsonl").read_text().splitlines()]
+            self.assertEqual(result["counts"], {"train": 1, "valid": 1, "test": 1})
+            self.assertNotIn("target_frame", train_rows[0])
+            self.assertIn("target_frame", eval_rows[0])
+        leaked = [dict(row) for row in records]
+        leaked[1]["problem_id"] = leaked[0]["problem_id"]
+        with tempfile.TemporaryDirectory() as directory, self.assertRaisesRegex(ValueError, "problem_id.*split"):
+            write_semantic_splits(leaked, directory)
 
     def test_evidence_requires_independent_groups_not_duplicate_urls(self):
         result = judge_claim_evidence(

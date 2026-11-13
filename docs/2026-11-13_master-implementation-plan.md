@@ -351,3 +351,7 @@ P3–P5の決定論的実装基盤と単体テストは追加されたが、各p
 ### 2026-11-13 P3 bridge persistence follow-up
 
 `NativeMemoryStateBridge` now atomically saves and loads its recurrent hidden state and Effective Neuron mutable runtime state in a non-pickle NPZ archive. Topology remains an independently restored/fingerprinted prerequisite; model weights, tokenizer and optimizer remain separate manifest components. Round-trip and corrupted-archive tests pass. This makes bridge-state persistence concrete but does not close the full multi-component restart test.
+
+### 2026-11-13 P4 semantic dataset export follow-up
+
+Semantic SFT records can now carry required source/license/hash and problem/template/split lineage. `write_semantic_splits()` validates target/evaluator consistency and cross-split problem/template isolation, then writes SFT-compatible train/valid/test files with target frames and source provenance isolated in evaluator sidecars. This closes a missing dataset-export primitive only; no corpus has been collected and no semantic SFT or holdout result is claimed.

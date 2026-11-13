@@ -241,3 +241,10 @@ The selected research-to-implementation path, paper comparison, architecture bou
 - `NativeMemoryStateBridge.save_snapshot()` / `load_snapshot()` now persist the GRU hidden state and Effective Neuron mutable state together in an atomic NPZ archive with `allow_pickle=False` on read. The topology itself remains an independently fingerprinted prerequisite and must already be restored to a matching runtime before state load.
 - The archive stores the two state domains separately; it does not bundle model weights/tokenizer/optimizer or replace the full manifest coordinator. Float16/32/64 hidden tensors are supported; other tensor dtypes fail closed.
 - Focused bridge tests: 13 passed, including persisted round-trip and corrupted-archive non-mutation.
+
+## 20. P4 semantic SFT dataset export
+
+- `make_semantic_sft_record()` now optionally attaches problem/template lineage, source URL, license, content hash and split. Legacy calls without provenance remain compatible but cannot be exported as a curated split.
+- `write_semantic_splits()` validates target-frame consistency, provenance, HTTPS source references and problem/template split separation. It writes SFT-compatible `train/valid/test.jsonl` plus `.eval.jsonl` sidecars; target frames and source lineage are kept out of the SFT rows.
+- This supplies a leakage-aware export path, not an imported/approved corpus or a learned semantic model. No training or blind evaluation is claimed.
+- Focused validation: `python -m unittest tests.test_p4_semantic_learning -q` (13 passed); changed-file Ruff and compileall pass.

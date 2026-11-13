@@ -1,9 +1,15 @@
 """Typed semantic frames and evidence-grounded claim judgement primitives."""
 from __future__ import annotations
 
+import json
+import os
+import re
+import tempfile
 from collections.abc import Mapping, Sequence
 from datetime import date
+from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 JUDGEMENTS = frozenset({"supported", "refuted", "insufficient", "conflicting", "time_sensitive"})
 RELATIONS = frozenset({"support", "refute"})
@@ -90,17 +96,145 @@ def judge_claim_evidence(*, claim_id: str, claim: str, evidence: Sequence[Mappin
     }
 
 
-def make_semantic_sft_record(*, prompt: str, frame: Mapping[str, Any], task_family: str = "semantic_frame") -> dict[str, Any]:
+def make_semantic_sft_record(
+    *, prompt: str, frame: Mapping[str, Any], task_family: str = "semantic_frame",
+    problem_id: str | None = None, template_family: str | None = None,
+    source: str | None = None, source_url: str | None = None,
+    license_id: str | None = None, content_sha256: str | None = None,
+    split: str | None = None,
+) -> dict[str, Any]:
     if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 8192:
         raise ValueError("prompt must be non-empty text up to 8192 characters")
     if task_family not in {"semantic_frame", "utterance_plan", "ambiguity_detection"}:
         raise ValueError("unsupported semantic task family")
-    import json
 
     target = validate_semantic_frame(frame)
-    return {"task_family": task_family, "prompt": prompt.strip(),
-            "completion": json.dumps(target, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
-            "source": "host_validated_semantic_frame", "evaluation_only": False}
+    record = {
+        "task_family": task_family,
+        "prompt": prompt.strip(),
+        "completion": json.dumps(target, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+        "source": "host_validated_semantic_frame",
+        "evaluation_only": False,
+    }
+    provenance = (problem_id, template_family, source, source_url, license_id, content_sha256, split)
+    if all(value is None for value in provenance):
+        return record
+    if any(value is None for value in provenance):
+        raise ValueError("semantic dataset lineage requires problem_id, template_family, source, source_url, license_id, content_sha256 and split")
+    for name, value, limit in (
+        ("problem_id", problem_id, 256), ("template_family", template_family, 256),
+        ("source", source, 128), ("license_id", license_id, 128),
+    ):
+        if not isinstance(value, str) or not value.strip() or len(value) > limit:
+            raise ValueError(f"{name} must be bounded non-empty text")
+    if not isinstance(source_url, str):
+        raise TypeError("source_url must be text")
+    parsed = urlparse(source_url)
+    if parsed.scheme != "https" or not parsed.netloc:
+        raise ValueError("source_url must be an absolute HTTPS URL")
+    if not isinstance(content_sha256, str) or re.fullmatch(r"[0-9a-fA-F]{64}", content_sha256) is None:
+        raise ValueError("content_sha256 must be a 64-character SHA-256 hex digest")
+    if split not in {"train", "valid", "test"}:
+        raise ValueError("split must be train, valid or test")
+    source_metadata = {
+        "source": source.strip(), "source_url": source_url,
+        "license_id": license_id.strip(), "content_sha256": content_sha256.lower(),
+    }
+    record.update({
+        "problem_id": problem_id.strip(), "template_family": template_family.strip(),
+        "split": split, "source_metadata": source_metadata,
+        "evaluation_metadata": {"target_frame": target, "problem_id": problem_id.strip(),
+                                "template_family": template_family.strip(), "split": split},
+    })
+    return record
 
 
-__all__ = ["JUDGEMENTS", "judge_claim_evidence", "make_semantic_sft_record", "validate_semantic_frame"]
+def write_semantic_splits(records: Sequence[Mapping[str, Any]], output_directory: str | os.PathLike[str]) -> dict[str, Any]:
+    """Write train-compatible semantic rows and isolated evaluator sidecars."""
+    if not isinstance(records, Sequence) or isinstance(records, (str, bytes)) or not records:
+        raise ValueError("semantic records must be a non-empty sequence")
+    target = Path(output_directory).expanduser().resolve()
+    if not target.is_dir():
+        raise FileNotFoundError(target)
+    problem_splits: dict[str, str] = {}
+    template_splits: dict[str, str] = {}
+    grouped: dict[str, list[dict[str, Any]]] = {"train": [], "valid": [], "test": []}
+    sidecars: dict[str, list[dict[str, Any]]] = {"train": [], "valid": [], "test": []}
+    for index, raw in enumerate(records):
+        if not isinstance(raw, Mapping):
+            raise TypeError(f"semantic record {index} must be a mapping")
+        split = raw.get("split")
+        if split not in grouped:
+            raise ValueError(f"semantic record {index} has an invalid split")
+        problem_id, template = raw.get("problem_id"), raw.get("template_family")
+        if not isinstance(problem_id, str) or not problem_id.strip() or not isinstance(template, str) or not template.strip():
+            raise ValueError(f"semantic record {index} requires problem_id and template_family")
+        for key, value, registry in (("problem_id", problem_id, problem_splits),
+                                     ("template_family", template, template_splits)):
+            previous = registry.setdefault(value, split)
+            if previous != split:
+                raise ValueError(f"{key} {value!r} appears in more than one split")
+        if raw.get("evaluation_only") is not False:
+            raise ValueError(f"semantic record {index} is not an approved SFT row")
+        prompt, completion = raw.get("prompt"), raw.get("completion")
+        if raw.get("task_family") not in {"semantic_frame", "utterance_plan", "ambiguity_detection"}:
+            raise ValueError(f"semantic record {index} task family is invalid")
+        if not isinstance(prompt, str) or not prompt.strip() or not isinstance(completion, str) or not completion.strip():
+            raise ValueError(f"semantic record {index} prompt/completion is invalid")
+        source_metadata = raw.get("source_metadata")
+        evaluation = raw.get("evaluation_metadata")
+        if not isinstance(source_metadata, Mapping) or set(source_metadata) != {
+            "source", "source_url", "license_id", "content_sha256"
+        }:
+            raise ValueError(f"semantic record {index} source metadata is invalid")
+        if any(not isinstance(source_metadata[key], str) or not source_metadata[key].strip()
+               for key in ("source", "license_id")):
+            raise ValueError(f"semantic record {index} source/license metadata is invalid")
+        if not isinstance(evaluation, Mapping) or set(evaluation) != {
+            "target_frame", "problem_id", "template_family", "split"
+        }:
+            raise ValueError(f"semantic record {index} evaluation metadata is invalid")
+        frame = validate_semantic_frame(evaluation["target_frame"])
+        if json.loads(completion) != frame or evaluation["problem_id"] != problem_id or evaluation["template_family"] != template or evaluation["split"] != split:
+            raise ValueError(f"semantic record {index} target/lineage does not match its evaluator metadata")
+        if any(not isinstance(source_metadata[key], str) or not source_metadata[key].strip()
+               for key in ("source", "license_id", "source_url")):
+            raise ValueError(f"semantic record {index} source metadata is invalid")
+        url = urlparse(source_metadata["source_url"])
+        if url.scheme != "https" or not url.netloc:
+            raise ValueError(f"semantic record {index} source URL must use HTTPS")
+        digest = source_metadata["content_sha256"]
+        if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+            raise ValueError(f"semantic record {index} source hash is invalid")
+        grouped[split].append({"task_family": raw.get("task_family"), "prompt": prompt.strip(),
+                               "completion": completion, "source": "host_validated_semantic_frame"})
+        sidecars[split].append({"problem_id": problem_id, "template_family": template,
+                                "source_metadata": dict(source_metadata), "target_frame": frame})
+    temporary_paths: list[tuple[str, str]] = []
+    try:
+        for split in ("train", "valid", "test"):
+            for suffix, rows in (("", grouped[split]), (".eval", sidecars[split])):
+                name = f"{split}{suffix}.jsonl"
+                fd, temporary = tempfile.mkstemp(prefix=f".{name}.", suffix=".tmp", dir=target)
+                temporary_paths.append((temporary, str(target / name)))
+                with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                    for row in rows:
+                        stream.write(json.dumps(row, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n")
+                    stream.flush()
+                    os.fsync(stream.fileno())
+        for temporary, destination in temporary_paths:
+            os.replace(temporary, destination)
+    except BaseException:
+        for temporary, _ in temporary_paths:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+        raise
+    return {"status": "written", "output_directory": str(target),
+            "counts": {split: len(rows) for split, rows in grouped.items()},
+            "sidecars": [f"{split}.eval.jsonl" for split in grouped],
+            "training_rows_contain_targets": False}
+
+
+__all__ = ["JUDGEMENTS", "judge_claim_evidence", "make_semantic_sft_record", "validate_semantic_frame", "write_semantic_splits"]

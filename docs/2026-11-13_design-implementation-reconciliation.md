@@ -451,3 +451,9 @@ Final validation for this slice: 1,165 unit tests passed, 7 skipped; `python -m 
 - Added atomic `NativeMemoryStateBridge.save_snapshot()` / `load_snapshot()` using NPZ with pickle disabled on load. The runtime topology must be restored separately and match the embedded fingerprint before mutable state can be applied.
 - GRU hidden and Effective Neuron state remain distinct fields/state owners; no model weights or tokenizer are embedded in this file.
 - `tests.test_effective_neuron_bridge`: 13 passed; changed-file Ruff and compileall pass.
+
+## 20. P4 semantic dataset export follow-up (2026-11-13)
+
+- Extended semantic SFT record creation with optional complete provenance/lineage fields; incomplete provenance is rejected.
+- Added `write_semantic_splits()` with problem/template split leakage checks, target-frame/completion consistency, source/license/hash validation, SFT-compatible output and evaluator-only target sidecars.
+- This is dataset infrastructure, not a real training corpus or model-performance evidence. `tests.test_p4_semantic_learning`: 13 passed; changed-file Ruff/compileall pass.
