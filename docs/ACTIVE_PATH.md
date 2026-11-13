@@ -248,3 +248,9 @@ The selected research-to-implementation path, paper comparison, architecture bou
 - `write_semantic_splits()` validates target-frame consistency, provenance, HTTPS source references and problem/template split separation. It writes SFT-compatible `train/valid/test.jsonl` plus `.eval.jsonl` sidecars; target frames and source lineage are kept out of the SFT rows.
 - This supplies a leakage-aware export path, not an imported/approved corpus or a learned semantic model. No training or blind evaluation is claimed.
 - Focused validation: `python -m unittest tests.test_p4_semantic_learning -q` (13 passed); changed-file Ruff and compileall pass.
+
+## 21. P5 CPU scheduler measurement smoke
+
+- Ran the existing Effective Neuron benchmark on a deterministic 256-neuron / 507-edge graph, one input activation, 2 warmups and 7 interleaved repeats across event/dense/auto schedulers.
+- All three outputs matched Dense parity. The recorded run showed p50 wall time event 4.492 ms, dense 6.976 ms, auto 6.608 ms; mean neuron scans were 41 / 6,656 / 41 respectively. This is one tiny CPU-resident graph on the current Android/Termux host; it is not a model-level Dense/EN/MoE comparison and does not measure energy/thermal or GPU/NPU.
+- Full raw report: `reports/experiments/p5_effective_neuron_scheduler_smoke_20261113.json`. No universal cutover threshold is inferred from this run.

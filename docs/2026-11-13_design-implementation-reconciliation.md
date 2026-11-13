@@ -457,3 +457,9 @@ Final validation for this slice: 1,165 unit tests passed, 7 skipped; `python -m 
 - Extended semantic SFT record creation with optional complete provenance/lineage fields; incomplete provenance is rejected.
 - Added `write_semantic_splits()` with problem/template split leakage checks, target-frame/completion consistency, source/license/hash validation, SFT-compatible output and evaluator-only target sidecars.
 - This is dataset infrastructure, not a real training corpus or model-performance evidence. `tests.test_p4_semantic_learning`: 13 passed; changed-file Ruff/compileall pass.
+
+### P5 scheduler CPU smoke follow-up
+
+- Added a reproducible raw benchmark report for a 256-neuron/507-edge graph, event/dense/auto, 2 warmups and 7 interleaved repeats. All output states matched Dense parity.
+- One host run: p50 event 4.492 ms, dense 6.976 ms, auto 6.608 ms; mean neuron scans 41, 6,656, 41. No energy/thermal or GPU/NPU metrics were collected, and no architecture winner or universal threshold is inferred.
+- Report: `reports/experiments/p5_effective_neuron_scheduler_smoke_20261113.json`. P5's four-variant model ablation remains open.

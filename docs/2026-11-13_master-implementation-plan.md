@@ -355,3 +355,7 @@ P3–P5の決定論的実装基盤と単体テストは追加されたが、各p
 ### 2026-11-13 P4 semantic dataset export follow-up
 
 Semantic SFT records can now carry required source/license/hash and problem/template/split lineage. `write_semantic_splits()` validates target/evaluator consistency and cross-split problem/template isolation, then writes SFT-compatible train/valid/test files with target frames and source provenance isolated in evaluator sidecars. This closes a missing dataset-export primitive only; no corpus has been collected and no semantic SFT or holdout result is claimed.
+
+### 2026-11-13 P5 scheduler measurement smoke
+
+A deterministic 256-neuron / 507-edge CPU graph was measured with event/dense/auto schedulers (2 warmups, 7 interleaved repeats). All three passed output-state parity. This single run recorded event p50 4.492 ms, dense 6.976 ms, auto 6.608 ms; mean neuron scans 41 / 6,656 / 41. Raw report: `reports/experiments/p5_effective_neuron_scheduler_smoke_20261113.json`. This is scheduler-level CPU evidence only; it does not satisfy the four-architecture model ablation or energy/thermal/device-backend gates.
