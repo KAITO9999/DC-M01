@@ -367,7 +367,7 @@ Compatibility: `workbench_task_id` remains temporarily as an alias to the TaskTr
 ### P1 — Code language curriculum
 
 - Added src/ai/native/language_curriculum.py. Stage A mixes Python, Java and Rust from the beginning and includes UTF-8 byte proportions in train-visible targets.
-- Stage B introduces C and C++ together but exposes only the C label; C++ is mapped to unknown in all model-visible labels. Ground-truth language is stored in an evaluation sidecar, not the SFT JSONL. Stage C exposes C++ only after both task correctness and unknown-label judgement pass the blind holdout gate (default 90%, at least 20 samples).
+- Superseded by the 2026-11-13 Stage A–D curriculum correction below: Stage B now rotates unknown labels across Python / Java / Rust / C while keeping C++ always unknown. The earlier single hidden-C++-only Stage B is historical and no longer authoritative.
 - The SFT writer atomically emits train/valid/test datasets and separate evaluation sidecars. No external Exercism source content has yet been copied into the repository or dataset. Exercism is only the initial candidate index; track repositories have distinct license terms, so each actual source file and exercise must be checked independently for license/provenance before ingestion.
 - No model training has started and no 90% generalization result is claimed. Both current action-decoder checkpoints were directly inspected: vocab size 26 and missing JSON protocol punctuation; current proposal generation is therefore unavailable until a tokenizer/output-head migration and retraining are validated.
 
@@ -388,3 +388,30 @@ Compatibility: `workbench_task_id` remains temporarily as an alias to the TaskTr
 
 - python -m unittest tests.test_virtual_linux_policy tests.test_virtual_linux_provider tests.test_native_action_decoder tests.test_native_action_provider tests.test_native_provider_budget tests.test_language_curriculum tests.test_native_visual_training -q: 37 tests passed.
 - Full-suite, compileall and Ruff validation for the current revision remain pending.
+
+
+## 17. Stage A–D generalization curriculum, P5 completion gate and P6 research preparation (2026-11-13)
+
+### Stage A–D implementation
+
+- Reworked src/ai/native/language_curriculum.py and its tests.
+- Stage A: Python / Java / Rust mixed from the start; completion targets per-fragment language labels and UTF-8 byte proportions.
+- Stage B: Python / Java / Rust / C / C++ mixed. C++ is always unknown; a second language among Python / Java / Rust / C is rotated to unknown by mask round. The mask order is Python → Java → Rust → C → repeat. The true labels, round and masked language stay in the evaluation sidecar, not the SFT row.
+- A–C prompts include language_label metadata; Stage B replaces C++ and one rotating language with unknown. Stage B evaluation checks each masked fold for both task correctness and correct unknown-label prediction, plus C++ unknown-label accuracy and per-language task/label accuracy. A–C label accuracy measures metadata preservation/unknown handling; Stage D is the first true code-only language identification stage. A model that solves a task but reveals the hidden language label does not pass the masked-label gate.
+- Stage C: C++ label is exposed only after Stage B. Hard-task promotion requires each of the five languages to reach at least 95% task correctness and language-label accuracy, at least 100 examples per language, across three consecutive independent holdout windows. The hard-record builder validates the measured report (not a caller-set boolean) and writes the report only to the evaluation sidecar.
+- Stage D: seven languages (Python / Java / Rust / C / C++ / JavaScript / TypeScript), no language names or mask hints in the input prompt, and two task families: language_prediction and hard_code_challenge. Both require hard difficulty; the latter combines language identification/byte proportions with solving the difficult task.
+- Stage A/B/D use at least 90% per-language task and label correctness, at least 100 examples per language, and two independent holdout windows. Stage boundaries rely on held-out generalization rather than training repetition.
+- A–C prompts include language_label metadata; Stage B replaces C++ and one rotating language with unknown, while Stage D removes all language tags and measures true code-only identification. A–C label accuracy therefore measures metadata/unknown handling, not blind language inference. The 22 focused tests pass, including Stage-C hard-record promotion-evidence validation. External exercises have not yet been ingested, model training has not started, and no measured generalization or stage promotion is claimed.
+
+### P5 completion before P6
+
+- Added a mandatory DC-M v1.0 whole-project completion gate after full P3/P4/P5 implementation and before P6.
+- The gate covers Active Path ownership, separation of experimental paths, only necessary structure cleanup, model/tokenizer/dataset/tool/memory/workflow lineage, restore/rollback, Dense/Effective Neuron/MoE baselines, full regression and reproducible benchmark evidence.
+- DC-M v1.0 at this checkpoint means the pre-P6 functional/research baseline. It does not claim GPU/NPU placement, physical memory migration, or OS-enforced sandbox completion. P6 must not begin before this gate is completed.
+
+### P6 learning-method review
+
+- Added docs/2026-11-13_p6-learning-method-review.md.
+- Research indicates there is no universal best curriculum ordering. A small-code-LM study supports potential benefits of hybrid curricula especially on medium/hard execution tasks, while wider LLM curriculum evidence varies with the task and difficulty measure. These studies do not prove that the current DC-M schedule is superior.
+- Candidate comparisons include raw-code next-token warmup, CodeT5-style span/identifier objectives, hybrid/adaptive difficulty, prior-language replay, unit-test execution feedback/RL, language-ID auxiliary objectives, and tokenizer variants.
+- The current method remains the baseline, not a proven winner. P3–P5 work and the P6 research dossier proceed in parallel; after the P5 completion gate, controlled equal-budget ablations determine which alternatives merit replacement.

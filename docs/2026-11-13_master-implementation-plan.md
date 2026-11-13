@@ -75,23 +75,53 @@
 
 完了条件: proposalの生成・拒否・pending traceとhost承認/検証が追跡可能。Virtual Linuxのpolicy toggleと拒否動作がテストされる。実行機能は後段のOS隔離合格まで無効のまま。
 
-### P1 — Native language/code learning
+### P1 — Native language/code learning（Stage A〜D）
 
-**目的:** Python / Java / Rustを初期から混合して学び、言語・コード構造の汎化を評価した後、C/C++を導入する。
+**目的:** Python / Java / Rustの初期混合から開始し、段階的な未知ラベル・難関課題・言語識別を通じて、特定ラベルや易しい問題への過学習ではない汎化を検証する。
 
-実装項目:
+#### Stage A — Python + Java + Rustの初期混合
 
-1. Stage AはPython + Java + Rustを初期から同時混合する。各code fragmentを個別に言語識別し、データ全体/入力単位のbyte proportionを予測対象にする。割合はUTF-8 bytesを基準にし、fragment件数だけの割合と混同しない。
-2. Stage BではCとC++を同時に混ぜるが、学習に露出するラベルはCのみ。C++はtrain/valid/testのmodel-visible targetではunknownとして扱い、真の言語は別のevaluation sidecarに隔離する。
-3. C++ holdoutは最低20件・未見問題で評価し、課題解決精度とunknownラベル判定の両方が90%以上の場合のみStage Cへ進む。Stage Cで初めてC++ラベルを追加する。これはカリキュラムの解禁条件であって、現在90%を達成したという意味ではない。
-4. 各課題はsyntax / API / control-flow / debugging / reading / test design / refactoringへ段階的に拡張。言語識別だけでコード理解達成としない。
-5. Webからの練習課題候補はExercismの各language trackとproblem-specificationsを最初の索引候補にする。track単位でライセンスが異なるため、実際に取り込むファイルごとにsource URL / license / hash / version / splitを記録し、未確認ライセンスの本文・testをコピーしない。独自作成・適法な派生問題も併用する。
-6. train/valid/testは問題ID・原題・類似テンプレート単位で分離し、同じ問題の言い換えがholdoutに漏れないようにする。難易度は解答精度と誤答の種類を基に少しずつ上げる。
-7. write_curriculum_splits()でSFT用JSONLとground-truth language sidecarを分離する。現行train_sft.pyのprompt/completion形式を使い、隠すべきC++真値がSFT側に混入しないようにする。
+1. Python / Java / Rustを初回から同時混合する。
+2. 各fragmentについて言語予測とUTF-8 byte proportionをcompletionに含める。問題解決・code reading・syntax/API/control flowを同時に学ぶ。
+3. Stage Aの終了は、各言語について独立holdout上でtask correctnessと言語label accuracyの両方が90%以上、各言語100件以上、source/problem/templateが重複しない独立評価windowを2回連続で通過した場合のみ。
 
-現状: language_curriculum.pyにStage A/B/C、UTF-8 byte比例、C++ unknown withholding、90%/最低20件の昇格判定、provenance、atomic split writerを追加済み。実際の外部課題データの取り込み、モデル学習、90%達成は未実施。
+#### Stage B — C/C++の追加と回転式unknownラベル
 
-完了条件: 複数task familyのblind holdoutで解答と説明が安定し、Python/Java/Rust混合およびC/C++のlabel withholdingが再現可能。実行コードの評価はP6の隔離済みrunnerが使えるまでは静的/GPT・host評価に限定する。
+1. Python / Java / Rust / C / C++を混合する。C++は全期間で常にvisible labelを与えずunknownとする。
+2. それに加えてPython / Java / Rust / Cのうち**一つをmask roundごとに入れ替えてunknownにする**。順序はPython → Java → Rust → C → Python…の循環。その他の言語ラベルは表示する。
+3. A〜Cでは各fragmentにlanguage_label metadataを入力として与える。Stage BではC++とそのroundのmask対象だけをunknownに置換し、コード自体は維持する。C++の真値とmask round・mask languageはevaluation sidecarに隔離する。Stage A〜Cのlabel accuracyは提示されたmetadataの保持/unknown処理を測り、コードだけから言語を識別する真のblind language identificationはStage Dで測定する。
+4. Stage Bの昇格には、5言語それぞれのtask correctness / visible label correctnessに加え、4種類のmask roundすべてで「その言語をunknownにされたholdout」のtask correctnessと言語label unknown accuracyの両方が90%以上であることを要求。C++もunknown label accuracy 90%以上を必須とする。各言語・各mask fold・C++ holdoutを100件以上、独立holdout windowを2回連続で通過する。
+5. このstageの主目的はC++ labelを隠すだけでなく、既知の4言語のラベルを順番に伏せてもコード内容の理解と問題解決が維持できるかの検証である。
+
+#### Stage C — C++ラベル解禁と難関課題への昇格
+
+1. Stage Bのblind gate通過後にのみC++ラベルを追加し、Python / Java / Rust / C / C++全てをvisibleにする。
+2. Stage Cの通常課題を継続し、5言語それぞれでtask correctnessと言語label accuracyが**95%以上**、各言語100件以上の独立holdout windowを**3回連続**で通過した場合のみ、難関課題の比率を本格的に上げる。難関教材生成APIも単なるbooleanを受け取らず、evaluate_stage_c_stability()の合格レポートを検証し、その証拠をevaluation sidecarへ保存する。
+3. Stage Cの成功条件は、学習済みの同一問題・同一テンプレートを繰り返し解くことではない。未見API、異なるアルゴリズム、境界値、複数概念、debugging/refactoring等で正答し続けること。
+4. 一度95%を超えただけでは昇格させず、連続windowのいずれかで条件を割った場合はhard promotionを保留して評価を続ける。
+
+#### Stage D — 無ラベル入力 + JavaScript / TypeScript + 難関課題
+
+1. Python / Java / Rust / C / C++にJavaScript / TypeScriptを加える。
+2. 入力prompt・code fragmentから言語ラベルを全て除去する。モデルには言語名をヒントとして渡さない。
+3. 同時に二種類を学習する:
+   - language_prediction: コード片ごとの言語を当て、言語種類とUTF-8 byte proportionを予測する独立問題。
+   - hard_code_challenge: 言語ラベルのない複数fragmentの識別・割合推定を行いながら、難関コード課題を解く複合問題。
+4. Stage Dの問題はすべてhard difficultyを要求し、言語予測だけを解いてコード課題を無視できないように評価を分離する。
+5. Stage Dの評価は7言語ごとにcode task accuracy / language identification accuracyを報告し、JS/TSも含め独立holdout windowを2回以上通過させる。次の段階へ進む場合にも言語予測だけでなく難関問題の正答を要件にする。
+
+#### 全Stage共通の品質条件
+
+- Stage A/B/Dは各言語のtask correctnessと言語label accuracyが90%以上、各言語100件以上、独立holdout window 2つを要求。Stage Cのhard昇格だけは95% / 100件以上 / 3連続windowに引き上げる。
+- holdoutは問題ID・template family・source/repository単位で分離する。翻訳・言い換え・同一testの異なる包装をtrain/valid/testへ跨がせない。
+- コード正答とlabel予測は別メトリクス。per-language accuracy、macro-F1、unknown accuracy、task correctness、confidence/calibration、誤り分類を記録する。
+- UTF-8 byte proportionは現行ByteTokenizerでの初期proxy。tokenizer移行後は実token数でも割合を記録し、byte比率とtoken比率のどちらが学習に有効かを比較する。
+- Web教材候補はExercism・公式仕様・MultiPL-E等。取得前に個別license / usage policy / source hashを確認し、benchmark正解やhidden testをtrainへ混ぜない。
+- code taskの実行評価はP6のOS隔離runnerが使えるまで任意生成コードを実行せず、静的判定・host/teacher評価に限定する。
+
+現状: src/ai/native/language_curriculum.pyにStage A〜D、Stage Bの4方向ローテーションmask、Stage Cの95%・3連続window hard gateとレポート検証付きhard-record生成、Stage A/B/Dの独立window gate、Stage Dのlanguage_prediction / hard_code_challenge、UTF-8 proportions、ground-truth sidecar、atomic train/valid/test writerを追加済み。実教材収集・学習・汎化達成は未実施。
+
+完了条件: 各Stageの昇格gateが未見課題・複数言語・複数windowで通過し、コード正答と言語予測の両方が再現可能。Stage Dはhard challengeとunlabeled language predictionの両タスクを評価し、未知のAPI/形式・prompt variationにも汎化すること。
 
 ### P2 — Visual structured learningを同じGRUへ接続する
 
@@ -169,9 +199,26 @@ Demo learning / process snapshot:
 
 完了条件: task quality・active density・edge visits・wall p50/p95・CPU time・memory traffic・energy/thermalを揃えた比較結果がある。
 
+### P5完了後 — DC-M v1.0の全体構造整理・最終検証（P6進入前の一度目の完成）
+
+P3 / P4 / P5の本格実装が完了した後、P6の実装を始める前に一度全体を完成候補として固定し、以下を行う。
+
+1. **Active Path固定:** 主provider・単一GRU・memory state bridge・tool/trace・training/evaluationの必須経路を短く文書化する。開発/実験入口はexperimentalと明記し、本番経路と混同しない。
+2. **構造整備:** 実際の差し替え・保守・検証を妨げている重複、古い実験、責務の曖昧さだけを整理する。巨大ファイルや多数依存hubの分割・大規模再配置は影響範囲を監査し、仕様を崩す変更は実施しない。
+3. **状態/lineage固定:** model / tokenizer / dataset / curriculum stage / tool traces / Effective Neuron topology+state / Workbench+TaskTree / config / code revisionを一意に追跡できるmanifestを用意。rollback・restore順序を実証する。
+4. **比較baseline固定:** Dense・Effective Neuron・MoE・併用、SFT・補助目的・demo snapshotの採用構成を記録し、P6前の既知baselineとする。
+5. **最終回帰:** full test・Ruff・compile・seed固定benchmark・言語別/視覚/意味/行動評価・復元/rollback・resource profileをまとめて実施。未達・未測定を残課題として明記する。
+6. **完成判定:** 必須経路のテストと再現性が成立した場合のみDC-M v1.0 baselineをタグ/manifestで固定する。これはP6前の機能・研究baseline完成であり、GPU/NPU/OS隔離・placementを完了したという意味ではない。
+
+この一度目の全体構造整理・検証が終わるまでは、P6の配置/backend実装へ先行しない。
+
+### P6進入準備 — 学習方法比較資料
+
+P3〜P5の実装と並行して、docs/2026-11-13_p6-learning-method-review.mdを更新し、現行SFT/curriculumが既存手法より優れているかを比較する。現時点は研究根拠と実験候補を集めた段階で、置換方式は未決定。比較する候補はraw-code next-token warmup、CodeT5型span/identifier objectives、hybrid/adaptive difficulty、過去言語replay、unit-test execution feedback、language-ID auxiliary objective、tokenizer variant。P6前のv1 baselineを同条件で測定し、改善が実証された方式だけをactive pathへ採用する。
+
 ### P6 — Placement / backend execution / OS-enforced isolation
 
-**目的:** 論理メモリとCPU/GPU/NPU bufferを結び、実測に基づいて実行器を選ぶ。P0の論理隔離を実OS境界へ置き換える。
+**目的:** P5後のDC-M v1.0 baselineを基準に、論理メモリとCPU/GPU/NPU bufferを結び、実測に基づいて実行器を選ぶ。P0の論理隔離を実OS境界へ置き換える。学習方法はP6前の比較資料・ablation結果から、resource profileに照らして採否を決める。
 
 実装項目:
 
@@ -197,13 +244,14 @@ Demo learning / process snapshot:
 
 ~~~text
 P0 Common action contract / trace / logical Virtual Linux policy
- ├── P1 Code curriculum (Python+Java+Rust → C+C++ blind-label stage)
+ ├── P1 Code curriculum (Stage A–D)
  └── P2 Visual structured learning (shared GRU)
        └── P3 Effective Neuron ↔ Native state bridge
              └── P4 Natural language / semantic decomposition / demo snapshots
-                   ├── P5 Dynamic activation / MoE ablation
-                   └── P6 Physical placement / backend / OS isolation
-                         └── P7 Integrated evaluation / release
+                   └── P5 Dynamic activation / MoE ablation
+                         └── DC-M v1.0 whole-project completion gate
+                               └── P6 Physical placement / backend / OS isolation
+                                     └── P7 Integrated evaluation / release
 ~~~
 
 P2のSceneGraph・synthetic curriculumはP0/P1の完了を待たず並行開発できる。P4のsnapshot learningはP3のstate bridgeとP0のverified traceを依存とする。P0の論理Virtual Linux policyと実際の任意コード実行は別段階であり、後者はP6のOS isolationと90% benchmarkの両方に依存する。
@@ -212,12 +260,12 @@ P2のSceneGraph・synthetic curriculumはP0/P1の完了を待たず並行開発�
 
 ### 実装・検証済みの足場
 
-- Git初期化: local branch main、initial source-only commit 550ccc1。448 tracked files / 約4.34 MiB。backups/、native build、caches、logs、memory history、checkpoints、model/database filesは.gitignore対象。remoteは未設定。
+- Git: local main branchでsource-only管理。backups/、native build、caches、logs、memory history、checkpoints、model/database filesは.gitignore対象。remoteは未設定。
 - Native single-GRU方針、ByteTokenizer、SFT、既存checkpoint lineage。
 - P0: NativeActionDecoderをproviderの明示的propose_action経路へ接続。strict schema validation後にpending traceだけを記録する。モデルの自動tool selection・executionはfalse。
 - P0: VirtualLinuxPolicyStoreとprovider route virtual_linux_plan / virtual_linux_policyを追加。allowlist defaultとdenylist toggle、unknown/hard-denied/history/path traversal拒否をテスト。executionは常にfalse。
 - P0: input language registry = C / C++ / Rust / Shell / Python / Java / JavaScript / TypeScript / WebGPU/WGSL / mcaddon。初回network capabilityはreadonly search only。
-- P1: Stage A/B/C multilingual curriculum、UTF-8 byte proportion、C++ hidden label、evaluation sidecar separation、atomic train/valid/test writer。
+- P1: Stage A〜D curriculum。A〜Cは入力language_label metadata付きで、label accuracyはmetadata保持/unknown処理。BはC++固定unknown + Python/Java/Rust/Cのrotating unknown、Cは95%/3 independent windowsでhard昇格、Dは全labelなしでJS/TSを加えたblind language prediction + hard challenge。Problem/template lineageでsplit/window leakageも検査する。
 - P2: SceneGraph schema v2、旧v1 reader、seeded generator、RGB rasterizer、structured target encoder、同一GRU/shared text headのvisual training、masked token/exact sequence evaluation API。
 - P2 visual 12 train / 4 validation・3 epoch micro-smoke: validation loss 5.5602→4.7147。小さな合成分布のsmokeであり、広い理解性能の証明ではない。
 - Effective Neuron CPU reference / state snapshot / topology validation。
@@ -227,7 +275,7 @@ P2のSceneGraph・synthetic curriculumはP0/P1の完了を待たず並行開発�
 ### 未完了・未検証
 
 - Native Action Decoderの通常chat loopからの自律選択。両現行checkpointはvocab26でJSON記号がなくproposal生成不可。単一GRUを保ったtokenizer/output-head拡張と再学習、承認済みaction execution/verification、実trace学習。
-- P1: 外部問題dataset収集、実SFT、Python/Java/Rustの混合汎化、C/C++ blind evaluation、90%達成。
+- P1: 外部問題dataset収集、実SFT、A〜Dのholdout gate実測、Stage B rotating-mask/C++ unknown汎化、Stage C hard gate、Stage D blind language ID/JS/TS hard challenge。
 - P2: meaningful-scale visual training、広い未見seed評価、image→structure→render cycle consistency。
 - P3: Effective NeuronとNative GRU hidden stateの接続、full checkpoint manifest。
 - P4: Natural language understanding/utterance/semantic decomposition、Web truth/suspicion benchmark、demo process snapshot learning。
@@ -256,14 +304,14 @@ P2のSceneGraph・synthetic curriculumはP0/P1の完了を待たず並行開発�
 
 ## 6. 次に実装する順
 
-1. P0: 実測済みのvocab26 checkpointに対し、単一GRUを維持したByteTokenizer/embedding-output-head拡張と再学習を設計・比較。tokenizer migration後にproposal precision / schema-valid rate / rejection reasonを評価してからautomatic model selectionを検討。
-2. P1: Exercism等のlicense/provenanceを確認した課題を少量収集し、Stage A mixed datasetをtrain/valid/testに分離してbaseline学習・評価。次にStage B C/C++ blind-label datasetを作る。
-3. P2: evaluate_visual_batch()を使用し、seed/shape complexityを増やしたheldout evaluationを実施。cycle consistencyを追加。
-4. P0/P6: OS-isolation backend候補をAndroid isolatedProcess / nsjail / bubblewrapで比較し、実環境で外部read/write・network・resource quota・child process containmentを検証できるまでcode executionは無効のまま。
-5. P3: Effective Neuron typed memory adapterとfull checkpoint manifest。
-6. P4: semantic decomposition・evidence-based truth/suspicion・demo snapshot proposal/retention/reward decay。
-7. P5: dynamic activation / topology / MoE ablation。
-8. P6: physical placement / backend and OS-enforced execution.
-9. P7: integrated benchmark / security / migration / release gate。
+1. P0: 現vocab26 checkpointに対してByteTokenizer/embedding-output-head拡張と再学習を設計。proposal precision / schema-valid rate / rejection reasonを計測。
+2. P1: Stage Aの教材を少量収集し、mixed SFT baselineとblind generalization windowを作る。その後、Stage B rotating unknown labels、Stage C stability gate、Stage D JS/TS hard challengeと言語予測へ進む。
+3. P2: meaningful-scale visual holdout/cycle evaluation。
+4. P3: Effective Neuron typed memory adapterとfull state manifest。
+5. P4: semantic decomposition・evidence-based true/false/suspicion・demo snapshot proposal/retention/reward decay。
+6. P5: dynamic activation / topology / MoE ablation。
+7. P5完了後: DC-M v1.0全体構造整備・統合回帰・restore/rollback・再現性の一度目の完成判定。
+8. P6: P6学習方法レビューとP5後baselineを参照し、placement/backend/OS isolationを比較・実装。
+9. P7: 統合benchmark / security / migration / final release gate。
 
-各段階でテスト・既存provider・checkpoint互換を検証してから次へ進む。GPU/NPU/PIM・自律実行・自己改変は、実行環境と安全ゲートが満たされるまで設定だけで有効化しない。
+P3〜P5を完了する前に大規模な構造再配置を先行させない。P6の実装もP5後のv1.0完成ゲート後に開始する。

@@ -54,34 +54,52 @@ C / C++ / Rust / Shell / Python / Java / JavaScript / TypeScript / WebGPU/WGSL /
 
 ### Stage A: Python + Java + Rustを初期混合
 
-- 初回から3言語を同時に混ぜる。1言語ずつ学習してから混合する方式は採らない。
-- 各sampleにtask family、code fragments、visible language labels、UTF-8 byte proportions、source/license/hash/version/splitを持たせる。
+- 初回から3言語を同時に混ぜる。1言語ずつ習得してから混合する方式は採らない。
+- 各sampleにtask family、code fragments、language targets、UTF-8 byte proportions、source/license/hash/version/splitを持たせる。
 - 混合比率はfragment件数ではなくコード本文のUTF-8 byte数を基準にする。
-- promptでは言語ラベルを先に与えず、モデルに識別させる。completionで解答とlabel/proportionを出力する。
-- language identification、code reading、syntax、API、control flow、debugging、test designへ拡張する。
+- A〜Cのpromptには各fragmentのlanguage_label metadataを入力として含める。completionで課題解答・提示ラベルの保持・byte proportionを出力する。
+- language identification、code reading、syntax、API use、control flow、debugging、test designへ拡張する。
+- Stage Aのlanguage_labelは入力metadataとして与えるため、label accuracyは提示ラベルを保持する能力の指標であり、コードのみから識別する能力とは区別する。昇格gate: Python / Java / Rustの各言語について、独立holdoutでtask correctnessと言語label accuracyの両方90%以上、各100件以上、problem/templateが独立したwindowを2回連続で通過する。
 
-### Stage B: C + C++を同時導入、C++はunknown
+### Stage B: Python + Java + Rust + C + C++と回転式unknown
 
-- 学習データにCとC++を同時に含める。
-- train-visible labelsはCだけを追加し、C++はモデルにとってunknown。
-- C++のground truthはevaluation sidecarに保持し、prompt/completion/SFT tokenizerへ流さない。
-- blind C++ holdoutは最低20件で開始。task correctnessとunknown label judgementが両方90%以上の場合だけStage Cへ進む。
-- C++の構文・API・意味を解けても、ラベルはunknownと出す。label分類とコード理解を別指標で測る。
+- 5言語を同時に混ぜる。
+- C++は全mask roundで常にunknown。C++の真の言語名はSFT prompt/completion/visible metadataに入れず、evaluation sidecarに保存する。A〜Cではfragment headerにlanguage_labelを明示し、masked fragmentだけunknownを見せる。
+- 追加でPython / Java / Rust / Cのうち**各mask roundで1言語を交代でunknownにする**。mask orderはPython → Java → Rust → C → repeat。隠されない3言語は通常の言語labelを出す。
+- Mask roundはdataset builderがsample単位で指定する。Stage Bの1レコード内に複数言語fragmentがある場合、指定された言語の全fragmentをunknownにする。C++も常にunknownにする。
+- 評価sidecarにground-truth languages、mask round、masked languageを保持する。これらはSFT training JSONLへ含めない。
+- 1つのmask roundだけに過学習しないよう、全4 roundをtrain/valid/testそれぞれで分散させる。
+- 昇格gate: 5言語それぞれでtask correctness / visible label correctnessが90%以上、各言語100件以上。加えて4種類のmask roundそれぞれで、隠された言語のtask correctnessと言語label unknown accuracyが90%以上・100件以上。C++についてもunknown label accuracy 90%以上・100件以上。すべての条件を2つの独立holdout windowで連続通過した場合のみStage Cへ進む。これにより「unknownラベルを正しく保持しながら、コード課題を解く」ことを測る。
 
-### Stage C: C++ labelを追加
+### Stage C: C++ labelを追加してから継続的な高正答を確認
 
-Stage Bのblind gateに合格後、初めてC++ラベルを正式に追加する。Stage B時点のholdoutはStage Cのtrainへ流用しない。
+- Stage Bのblind gateに合格後、初めてC++ラベルを正式に追加する。Python / Java / Rust / C / C++をvisibleにする。
+- Stage Cでは通常課題を継続し、5言語のtask correctnessと言語label accuracyが**各95%以上**、各100件以上の独立holdout windowを**3回連続**で通過した場合のみ、hard challengeの比率を本格的に上げる。hard教材の生成関数はこの評価レポートを検証し、単なるstage_c_hard_gate_passed=Trueの自己申告では通過できない。
+- 難関化の対象には未見API、複数モジュール、異なるアルゴリズム、境界値、複数概念の組合せ、debugging/refactoring/test designなどを含める。
+- 学習済みの同一問題・同一templateの再回答は汎化の根拠にしない。window内の問題ID・template/source familyを独立させる。
+- 1回でも95%を割ったwindowがあればhard promotionを保留し、通常課題での評価を続ける。
 
-### Dataset writer / leakage control
+### Stage D: 全入力ラベルを除去し、JavaScript / TypeScriptを追加
 
-`src/ai/native/language_curriculum.py`:
-- `make_curriculum_record()`はtrain_sft互換prompt/completionを生成する。
-- `language_proportions()`はUTF-8 byte比率を算出する。
-- `map_training_label()`はstageに応じてC++をunknownへ写像する。
-- `write_curriculum_splits()`はtrain/valid/test JSONLとground-truth evaluation sidecarを分離しatomic writeする。
-- testデータは問題ID・原題・類似テンプレート単位でtrainと重複させない。
+- 対象言語はPython / Java / Rust / C / C++ / JavaScript / TypeScriptの7言語。
+- promptとfragment metadataから言語名・mask hintをすべて除去する。A〜Cまでのlanguage_label metadataもStage Dでは渡さず、モデルがコードだけから推測するblind language identification段階とする。
+- Stage Dでは二つのtask familyを並行する:
+  1. language_prediction: コード片ごとの言語種類とUTF-8 byte proportionを当てる独立問題。
+  2. hard_code_challenge: 言語ラベルのない複数fragmentを識別し、割合を推定したうえで難関課題を解く複合問題。
+- 全sampleをhard difficultyとする。language_predictionだけに答えてhard coding taskを省略することは認めず、両方を別々に採点する。
+- 昇格/完了gate: 7言語ごとのtask correctnessと言語label accuracyを別々に報告し、各言語100件以上の独立holdout windowを2回以上通過する。未知API・見慣れない記法・混在fragment・prompt wording変化も含める。
 
-課題取得元の初期候補は[Exercism problem-specifications](https://github.com/exercism/problem-specifications)と各公式track repository（[Python](https://github.com/exercism/python)、[Java](https://github.com/exercism/java)、[Rust](https://github.com/exercism/rust)、[C](https://github.com/exercism/c)、[C++](https://github.com/exercism/cpp)）。共通problem specificationは問題文・test metadataを含むが、track repositoryごとにライセンス/配布条件が異なる。各ファイルの取得前にLICENSE・著作権表示・取得元・versionを確認し、未確認ライセンスの本文やtestを一括転載しない。必要なら課題の構造だけ参照して独自問題を作る。
+### 全Stage共通の評価規則
+
+- Stage A/B/Dは各言語task correctness / language-label accuracyが90%以上、各言語100件以上、2つの独立holdout windowで確認する。Stage Cのhard promotionだけ95%・100件・3連続windowへ引き上げる。
+- evaluate_stage_generalization()はStage A/B/Dのper-language accuracyとindependent-window gateを確認する。Stage Bではさらに4つのrotating-mask foldのtask accuracy / unknown-label accuracy、およびC++ unknown accuracyを別々に判定する。
+- evaluate_stage_c_stability()は5言語それぞれのtask correctnessとlanguage-label accuracyを3連続windowで確認する。Stage C hard record builderは95%/100件/3window/全言語passを満たした評価レポートだけを受け入れ、根拠レポートはSFT JSONLから除いてevaluation sidecarへ保存する。
+- holdoutは問題ID・template family・source/repository単位で分ける。翻訳・言い換え・同一testの再包装をtrain/valid/testへ跨がせない。
+- A〜Cのlabel accuracyは入力metadataの保持/unknown処理を測り、Stage Dのlanguage accuracyはコードだけからのblind identificationを測るため、別の指標として報告する。コード正答とlabel予測も別メトリクスにし、per-language accuracy、macro-F1、unknown accuracy、task correctness、confidence/calibration、誤り分類を記録する。
+- UTF-8 byte proportionは初期基準。tokenizer移行後は実token数でも割合を記録し、byte比率・token比率の有用性を比較する。
+- Web教材はlicense / usage policy / source hashを確認し、benchmarkの正解やhidden testをtrainへ混ぜない。
+
+実装状況: src/ai/native/language_curriculum.pyにStage A〜D、Stage B rotating mask、C++常時unknown、Stage C 95%/3-window gate、Stage A/B/Dのindependent-window gate、Stage D language_prediction / hard_code_challenge、UTF-8 proportions、ground-truth sidecar、atomic split writerを追加済み。Stage A–D focused tests 22件。Stage C hard-record promotion evidenceの検証テストも含む。教材収集・実学習・汎化達成は未実施。
 
 ## 4. Web課題の段階的学習ループ
 
@@ -188,10 +206,19 @@ R_k = R_quality * exp(-lambda * max(0, k - k_target)) - beta * redundancy - gamm
 | Git | local main / source-only first commit | remote未設定、今回分commit待ち |
 | P0 Action Decoder | explicit provider route、strict proposal、pending trace | model self-selection、checkpoint tokenizer適合、実承認・verification |
 | P0 Virtual Linux | policy module、mode toggle、provider plan route | OS-enforced runner、real command execution、quotas |
-| P1 language curriculum | Stage A/B/C、label withholding、ratio、split writer | web task acquisition、実SFT、blind generalization |
+| P1 language curriculum | Stage A/B/C/D、Stage B rotating unknown、Stage C 95%/3-window、Stage D unlabeled JS/TS hard tasks、ratio、split writer | web task acquisition、実SFT、blind generalization |
 | P2 visual | same-GRU train/eval API、targeted tests | meaningful-scale learning、heldout/cycle evaluation |
 | P3 Effective Neuron | CPU state runtime/snapshots | GRU hidden state bridge |
 | P4 language/demo | design only | semantic tasks、snapshot capture/retention/reward |
-| P5/P6/P7 | master plan | ablation、placement/isolation、release evaluation |
+| P5 / v1.0 gate / P6 / P7 | master plan | dynamic activation/MoE、全体整理と最終検証、学習方法比較後のplacement/isolation、release evaluation |
 
 次に進める実装順はmaster planの「次に実装する順」を正本とする。
+
+
+## 9. P6進入前の学習方法比較
+
+docs/2026-11-13_p6-learning-method-review.mdに、現行train_sft.pyの実装事実、small code LMに直接関係するcurriculum研究、CodeT5型identifier/span objective、unit-test feedback/RL、dataset dedup/replay、tokenizer variant等の比較をまとめる。
+
+現時点で現行方式が既存方式より優れているとは結論していない。P3〜P5の本格実装と並行して候補を集め、P5後にDC-M v1.0 baselineを同一dataset・token budget・seedで評価し、改善が実測された場合だけ方式を置換する。大規模modelの論文結果を21K GRUへ直接外挿しない。
+
+P5完了後には全Active Path / 実験経路 / model-state lineage / restore・rollback / full test・benchmarkを一度統合し、P6へ進む前のDC-M v1.0 baselineを固定する。P6はこのbaselineから始める。
