@@ -7,6 +7,7 @@ import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.file.Files
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -52,7 +53,7 @@ class QnnRuntimeArchiveTest {
     fun importsOnlyTheFiveRequiredSm8850RuntimeLibraries() {
         val entries = validEntries()
         val archive = createArchive(entries)
-        val target = createTempDir(prefix = "dcm01-qnn-target-")
+        val target = Files.createTempDirectory("dcm01-qnn-target-").toFile()
         try {
             val manifest = QnnRuntimeArchive.importArchive(
                 ByteArrayInputStream(archive),
@@ -79,7 +80,7 @@ class QnnRuntimeArchiveTest {
 
     @Test
     fun rejectsAnArchiveWithMissingRuntimeLibrariesWithoutReplacingExistingRuntime() {
-        val target = createTempDir(prefix = "dcm01-qnn-target-")
+        val target = Files.createTempDirectory("dcm01-qnn-target-").toFile()
         try {
             File(target, "previous-runtime.marker").writeText("keep")
             val entries = validEntries().toMutableMap()
@@ -104,7 +105,7 @@ class QnnRuntimeArchiveTest {
 
     @Test
     fun rejectsAHexagonSkeletonWithTheWrongElfClass() {
-        val target = createTempDir(prefix = "dcm01-qnn-target-")
+        val target = Files.createTempDirectory("dcm01-qnn-target-").toFile()
         try {
             val entries = validEntries().toMutableMap()
             val path = entries.keys.first { it.endsWith("libQnnHtpV81Skel.so") }
@@ -126,7 +127,7 @@ class QnnRuntimeArchiveTest {
 
     @Test
     fun rejectsExtraEntriesOutsideTheMinimalRuntimeBundle() {
-        val target = createTempDir(prefix = "dcm01-qnn-target-")
+        val target = Files.createTempDirectory("dcm01-qnn-target-").toFile()
         try {
             val entries = validEntries().toMutableMap()
             entries["qairt/${QnnRuntimeArchive.QAIRT_VERSION}/unexpected.txt"] = byteArrayOf(1)
@@ -147,7 +148,7 @@ class QnnRuntimeArchiveTest {
 
     @Test
     fun rejectsAnArchiveForAnotherQairtVersion() {
-        val target = createTempDir(prefix = "dcm01-qnn-target-")
+        val target = Files.createTempDirectory("dcm01-qnn-target-").toFile()
         try {
             val entries = validEntries().mapKeys { (name, _) ->
                 name.replace(QnnRuntimeArchive.QAIRT_VERSION, "2.47.0.260601")
@@ -169,7 +170,7 @@ class QnnRuntimeArchiveTest {
 
     @Test
     fun rejectsAnAarch64LibraryWithTheWrongElfMachine() {
-        val target = createTempDir(prefix = "dcm01-qnn-target-")
+        val target = Files.createTempDirectory("dcm01-qnn-target-").toFile()
         try {
             val entries = validEntries().toMutableMap()
             val path = entries.keys.first { it.endsWith("libQnnHtp.so") }
