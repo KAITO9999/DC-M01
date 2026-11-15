@@ -12,8 +12,8 @@ android {
         applicationId = "org.dcm01.openclsidecar"
         minSdk = 31
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
 
         ndk {
             abiFilters += "arm64-v8a"
@@ -53,4 +53,8 @@ kotlin {
 
 dependencies {
     implementation("com.google.ai.edge.litert:litert:2.3.2")
+    implementation("com.google.ai.edge.litert:litert-gpu:2.3.2")
+    implementation("com.google.ai.edge.litert:litert-npu-runtime-qualcomm:2.3.2")
+
+    testImplementation("junit:junit:4.13.2")
 }

@@ -2,6 +2,8 @@
 #include <array>
 #include <atomic>
 #include <cerrno>
+#include <jni.h>
+#include <stdlib.h>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -708,4 +710,17 @@ int Java_org_dcm01_openclsidecar_NativeBridge_nativeRunServer(
 extern "C" __attribute__((visibility("default")))
 void Java_org_dcm01_openclsidecar_NativeBridge_nativeStopServer(void*, void*) {
     stop_server();
+}
+
+extern "C" __attribute__((visibility("default")))
+jint Java_org_dcm01_openclsidecar_NativeBridge_nativeConfigureQnnRuntime(
+    JNIEnv* environment, jobject, jstring runtime_directory
+) {
+    if (runtime_directory == nullptr) return EINVAL;
+    const char* directory = environment->GetStringUTFChars(runtime_directory, nullptr);
+    if (directory == nullptr) return ENOMEM;
+    const int result = ::setenv("ADSP_LIBRARY_PATH", directory, 1);
+    const int error = result == 0 ? 0 : errno;
+    environment->ReleaseStringUTFChars(runtime_directory, directory);
+    return static_cast<jint>(error);
 }

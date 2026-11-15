@@ -8,6 +8,9 @@ from src.foundations.compute.litert_npu_sidecar import (
     MAGIC,
     OP_PROBE,
     OP_RUN,
+    OP_RUN_CPU,
+    OP_RUN_GPU,
+    OP_RUN_NPU_PROFILE,
     OP_THERMAL,
     VERSION,
     LiteRTNpuSidecarClient,
@@ -76,7 +79,7 @@ class LiteRTNpuSidecarClientTests(unittest.TestCase):
             "npu_device_supported": True,
             "npu_library_ready": True,
             "npu_available": True,
-            "available_accelerators": ["CPU", "GPU", "NPU"],
+            "available_accelerators": ["CPU", "NPU"],
             "hardware_execution_fully_confirmed": False,
         }).encode()
         client, worker = self._client_request(OP_PROBE, payload)
@@ -111,6 +114,34 @@ class LiteRTNpuSidecarClientTests(unittest.TestCase):
         self.assertEqual(self.request_payload[8:18], b"test-model")
         self.assertEqual(struct.unpack(">2f", self.request_payload[18:]), (3.0, 4.0))
         self.assertEqual(result, [1.5, 2.5])
+
+    def test_infer_can_request_gpu_without_silent_npu_fallback(self):
+        client, worker = self._client_request(OP_RUN_GPU, struct.pack(">2f", 1.5, 2.5))
+        result = client.infer(b"test-model", [3.0, 4.0], accelerator="GPU")
+        worker.join(timeout=2)
+        self.assertEqual(result, [1.5, 2.5])
+
+    def test_infer_can_request_cpu_without_silent_npu_fallback(self):
+        client, worker = self._client_request(OP_RUN_CPU, struct.pack(">2f", 1.5, 2.5))
+        result = client.infer(b"test-model", [3.0, 4.0], accelerator="CPU")
+        worker.join(timeout=2)
+        self.assertEqual(result, [1.5, 2.5])
+
+    def test_npu_profile_request_uses_optrace_operation(self):
+        client, worker = self._client_request(OP_RUN_NPU_PROFILE, struct.pack(">1f", 1.5))
+        result = client.infer(b"test-model", [3.0], profile=True)
+        worker.join(timeout=2)
+        self.assertEqual(result, [1.5])
+
+    def test_rejects_profile_mode_for_gpu_or_cpu(self):
+        client = LiteRTNpuSidecarClient(socket_factory=lambda *_args: None)
+        with self.assertRaisesRegex(ValueError, "only for NPU"):
+            client.infer(b"model", [1.0], accelerator="GPU", profile=True)
+
+    def test_rejects_unknown_accelerator(self):
+        client = LiteRTNpuSidecarClient(socket_factory=lambda *_args: None)
+        with self.assertRaisesRegex(ValueError, "NPU, GPU, or CPU"):
+            client.infer(b"model", [1.0], accelerator="AUTO")
 
     def test_server_errors_are_not_silently_fallbacked(self):
         client, worker = self._client_request(OP_RUN, b"NPU unavailable", status=-2)

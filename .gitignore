@@ -80,3 +80,10 @@ logs/experiments/stage_a_code_smoke_char/
 /configs/experiments/stage_a_code_target*.json
 /configs/experiments/hnet_lite_code_warmup.json
 /configs/experiments/generation_policy_head_v1.json
+
+# Qualcomm QAIRT runtime binaries are user-supplied and must not enter Git.
+android/opencl-sidecar/app/src/main/jniLibs/arm64-v8a/libQnn*.so
+
+# Local in-progress work cache; remove after physical validation.
+WORK.md
+RESEARCH.md

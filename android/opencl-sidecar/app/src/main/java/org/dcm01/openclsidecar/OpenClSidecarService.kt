@@ -34,7 +34,7 @@ class OpenClSidecarService : Service() {
             return START_NOT_STICKY
         }
 
-        npuSidecar = LiteRTNpuSidecar(this, termuxUid).also { it.start() }
+        npuSidecar = LiteRTNpuSidecar(this, termuxUid, bridge).also { it.start() }
         serverThread = Thread({
             val result = bridge.nativeRunServer(termuxUid)
             Log.i(TAG, "OpenCL GPU sidecar stopped with native status=$result")
@@ -61,7 +61,7 @@ class OpenClSidecarService : Service() {
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "DC-M01 Local Accelerators", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL_ID, "DC-M01 Local Accelerators", NotificationManager.IMPORTANCE_LOW),
             )
         }
         val openIntent = PendingIntent.getActivity(

@@ -3,6 +3,7 @@ package org.dcm01.openclsidecar
 import android.content.Context
 import android.net.LocalServerSocket
 import android.net.LocalSocket
+import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
@@ -10,6 +11,8 @@ import com.google.ai.edge.litert.Accelerator
 import com.google.ai.edge.litert.BuiltinNpuAcceleratorProvider
 import com.google.ai.edge.litert.CompiledModel
 import com.google.ai.edge.litert.Environment
+import com.google.ai.edge.litert.TensorBuffer
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -18,11 +21,13 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
+import java.util.LinkedHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal class LiteRTNpuSidecar(
     private val context: Context,
     private val allowedUid: Int,
+    private val nativeBridge: NativeBridge,
 ) {
     @Volatile private var server: LocalServerSocket? = null
     @Volatile private var worker: Thread? = null
@@ -30,14 +35,27 @@ internal class LiteRTNpuSidecar(
     @Volatile private var npuProvider: BuiltinNpuAcceleratorProvider? = null
     @Volatile private var thermalCache: String? = null
     @Volatile private var thermalCacheAtMs: Long = 0L
+    @Volatile private var lastExecution = JSONObject().put("state", "not_run")
+    @Volatile private var preparedRuntimeDirectory: String? = null
     private val running = AtomicBoolean(false)
     private val thermalLock = Any()
+    private val modelSessionLock = Any()
+    private val modelSessions = LinkedHashMap<String, ModelSession>(4, 0.75f, true)
 
     val isRunning: Boolean
         get() = running.get() && worker?.isAlive == true
 
     fun start() {
         if (!running.compareAndSet(false, true)) return
+        val runtimeDirectory = if (QnnRuntimeImporter.hasCompleteRuntime(context)) {
+            QnnRuntimeImporter.runtimeDirectory(context)
+        } else {
+            File(context.applicationInfo.nativeLibraryDir)
+        }
+        val configureStatus = nativeBridge.nativeConfigureQnnRuntime(runtimeDirectory.absolutePath)
+        if (configureStatus != 0) {
+            Log.w(TAG, "Could not set ADSP_LIBRARY_PATH; native status=$configureStatus")
+        }
         worker = Thread({ serve() }, "dcm01-litert-npu-sidecar").also { it.start() }
     }
 
@@ -47,16 +65,11 @@ internal class LiteRTNpuSidecar(
             server?.close()
         } catch (_: IOException) {
         }
-        worker?.join(1500)
+        val activeWorker = worker
+        activeWorker?.join(1500)
+        if (activeWorker?.isAlive != true) closeRuntimeResources()
         worker = null
         server = null
-        try {
-            environment?.close()
-        } catch (error: Exception) {
-            Log.w(TAG, "LiteRT environment cleanup failed", error)
-        }
-        environment = null
-        npuProvider = null
     }
 
     private fun serve() {
@@ -78,6 +91,29 @@ internal class LiteRTNpuSidecar(
         } finally {
             running.set(false)
             server = null
+            closeRuntimeResources()
+        }
+    }
+
+    private fun closeRuntimeResources() {
+        synchronized(modelSessionLock) {
+            modelSessions.values.forEach { session ->
+                try {
+                    session.close()
+                } catch (error: Exception) {
+                    Log.w(TAG, "LiteRT model session cleanup failed", error)
+                }
+            }
+            modelSessions.clear()
+        }
+        synchronized(this) {
+            try {
+                environment?.close()
+            } catch (error: Exception) {
+                Log.w(TAG, "LiteRT environment cleanup failed", error)
+            }
+            environment = null
+            npuProvider = null
         }
     }
 
@@ -94,7 +130,7 @@ internal class LiteRTNpuSidecar(
             val operation = input.readUnsignedShort()
             val payloadSize = input.readInt()
             if (magic != MAGIC || version != VERSION || payloadSize !in 0..MAX_FRAME_BYTES) {
-                writeResponse(output, -1, "invalid NPU request header or frame size".toByteArray())
+                writeResponse(output, -1, "invalid accelerator request header or frame size".toByteArray())
                 return
             }
             val payload = ByteArray(payloadSize)
@@ -107,10 +143,10 @@ internal class LiteRTNpuSidecar(
                     }
                     writeResponse(output, 0, probe().toByteArray(Charsets.UTF_8))
                 }
-                OP_RUN -> {
-                    val result = runModel(payload)
-                    writeResponse(output, 0, result)
-                }
+                OP_RUN -> writeResponse(output, 0, runModel(payload, Accelerator.NPU))
+                OP_RUN_NPU_PROFILE -> writeResponse(output, 0, runModel(payload, Accelerator.NPU, profile = true))
+                OP_RUN_GPU -> writeResponse(output, 0, runModel(payload, Accelerator.GPU))
+                OP_RUN_CPU -> writeResponse(output, 0, runModel(payload, Accelerator.CPU))
                 OP_THERMAL -> {
                     if (payload.isNotEmpty()) {
                         writeResponse(output, -1, "thermal snapshot operation does not accept a payload".toByteArray())
@@ -139,59 +175,197 @@ internal class LiteRTNpuSidecar(
     private fun getEnvironment(): Environment {
         environment?.let { return it }
         return synchronized(this) {
-            environment ?: Environment.create(
-                context,
-                getProvider(),
-                emptyMap(),
-                true,
-            ).also { environment = it }
+            environment ?: run {
+                val libraryDirectory = QnnRuntimeImporter.runtimeDirectory(context).absolutePath
+                Environment.create(
+                    context,
+                    mapOf(
+                        Environment.Option.DispatchLibraryDir to libraryDirectory,
+                        Environment.Option.CompilerPluginLibraryDir to libraryDirectory,
+                    ),
+                    true,
+                ).also { environment = it }
+            }
+        }
+    }
+
+    private fun nativeLibraryNames(): Set<String> {
+        return sequenceOf(
+            File(context.applicationInfo.nativeLibraryDir),
+            QnnRuntimeImporter.runtimeDirectory(context),
+        ).flatMap { directory -> directory.listFiles().orEmpty().asSequence() }
+            .filter { it.isFile && it.name.endsWith(".so") }
+            .map { it.name }
+            .toSet()
+    }
+
+    private fun prepareQnnRuntimeLibraries() {
+        val arch = QualcommNpuRuntimePolicy.hexagonArch(Build.SOC_MODEL.orEmpty())
+        check(arch == QnnRuntimeArchive.HEXAGON_ARCH) {
+            "this APK's Qualcomm runtime bundle is limited to SM8850 / Hexagon v81"
+        }
+        val runtimeDirectory = QnnRuntimeImporter.runtimeDirectory(context)
+        val missing = QnnRuntimeImporter.missingRuntimeItems(context)
+        check(missing.isEmpty()) {
+            "Qualcomm QAIRT runtime is incomplete: ${missing.joinToString()}"
+        }
+
+        // Keep the dispatch/compiler plugins and QNN host libraries in one directory. LiteRT's
+        // Qualcomm loader searches its configured shared-library directory before LD_LIBRARY_PATH.
+        val packagedDirectory = File(context.applicationInfo.nativeLibraryDir)
+        if (preparedRuntimeDirectory != runtimeDirectory.absolutePath) {
+            listOf(
+                "libLiteRtDispatch_Qualcomm.so",
+                "libLiteRtCompilerPlugin_Qualcomm.so",
+            ).forEach { name ->
+                val source = File(packagedDirectory, name)
+                check(source.isFile) { "LiteRT Qualcomm plugin is missing from this APK: $name" }
+                source.copyTo(File(runtimeDirectory, name), overwrite = true)
+            }
+            preparedRuntimeDirectory = runtimeDirectory.absolutePath
+        }
+
+        val configureStatus = nativeBridge.nativeConfigureQnnRuntime(runtimeDirectory.absolutePath)
+        check(configureStatus == 0) {
+            "could not configure ADSP_LIBRARY_PATH; native status=$configureStatus"
         }
     }
 
     private fun probe(): String {
-        var deviceSupported = false
-        var libraryReady = false
-        return try {
-            val provider = getProvider()
-            deviceSupported = provider.isDeviceSupported()
-            libraryReady = provider.isLibraryReady()
-            if (!deviceSupported || !libraryReady) {
-                return JSONObject()
-                    .put("backend", "LiteRT")
-                    .put("requested_accelerator", "NPU")
-                    .put("npu_device_supported", deviceSupported)
-                    .put("npu_library_ready", libraryReady)
-                    .put("npu_available", false)
-                    .put("available_accelerators", emptyList<String>())
-                    .put("runtime", "standalone_litert_compiled_model")
-                    .put("cpu_gpu_fallback", false)
-                    .put("hardware_execution_fully_confirmed", false)
-                    .put("error", if (!deviceSupported) "device is not supported by the bundled NPU provider" else "NPU runtime libraries are not installed in this APK")
-                    .toString()
+        var providerDeviceSupported = false
+        var providerLibraryReady = false
+        val socModel = Build.SOC_MODEL.orEmpty()
+        val hexagonArch = QualcommNpuRuntimePolicy.hexagonArch(socModel)
+        val deviceSupported = hexagonArch == QnnRuntimeArchive.HEXAGON_ARCH
+        val presentLibraries = nativeLibraryNames()
+        val missingLibraries = if (hexagonArch == null) {
+            setOf("unsupported Qualcomm SoC")
+        } else {
+            QnnRuntimeImporter.missingLibraries(context)
+        }
+        val missingRuntimeItems = if (hexagonArch == null) {
+            missingLibraries
+        } else {
+            QnnRuntimeImporter.missingRuntimeItems(context)
+        }
+        val qnnRuntimeFilesReady = missingRuntimeItems.isEmpty() && hexagonArch != null
+        val gpuPluginPackaged = "libLiteRtClGlAccelerator.so" in presentLibraries
+        var npuAcceleratorListed = false
+        var environmentError: String? = null
+        var runtimeLoadError: String? = null
+        if (qnnRuntimeFilesReady) {
+            try {
+                prepareQnnRuntimeLibraries()
+            } catch (error: Exception) {
+                runtimeLoadError = (error.message ?: error.javaClass.simpleName).take(512)
             }
-            val accelerators = getEnvironment().getAvailableAccelerators()
-            JSONObject()
+        }
+
+        try {
+            val provider = getProvider()
+            providerDeviceSupported = runCatching { provider.isDeviceSupported() }.getOrDefault(false)
+            providerLibraryReady = provider.isLibraryReady()
+            val qnnRuntimeReady = QualcommNpuRuntimePolicy.isReady(
+                deviceSupported = deviceSupported,
+                providerLibraryReady = providerLibraryReady,
+                hexagonArch = hexagonArch,
+                missingLibraries = missingRuntimeItems,
+            ) && runtimeLoadError == null
+            if (qnnRuntimeReady) {
+                try {
+                    npuAcceleratorListed = getEnvironment()
+                        .getAvailableAccelerators()
+                        .contains(Accelerator.NPU)
+                } catch (error: Exception) {
+                    environmentError = (error.message ?: error.javaClass.simpleName).take(512)
+                }
+            }
+
+            val executionSnapshot = JSONObject(lastExecution.toString())
+            val npuAvailable = qnnRuntimeReady && npuAcceleratorListed
+            val available = JSONArray().put("CPU")
+            if (npuAvailable) available.put("NPU")
+            val result = JSONObject()
                 .put("backend", "LiteRT")
+                .put("runtime", "standalone_litert_compiled_model")
+                .put("runtime_version", LITERT_VERSION)
+                .put("soc_model", socModel)
+                .put("device_model", Build.MODEL.orEmpty())
+                .put("hardware", Build.HARDWARE.orEmpty())
+                .put("android_sdk", Build.VERSION.SDK_INT)
+                .put("primary_abi", Build.SUPPORTED_ABIS.firstOrNull().orEmpty())
+                .put("npu_backend_family", "qualcomm_qnn_htp")
+                .put("hexagon_arch", hexagonArch ?: JSONObject.NULL)
                 .put("requested_accelerator", "NPU")
                 .put("npu_device_supported", deviceSupported)
-                .put("npu_library_ready", libraryReady)
-                .put("npu_available", accelerators.contains(Accelerator.NPU))
-                .put("available_accelerators", accelerators.map { it.toString() })
-                .put("runtime", "standalone_litert_compiled_model")
+                .put("npu_provider_device_supported", providerDeviceSupported)
+                .put("npu_library_ready", providerLibraryReady)
+                .put("qnn_runtime_files_ready", qnnRuntimeFilesReady)
+                .put("qnn_runtime_ready", qnnRuntimeReady)
+                .put("qnn_runtime_load_error", runtimeLoadError ?: JSONObject.NULL)
+                .put("npu_available", npuAvailable)
+                .put("npu_accelerator_listed", npuAcceleratorListed)
+                .put("qnn_runtime_libraries_missing", JSONArray(missingLibraries.toList()))
+                .put("qnn_runtime_items_missing", JSONArray(missingRuntimeItems.toList()))
+                .put("gpu_plugin_packaged", gpuPluginPackaged)
+                .put("cpu_available", true)
+                .put("available_accelerators", available)
+                .put("availability_scope", "NPU runtime enumeration; GPU plugin packaging only until explicit inference; CPU baseline")
                 .put("cpu_gpu_fallback", false)
-                .put("hardware_execution_fully_confirmed", false)
-                .toString()
+                .put(
+                    "hardware_execution_fully_confirmed",
+                    executionSnapshot.optBoolean("hardware_execution_fully_confirmed", false),
+                )
+                .put(
+                    "npu_execution_fully_confirmed",
+                    executionSnapshot.optBoolean("npu_execution_confirmed", false),
+                )
+                .put(
+                    "gpu_execution_fully_confirmed",
+                    executionSnapshot.optBoolean("gpu_execution_confirmed", false),
+                )
+                .put("last_execution", executionSnapshot)
+
+            if (!npuAvailable) {
+                val reason = when {
+                    runtimeLoadError != null -> runtimeLoadError
+                    hexagonArch == null -> "unsupported Qualcomm SoC; SOC_MODEL=$socModel"
+                    !providerLibraryReady -> "LiteRT Qualcomm compiler/dispatch plugin is not ready"
+                    missingRuntimeItems.isNotEmpty() -> "QAIRT runtime items are missing: ${missingRuntimeItems.joinToString()}"
+                    !npuAcceleratorListed -> environmentError ?: "LiteRT did not list the NPU accelerator"
+                    else -> "NPU runtime is not ready"
+                }
+                result.put("npu_error", reason)
+            }
+            if (environmentError != null) result.put("environment_error", environmentError)
+            return result.toString()
         } catch (error: Exception) {
-            JSONObject()
+            return JSONObject()
                 .put("backend", "LiteRT")
-                .put("requested_accelerator", "NPU")
-                .put("npu_device_supported", deviceSupported)
-                .put("npu_library_ready", libraryReady)
-                .put("npu_available", false)
-                .put("available_accelerators", emptyList<String>())
                 .put("runtime", "standalone_litert_compiled_model")
-                .put("cpu_gpu_fallback", false)
+                .put("runtime_version", LITERT_VERSION)
+                .put("soc_model", socModel)
+                .put("device_model", Build.MODEL.orEmpty())
+                .put("hardware", Build.HARDWARE.orEmpty())
+                .put("android_sdk", Build.VERSION.SDK_INT)
+                .put("primary_abi", Build.SUPPORTED_ABIS.firstOrNull().orEmpty())
+                .put("npu_backend_family", "qualcomm_qnn_htp")
+                .put("hexagon_arch", hexagonArch ?: JSONObject.NULL)
+                .put("npu_device_supported", deviceSupported)
+                .put("npu_provider_device_supported", providerDeviceSupported)
+                .put("npu_library_ready", providerLibraryReady)
+                .put("qnn_runtime_files_ready", qnnRuntimeFilesReady)
+                .put("qnn_runtime_ready", false)
+                .put("qnn_runtime_load_error", runtimeLoadError ?: JSONObject.NULL)
+                .put("npu_available", false)
+                .put("qnn_runtime_libraries_missing", JSONArray(missingLibraries.toList()))
+                .put("qnn_runtime_items_missing", JSONArray(missingRuntimeItems.toList()))
+                .put("gpu_plugin_packaged", gpuPluginPackaged)
+                .put("cpu_available", true)
+                .put("available_accelerators", JSONArray().put("CPU"))
                 .put("hardware_execution_fully_confirmed", false)
+                .put("npu_execution_fully_confirmed", false)
+                .put("gpu_execution_fully_confirmed", false)
                 .put("error", (error.message ?: error.javaClass.simpleName).take(512))
                 .toString()
         }
@@ -231,71 +405,249 @@ internal class LiteRTNpuSidecar(
         else -> "unknown"
     }
 
-    private fun runModel(payload: ByteArray): ByteArray {
-        if (payload.size < 8) throw IllegalArgumentException("NPU inference payload is truncated")
+    private fun runModel(
+        payload: ByteArray,
+        accelerator: Accelerator,
+        profile: Boolean = false,
+    ): ByteArray {
+        if (payload.size < 8) throw IllegalArgumentException("inference payload is truncated")
         val header = ByteBuffer.wrap(payload).order(ByteOrder.BIG_ENDIAN)
         val modelSize = header.int
         val inputCount = header.int
         if (modelSize !in 1..MAX_MODEL_BYTES || inputCount !in 1..MAX_TENSOR_ELEMENTS) {
-            throw IllegalArgumentException("NPU model or tensor size is outside the supported bound")
+            throw IllegalArgumentException("model or tensor size is outside the supported bound")
         }
         val expected = 8L + modelSize.toLong() + inputCount.toLong() * Float.SIZE_BYTES
         if (expected != payload.size.toLong()) {
-            throw IllegalArgumentException("NPU inference payload size does not match its dimensions")
+            throw IllegalArgumentException("inference payload size does not match its dimensions")
         }
         val modelBytes = ByteArray(modelSize)
         header.get(modelBytes)
         val inputValues = FloatArray(inputCount) { header.getFloat() }
         if (inputValues.any { !it.isFinite() }) {
-            throw IllegalArgumentException("NPU input tensor must contain only finite float32 values")
+            throw IllegalArgumentException("input tensor must contain only finite float32 values")
         }
 
-        val runtime = getEnvironment()
-        if (!runtime.getAvailableAccelerators().contains(Accelerator.NPU)) {
-            throw IllegalStateException("LiteRT does not expose an NPU backend; vendor runtime libraries may be unavailable")
-        }
-
-        val digest = MessageDigest.getInstance("SHA-256").digest(modelBytes)
+        val modelDigest = MessageDigest.getInstance("SHA-256").digest(modelBytes)
             .joinToString("") { "%02x".format(it.toInt() and 0xff) }
-        val modelFile = File(context.cacheDir, "dcm01-npu-$digest.tflite")
+        val sessionKey = "${accelerator.name}:${if (profile) "profile" else "normal"}:$modelDigest"
+        val initStartedAt = SystemClock.elapsedRealtimeNanos()
+
+        return try {
+            synchronized(modelSessionLock) {
+                val existing = modelSessions[sessionKey]
+                val (session, created) = if (existing != null) {
+                    existing to false
+                } else {
+                    createModelSession(
+                        sessionKey = sessionKey,
+                        modelDigest = modelDigest,
+                        modelBytes = modelBytes,
+                        accelerator = accelerator,
+                        profile = profile,
+                    ).also { modelSessions[sessionKey] = it }
+                        .let { it to true }
+                }
+                val initializationMs = (SystemClock.elapsedRealtimeNanos() - initStartedAt) / 1_000_000.0
+                val inferenceStartedAt = SystemClock.elapsedRealtimeNanos()
+                session.inputBuffers[0].writeFloat(inputValues)
+                session.model.run(session.inputBuffers, session.outputBuffers)
+                val inferenceMs = (SystemClock.elapsedRealtimeNanos() - inferenceStartedAt) / 1_000_000.0
+                val result = session.outputBuffers[0].readFloat()
+                if (result.size > MAX_TENSOR_ELEMENTS || result.any { !it.isFinite() }) {
+                    throw IllegalStateException("output tensor is invalid or exceeds the supported bound")
+                }
+
+                lastExecution = JSONObject()
+                    .put("state", "completed")
+                    .put("requested_accelerator", accelerator.toString())
+                    .put("compiled_model_run_succeeded", true)
+                    .put("session_reused", !created)
+                    .put("model_initialization_ms", initializationMs)
+                    .put("inference_ms", inferenceMs)
+                    .put("output_elements", result.size)
+                    .put("model_sha256", modelDigest)
+                    .put("npu_only_mode", accelerator == Accelerator.NPU)
+                    .put("cpu_fallback_disabled", accelerator != Accelerator.CPU)
+                    .put("npu_execution_confirmed", accelerator == Accelerator.NPU)
+                    .put("gpu_execution_confirmed", accelerator == Accelerator.GPU)
+                    .put("hardware_execution_fully_confirmed", accelerator != Accelerator.CPU)
+                    .put("profiling_mode", if (accelerator == Accelerator.NPU && profile) "OPTRACE" else "OFF")
+                    .put(
+                        "execution_evidence",
+                        when (accelerator) {
+                            Accelerator.NPU -> "Only Accelerator.NPU is passed to CompiledModel.Options; CPU/GPU are excluded; CompiledModel.run returned"
+                            Accelerator.GPU -> "Only Accelerator.GPU is passed to CompiledModel.Options; CPU/NPU are excluded; CompiledModel.run returned"
+                            else -> "Only Accelerator.CPU is passed to CompiledModel.Options; CompiledModel.run returned"
+                        },
+                    )
+
+                val response = ByteBuffer.allocate(result.size * Float.SIZE_BYTES)
+                    .order(ByteOrder.BIG_ENDIAN)
+                result.forEach { response.putFloat(it) }
+                evictExcessSessions()
+                response.array()
+            }
+        } catch (error: Exception) {
+            lastExecution = JSONObject()
+                .put("state", "failed")
+                .put("requested_accelerator", accelerator.toString())
+                .put("compiled_model_run_succeeded", false)
+                .put("model_sha256", modelDigest)
+                .put("error", (error.message ?: error.javaClass.simpleName).take(512))
+                .put("npu_only_mode", accelerator == Accelerator.NPU)
+                .put("cpu_fallback_disabled", accelerator != Accelerator.CPU)
+                .put("npu_execution_confirmed", false)
+                .put("gpu_execution_confirmed", false)
+                .put("hardware_execution_fully_confirmed", false)
+            synchronized(modelSessionLock) {
+                modelSessions.remove(sessionKey)?.let { failedSession ->
+                    try { failedSession.close() } catch (closeError: Exception) {
+                        Log.w(TAG, "Failed model session cleanup failed", closeError)
+                    }
+                }
+            }
+            throw error
+        }
+    }
+
+    private fun createModelSession(
+        sessionKey: String,
+        modelDigest: String,
+        modelBytes: ByteArray,
+        accelerator: Accelerator,
+        profile: Boolean,
+    ): ModelSession {
+        val runtimeEnvironment = when (accelerator) {
+            Accelerator.NPU -> {
+                requireNpuReady()
+                getEnvironment()
+            }
+            Accelerator.GPU -> {
+                check(gpuPluginPackaged()) {
+                    "LiteRT GPU accelerator library is not packaged in this APK"
+                }
+                null
+            }
+            Accelerator.CPU -> null
+            else -> throw IllegalArgumentException("accelerator is not allowlisted")
+        }
+
+        val modelFile = File(context.cacheDir, "dcm01-${accelerator.name.lowercase()}-$modelDigest.tflite")
         if (!modelFile.isFile || modelFile.length() != modelBytes.size.toLong()) {
             modelFile.writeBytes(modelBytes)
         }
 
         var compiled: CompiledModel? = null
-        var inputs: List<com.google.ai.edge.litert.TensorBuffer> = emptyList()
-        var outputs: List<com.google.ai.edge.litert.TensorBuffer> = emptyList()
+        var inputs: List<TensorBuffer> = emptyList()
+        var outputs: List<TensorBuffer> = emptyList()
         try {
-            compiled = CompiledModel.create(
-                modelFile.absolutePath,
-                CompiledModel.Options(Accelerator.NPU),
-                runtime,
-            )
+            val options = when (accelerator) {
+                Accelerator.NPU -> CompiledModel.Options(
+                    QualcommNpuRuntimePolicy.strictAcceleratorSet(Accelerator.NPU),
+                ).apply {
+                        qualcommOptions = CompiledModel.QualcommOptions(
+                            logLevel = if (profile) {
+                                CompiledModel.QualcommOptions.LogLevel.INFO
+                            } else {
+                                CompiledModel.QualcommOptions.LogLevel.WARN
+                            },
+                            htpPerformanceMode = CompiledModel.QualcommOptions.HtpPerformanceMode.HIGH_PERFORMANCE,
+                            profiling = if (profile) {
+                                CompiledModel.QualcommOptions.Profiling.OPTRACE
+                            } else {
+                                CompiledModel.QualcommOptions.Profiling.OFF
+                            },
+                        )
+                    }
+                Accelerator.GPU -> CompiledModel.Options(
+                    QualcommNpuRuntimePolicy.strictAcceleratorSet(Accelerator.GPU),
+                )
+                Accelerator.CPU -> CompiledModel.Options(
+                    QualcommNpuRuntimePolicy.strictAcceleratorSet(Accelerator.CPU),
+                )
+                else -> throw IllegalArgumentException("accelerator is not allowlisted")
+            }
+            compiled = CompiledModel.create(modelFile.absolutePath, options, runtimeEnvironment)
             inputs = compiled.createInputBuffers()
             outputs = compiled.createOutputBuffers()
             if (inputs.size != 1 || outputs.isEmpty()) {
-                throw IllegalArgumentException("NPU sidecar currently supports one float32 input tensor and at least one output tensor")
+                throw IllegalArgumentException(
+                    "sidecar currently supports one float32 input tensor and at least one output tensor",
+                )
             }
-            inputs[0].writeFloat(inputValues)
-            compiled.run(inputs, outputs)
-            val result = outputs[0].readFloat()
-            if (result.size > MAX_TENSOR_ELEMENTS || result.any { !it.isFinite() }) {
-                throw IllegalStateException("NPU output tensor is invalid or exceeds the supported bound")
-            }
-            val response = ByteBuffer.allocate(result.size * Float.SIZE_BYTES)
-                .order(ByteOrder.BIG_ENDIAN)
-            result.forEach { response.putFloat(it) }
-            return response.array()
-        } finally {
+            return ModelSession(
+                modelFile = modelFile,
+                model = compiled,
+                inputBuffers = inputs,
+                outputBuffers = outputs,
+            )
+        } catch (error: Exception) {
             inputs.forEach { try { it.close() } catch (_: Exception) {} }
             outputs.forEach { try { it.close() } catch (_: Exception) {} }
             try { compiled?.close() } catch (_: Exception) {}
+            modelFile.delete()
+            throw error
+        }
+    }
+
+    private fun requireNpuReady() {
+        prepareQnnRuntimeLibraries()
+        val provider = getProvider()
+        val providerLibraryReady = provider.isLibraryReady()
+        val socModel = Build.SOC_MODEL.orEmpty()
+        val hexagonArch = QualcommNpuRuntimePolicy.hexagonArch(socModel)
+        val deviceSupported = hexagonArch == QnnRuntimeArchive.HEXAGON_ARCH
+        val missing = QnnRuntimeImporter.missingRuntimeItems(context)
+        check(
+            QualcommNpuRuntimePolicy.isReady(
+                deviceSupported = deviceSupported,
+                providerLibraryReady = providerLibraryReady,
+                hexagonArch = hexagonArch,
+                missingLibraries = missing,
+            ),
+        ) {
+            when {
+                hexagonArch == null -> "unsupported SoC for the bundled QNN runtime: $socModel"
+                !providerLibraryReady -> "LiteRT Qualcomm compiler/dispatch plugin is not ready"
+                else -> "Qualcomm QAIRT runtime is incomplete: ${missing.joinToString()}"
+            }
+        }
+        check(getEnvironment().getAvailableAccelerators().contains(Accelerator.NPU)) {
+            "LiteRT did not expose the NPU accelerator after runtime initialization"
+        }
+    }
+
+    private fun gpuPluginPackaged(): Boolean {
+        return "libLiteRtClGlAccelerator.so" in nativeLibraryNames()
+    }
+
+    private fun evictExcessSessions() {
+        while (modelSessions.size > MAX_CACHED_MODEL_SESSIONS) {
+            val iterator = modelSessions.entries.iterator()
+            if (!iterator.hasNext()) return
+            val eldest = iterator.next()
+            iterator.remove()
+            eldest.value.close()
+        }
+    }
+
+    private class ModelSession(
+        val modelFile: File,
+        val model: CompiledModel,
+        val inputBuffers: List<TensorBuffer>,
+        val outputBuffers: List<TensorBuffer>,
+    ) : AutoCloseable {
+        override fun close() {
+            inputBuffers.forEach { try { it.close() } catch (_: Exception) {} }
+            outputBuffers.forEach { try { it.close() } catch (_: Exception) {} }
+            try { model.close() } catch (_: Exception) {}
             modelFile.delete()
         }
     }
 
     private fun writeResponse(output: DataOutputStream, status: Int, payload: ByteArray) {
-        if (payload.size > MAX_FRAME_BYTES) throw IOException("NPU response exceeds the frame limit")
+        if (payload.size > MAX_FRAME_BYTES) throw IOException("accelerator response exceeds the frame limit")
         output.writeInt(MAGIC)
         output.writeShort(VERSION)
         output.writeShort(status)
@@ -312,10 +664,15 @@ internal class LiteRTNpuSidecar(
         private const val OP_PROBE = 1
         private const val OP_RUN = 2
         private const val OP_THERMAL = 3
+        private const val OP_RUN_GPU = 4
+        private const val OP_RUN_CPU = 5
+        private const val OP_RUN_NPU_PROFILE = 6
         private const val MAX_MODEL_BYTES = 8 * 1024 * 1024
         private const val MAX_TENSOR_ELEMENTS = 1_048_576
         private const val MAX_FRAME_BYTES = 12 * 1024 * 1024 + 8
         private const val THERMAL_FORECAST_SECONDS = 30
         private const val THERMAL_SAMPLE_INTERVAL_MS = 10_000L
+        private const val MAX_CACHED_MODEL_SESSIONS = 3
+        private const val LITERT_VERSION = "2.3.2"
     }
 }
