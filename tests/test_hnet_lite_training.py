@@ -8,6 +8,7 @@ import torch
 
 from scripts.train_hnet_lite import (
     TrainingSafetyStop,
+    _apply_training_load_policy,
     _resource_guard,
     masked_token_loss,
     prepare_rows,
@@ -15,6 +16,7 @@ from scripts.train_hnet_lite import (
     train,
 )
 from src.ai.native.model import ByteTokenizer
+from src.foundations.execution.cpu_core_policy import plan_cpu_core_policy
 
 
 class HNetLiteTrainingTests(unittest.TestCase):
@@ -148,7 +150,7 @@ class HNetLiteTrainingTests(unittest.TestCase):
         with patch("scripts.train_hnet_lite.read_resource_pressure", return_value=hot_battery):
             throttled = _resource_guard(base_cpu_threads=4)
         self.assertEqual(throttled["battery_temperature_c"], 40.0)
-        self.assertEqual(throttled["recommended_cpu_threads"], 2)
+        self.assertEqual(throttled["recommended_cpu_threads"], 1)
         self.assertGreater(throttled["cooldown_delay_s"], 0.0)
         self.assertIn("no_battery_40c_stop", throttled["thermal_policy"])
 
@@ -168,6 +170,49 @@ class HNetLiteTrainingTests(unittest.TestCase):
             policy = _resource_guard(base_cpu_threads=4)
         self.assertEqual(policy["recommended_cpu_threads"], 2)
         self.assertGreaterEqual(policy["cooldown_delay_s"], 0.25)
+
+    def test_device_zone_and_missing_android_thermal_data_reduce_load_conservatively(self):
+        snapshot = {
+            "pressure_level": "normal",
+            "storage_free_bytes": 8 * 1024**3,
+            "ram_available_bytes": 2 * 1024**3,
+            "temperature_by_domain_c": {"battery": 37.0, "device": 42.0, "cpu": 43.0},
+            "android_thermal": None,
+            "android_thermal_error": "ConnectionRefusedError",
+        }
+        with patch("scripts.train_hnet_lite.read_resource_pressure", return_value=snapshot):
+            policy = _resource_guard(base_cpu_threads=4)
+        self.assertLess(policy["thermal_throttle_scale"], 1.0)
+        self.assertLess(policy["recommended_cpu_threads"], 4)
+        self.assertGreaterEqual(policy["cooldown_delay_s"], 0.25)
+        self.assertIsNone(policy["exterior_temperature_c"])
+        self.assertFalse(policy["exterior_temperature_verified"])
+        self.assertIn("telemetry_degraded", policy["thermal_policy_flags"])
+
+    def test_dynamic_thermal_policy_reduces_allocation_but_preserves_distribution(self):
+        base = plan_cpu_core_policy(
+            allowed_cpus=(0, 1, 2, 3),
+            allocation_ratio=0.75,
+            distribution_ratio=0.75,
+            max_worker_slots=4,
+        )
+        policy = {
+            "recommended_cpu_threads": 1,
+            "thermal_throttle_scale": 0.5,
+            "cooldown_delay_s": 0.0,
+        }
+        with (
+            patch("scripts.train_hnet_lite.torch.set_num_threads") as set_threads,
+            patch("scripts.train_hnet_lite._set_process_thread_affinity", return_value=(3, None)) as set_affinity,
+        ):
+            applied = _apply_training_load_policy(
+                policy, base_cpu_threads=3, base_core_policy=base,
+            )
+        set_threads.assert_called_once_with(1)
+        set_affinity.assert_called_once_with((0, 2, 3))
+        self.assertEqual(applied["active_slots"], 1)
+        self.assertEqual(applied["distribution_ratio"], 0.75)
+        self.assertEqual(applied["effective_allocation_ratio"], 0.375)
 
     def test_critical_resource_pressure_still_stops_training(self):
         critical = {

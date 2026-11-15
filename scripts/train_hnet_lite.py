@@ -199,6 +199,22 @@ def _resource_guard(*, base_cpu_threads: int = 2) -> dict[str, Any]:
     # Preserve the training batch/optimizer contract while reducing CPU
     # parallelism and inserting short cooling intervals as heat accumulates.
     thermal_scale = 1.0
+    thermal_policy_flags: list[str] = []
+    device = temperatures.get("device")
+    if device is not None:
+        if device >= 55.0:
+            device_scale = 0.1
+        elif device >= 52.0:
+            device_scale = 0.2
+        elif device >= 48.0:
+            device_scale = 0.4
+        elif device >= 45.0:
+            device_scale = 0.7
+        elif device >= 42.0:
+            device_scale = 0.9
+        else:
+            device_scale = 1.0
+        thermal_scale = min(thermal_scale, device_scale)
     if battery is not None:
         if battery >= 42.0:
             battery_scale = 0.25
@@ -228,6 +244,12 @@ def _resource_guard(*, base_cpu_threads: int = 2) -> dict[str, Any]:
             cpu_scale = 1.0
         thermal_scale = min(thermal_scale, cpu_scale)
     android_thermal = snapshot.get("android_thermal")
+    android_thermal_error = snapshot.get("android_thermal_error")
+    if not isinstance(android_thermal, dict):
+        # Missing Android thermal telemetry is not evidence of a cool device.
+        # Keep training available, but cap admission until the sidecar recovers.
+        thermal_scale = min(thermal_scale, 0.75)
+        thermal_policy_flags.append("telemetry_degraded")
     if isinstance(android_thermal, dict):
         status = android_thermal.get("thermal_status")
         if isinstance(status, int) and not isinstance(status, bool):
@@ -261,6 +283,8 @@ def _resource_guard(*, base_cpu_threads: int = 2) -> dict[str, Any]:
         status = android_thermal.get("thermal_status")
         if isinstance(status, int) and not isinstance(status, bool) and status >= 2:
             cooldown_delay = max(cooldown_delay, min(1.0, 0.25 * (status - 1)))
+    elif android_thermal_error or android_thermal is None:
+        cooldown_delay = max(cooldown_delay, 0.25)
     return {
         "pressure_level": pressure,
         "ram_available_bytes": snapshot.get("ram_available_bytes"),
@@ -269,19 +293,56 @@ def _resource_guard(*, base_cpu_threads: int = 2) -> dict[str, Any]:
         "battery_temperature_c": battery,
         "cpu_temperature_c": cpu,
         "android_thermal": android_thermal,
-        "device_sensor_temperature_c": temperatures.get("device"),
+        "device_sensor_temperature_c": device,
         "device_sensor_semantics": "generic_device_thermal_zone_not_verified_as_exterior_temperature",
+        "exterior_temperature_c": None,
+        "exterior_temperature_verified": False,
+        "android_thermal_error": android_thermal_error,
+        "thermal_policy_flags": thermal_policy_flags,
         "recommended_cpu_threads": recommended_threads,
         "thermal_throttle_scale": round(thermal_scale, 4),
         "cooldown_delay_s": round(cooldown_delay, 3),
-        "thermal_policy": "progressive_cpu_thread_reduction_and_cooldown_no_battery_40c_stop",
+        "thermal_policy": "progressive_battery_device_cpu_and_android_thermal_throttle_no_battery_40c_stop",
     }
 
 
-def _apply_training_load_policy(policy: dict[str, Any], base_cpu_threads: int) -> None:
-    recommended = policy.get("recommended_cpu_threads", base_cpu_threads)
-    if isinstance(recommended, int) and not isinstance(recommended, bool):
-        torch.set_num_threads(max(1, min(base_cpu_threads, recommended)))
+def _apply_training_load_policy(
+    policy: dict[str, Any],
+    base_cpu_threads: int,
+    *,
+    base_core_policy: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    applied: dict[str, Any] = {}
+    if base_core_policy is not None:
+        throttle = policy.get("thermal_throttle_scale", 1.0)
+        if isinstance(throttle, bool) or not isinstance(throttle, (int, float)) or not math.isfinite(float(throttle)):
+            throttle = 1.0
+        throttle = min(1.0, max(0.1, float(throttle)))
+        dynamic_core_policy = plan_cpu_core_policy(
+            allowed_cpus=base_core_policy["allowed_cpus"],
+            allocation_ratio=float(base_core_policy["allocation_ratio"]) * throttle,
+            distribution_ratio=float(base_core_policy["distribution_ratio"]),
+            max_worker_slots=base_cpu_threads,
+        )
+        affinity_applied_threads, affinity_error = _set_process_thread_affinity(
+            tuple(dynamic_core_policy["distribution_cpus"]),
+        )
+        effective_threads = min(base_cpu_threads, int(dynamic_core_policy["active_slots"]))
+        torch.set_num_threads(max(1, effective_threads))
+        applied = {
+            "active_slots": effective_threads,
+            "effective_allocation_ratio": dynamic_core_policy["allocation_ratio"],
+            "distribution_ratio": dynamic_core_policy["distribution_ratio"],
+            "distribution_cpus": list(dynamic_core_policy["distribution_cpus"]),
+            "affinity_applied_threads": affinity_applied_threads,
+            "affinity_error": affinity_error,
+        }
+    else:
+        recommended = policy.get("recommended_cpu_threads", base_cpu_threads)
+        if isinstance(recommended, int) and not isinstance(recommended, bool):
+            effective_threads = max(1, min(base_cpu_threads, recommended))
+            torch.set_num_threads(effective_threads)
+            applied["active_slots"] = effective_threads
     delay = policy.get("cooldown_delay_s", 0.0)
     if (
         isinstance(delay, (int, float))
@@ -290,6 +351,8 @@ def _apply_training_load_policy(policy: dict[str, Any], base_cpu_threads: int) -
         and delay > 0
     ):
         time.sleep(min(1.0, max(0.0, float(delay))))
+    applied["cooldown_delay_s"] = min(1.0, max(0.0, float(delay))) if isinstance(delay, (int, float)) and not isinstance(delay, bool) and math.isfinite(float(delay)) else 0.0
+    return applied
 
 
 def evaluate(
@@ -567,8 +630,9 @@ def train(config_path: Path, *, epochs_override: int | None = None,
 
     try:
         if pending_validation is not None:
-            _apply_training_load_policy(
+            report["cpu_core_policy"]["last_thermal_adjustment"] = _apply_training_load_policy(
                 _resource_guard(base_cpu_threads=cpu_threads), cpu_threads,
+                base_core_policy=core_policy,
             )
             pending_epoch = int(pending_validation["epoch"])
             validation = evaluate(model, valid_examples, batch_size=batch_size)
@@ -613,8 +677,9 @@ def train(config_path: Path, *, epochs_override: int | None = None,
             batches = _batch_indices(len(train_examples), batch_size, shuffle=True)
             for batch_number, batch_ids in enumerate(batches, 1):
                 if batch_number == 1 or batch_number % 5 == 0:
-                    _apply_training_load_policy(
+                    report["cpu_core_policy"]["last_thermal_adjustment"] = _apply_training_load_policy(
                         _resource_guard(base_cpu_threads=cpu_threads), cpu_threads,
+                        base_core_policy=core_policy,
                     )
                 inputs, targets, loss_mask, lengths = collate_examples(
                     [train_examples[index] for index in batch_ids]
@@ -666,8 +731,9 @@ def train(config_path: Path, *, epochs_override: int | None = None,
             report["checkpoint_sha256"] = sha256_file(checkpoint_path)
             report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + chr(10), encoding="utf-8")
 
-            _apply_training_load_policy(
+            report["cpu_core_policy"]["last_thermal_adjustment"] = _apply_training_load_policy(
                 _resource_guard(base_cpu_threads=cpu_threads), cpu_threads,
+                base_core_policy=core_policy,
             )
             validation = evaluate(model, valid_examples, batch_size=batch_size)
             metric = {

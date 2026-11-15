@@ -103,3 +103,10 @@ Thermal-policy update (2026-11-16): battery temperature around 40 °C is now a p
 - CPU core policy, thread-budget affinity, resource runtime, resource governor, workload scheduler, HNetLite training, resource-pressure, OpenCL client/security and LiteRT NPU client tests passed in the focused local suite. The focused local suite completed with 87 tests passing (2026-11-16).
 - Actual worker-thread affinity application/restoration was checked on the handset.
 - APK Gradle/NDK build and on-device OpenCL/NPU probes remain pending. The Termux environment does not expose a complete local Android build toolchain; perform the lightweight source/configuration checks first, then build the APK through the repository GitHub Actions workflow.
+
+## 2026-11-16 adaptive affinity correction
+- HNetLite now reapplies the CPU core plan at each resource checkpoint: thermal scale multiplies the configured allocation ratio, while the distribution ratio remains independent and unchanged. This adjusts both PyTorch worker threads and process affinity rather than changing thread count alone.
+- Generic `device` thermal-zone readings now contribute to progressive internal-device throttling, but are explicitly not treated as measured handset exterior temperature. Exterior temperature remains unknown (`exterior_temperature_verified=false`) until a verified sensor exists.
+- Missing Android Thermal API telemetry is treated as degraded observability: keep training available at a capped 75% admission scale with at least 250 ms cooldown, rather than interpreting a disconnected sidecar as a cool device.
+- Battery 40 °C remains a throttle boundary, not a stop condition. Critical resource pressure and free storage below 4 GiB remain hard stops; Android's own thermal controller remains authoritative.
+- Focused regression coverage verifies dynamic affinity/allocation scaling, preserved distribution ratio, generic-device throttling, missing-sidecar fallback, and no battery-40 °C stop.

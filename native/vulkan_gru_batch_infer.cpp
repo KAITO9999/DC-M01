@@ -61,6 +61,11 @@ static void dispatch(VkDevice device, VkQueue queue, VkCommandPool pool, VkPipel
     VkCommandBuffer cmd = VK_NULL_HANDLE; vkcheck(vkAllocateCommandBuffers(device, &ai, &cmd), "vkAllocateCommandBuffers");
     VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO}; bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     vkcheck(vkBeginCommandBuffer(cmd, &bi), "vkBeginCommandBuffer");
+    VkMemoryBarrier host_barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+    host_barrier.srcAccessMask = VK_ACCESS_HOST_WRITE_BIT;
+    host_barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
+                         1, &host_barrier, 0, nullptr, 0, nullptr);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &descriptor, 0, nullptr);
     vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(Params), &params);
@@ -74,8 +79,9 @@ static void dispatch(VkDevice device, VkQueue queue, VkCommandPool pool, VkPipel
         VkBufferCopy copy{0, 0, static_cast<VkDeviceSize>(params.hidden_dim) * params.batch_size * sizeof(float)};
         vkCmdCopyBuffer(cmd, next.buffer, hidden.buffer, 1, &copy);
         barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
+        barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_HOST_READ_BIT;
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_HOST_BIT, 0,
                              1, &barrier, 0, nullptr, 0, nullptr);
     } else {
         barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
@@ -95,7 +101,8 @@ int main(int argc, char** argv) {
     VkDescriptorPool descriptor_pool = VK_NULL_HANDLE; VkCommandPool command_pool = VK_NULL_HANDLE;
     Buffer weights_buffer, hidden_buffer, next_buffer, output_buffer, token_buffer;
     try {
-        if (argc != 5) throw std::runtime_error("usage: vulkan_gru_batch_infer weights.bin shader.spv batch_input.bin max_new_tokens");
+        if (argc != 6) throw std::runtime_error("usage: vulkan_gru_batch_infer weights.bin shader.spv batch_input.bin max_new_tokens require_hardware_gpu");
+        const bool require_hardware_gpu = std::string(argv[5]) == "1";
         std::ifstream f(argv[1], std::ios::binary);
         if (!f) throw std::runtime_error("weights file missing");
         uint32_t header[4]{}; f.read(reinterpret_cast<char*>(header), sizeof(header));
@@ -109,17 +116,34 @@ int main(int argc, char** argv) {
         if (!input) throw std::runtime_error("batch input file missing");
         uint32_t batch_header[3]{};
         input.read(reinterpret_cast<char*>(batch_header), sizeof(batch_header));
-        if (!input || batch_header[0] != 0x44434231u) throw std::runtime_error("invalid batch input header");
-        const uint32_t B = batch_header[1], prompt_width = batch_header[2];
-        if (B == 0 || B > 128 || prompt_width == 0 || static_cast<uint64_t>(B) * prompt_width > 65536) throw std::runtime_error("batch dimensions out of range");
-        std::vector<uint32_t> lengths(B), prompt_tokens(static_cast<size_t>(B) * prompt_width);
+        if (!input || (batch_header[0] != 0x44434231u && batch_header[0] != 0x44434232u))
+            throw std::runtime_error("invalid batch input header");
+        const bool prefix_patched = batch_header[0] == 0x44434232u;
+        const uint32_t B = batch_header[1];
+        const uint32_t prefix_width = prefix_patched ? batch_header[2] : 0;
+        uint32_t prompt_width = batch_header[2];
+        if (prefix_patched) {
+            input.read(reinterpret_cast<char*>(&prompt_width), sizeof(prompt_width));
+            if (!input) throw std::runtime_error("truncated patched batch header");
+        }
+        if (B == 0 || B > 128 || prompt_width == 0 || (prefix_patched && prefix_width == 0) ||
+            static_cast<uint64_t>(B) * prompt_width + prefix_width > 65536)
+            throw std::runtime_error("batch dimensions out of range");
+        std::vector<uint32_t> lengths(B), prefix_tokens(prefix_width),
+            prompt_tokens(static_cast<size_t>(B) * prompt_width);
         input.read(reinterpret_cast<char*>(lengths.data()), static_cast<std::streamsize>(lengths.size() * sizeof(uint32_t)));
+        if (prefix_width)
+            input.read(reinterpret_cast<char*>(prefix_tokens.data()), static_cast<std::streamsize>(prefix_tokens.size() * sizeof(uint32_t)));
         input.read(reinterpret_cast<char*>(prompt_tokens.data()), static_cast<std::streamsize>(prompt_tokens.size() * sizeof(uint32_t)));
         if (!input) throw std::runtime_error("truncated batch input");
+        for (uint32_t token : prefix_tokens)
+            if (token >= V) throw std::runtime_error("shared prefix token out of range");
         for (uint32_t b = 0; b < B; ++b) {
-            if (lengths[b] == 0 || lengths[b] > prompt_width) throw std::runtime_error("invalid prompt length in batch");
+            if ((!prefix_patched && lengths[b] == 0) || lengths[b] > prompt_width)
+                throw std::runtime_error("invalid prompt length in batch");
             for (uint32_t t = 0; t < lengths[b]; ++t)
-                if (prompt_tokens[static_cast<size_t>(b) * prompt_width + t] >= V) throw std::runtime_error("prompt token out of range");
+                if (prompt_tokens[static_cast<size_t>(b) * prompt_width + t] >= V)
+                    throw std::runtime_error("prompt token out of range");
         }
         std::vector<uint32_t> token_ids(B, 0);
         VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO}; app.pApplicationName = "DC-M01 Vulkan GRU"; app.apiVersion = VK_API_VERSION_1_1;
@@ -129,12 +153,41 @@ int main(int argc, char** argv) {
         if (!physical_count) throw std::runtime_error("no Vulkan physical devices");
         std::vector<VkPhysicalDevice> physicals(physical_count);
         vkcheck(vkEnumeratePhysicalDevices(instance, &physical_count, physicals.data()), "vkEnumeratePhysicalDevices");
-        VkPhysicalDevice physical = physicals[0]; VkPhysicalDeviceProperties properties{}; vkGetPhysicalDeviceProperties(physical, &properties);
-        uint32_t family_count = 0; vkGetPhysicalDeviceQueueFamilyProperties(physical, &family_count, nullptr);
-        std::vector<VkQueueFamilyProperties> families(family_count); vkGetPhysicalDeviceQueueFamilyProperties(physical, &family_count, families.data());
+        VkPhysicalDevice physical = VK_NULL_HANDLE;
+        VkPhysicalDeviceProperties properties{};
         uint32_t family = UINT32_MAX;
-        for (uint32_t i = 0; i < family_count; ++i) if (families[i].queueCount && (families[i].queueFlags & VK_QUEUE_COMPUTE_BIT)) { family = i; break; }
-        if (family == UINT32_MAX) throw std::runtime_error("no Vulkan compute queue");
+        // Prefer real integrated/discrete GPUs; only fall back to software/CPU Vulkan
+        // when no hardware GPU exposes a compute queue.
+        for (uint32_t pass = 0; pass < 2 && physical == VK_NULL_HANDLE; ++pass) {
+            for (VkPhysicalDevice candidate : physicals) {
+                VkPhysicalDeviceProperties candidate_properties{};
+                vkGetPhysicalDeviceProperties(candidate, &candidate_properties);
+                const bool hardware_gpu =
+                    candidate_properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ||
+                    candidate_properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
+                if (pass == 0 && !hardware_gpu) continue;
+                uint32_t family_count = 0;
+                vkGetPhysicalDeviceQueueFamilyProperties(candidate, &family_count, nullptr);
+                std::vector<VkQueueFamilyProperties> families(family_count);
+                vkGetPhysicalDeviceQueueFamilyProperties(candidate, &family_count, families.data());
+                for (uint32_t i = 0; i < family_count; ++i) {
+                    if (families[i].queueCount && (families[i].queueFlags & VK_QUEUE_COMPUTE_BIT)) {
+                        physical = candidate;
+                        properties = candidate_properties;
+                        family = i;
+                        break;
+                    }
+                }
+                if (physical != VK_NULL_HANDLE) break;
+            }
+        }
+        if (physical == VK_NULL_HANDLE || family == UINT32_MAX)
+            throw std::runtime_error("no Vulkan compute queue");
+        const bool hardware_gpu =
+            properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ||
+            properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
+        if (require_hardware_gpu && !hardware_gpu)
+            throw std::runtime_error("hardware GPU required but only software/CPU Vulkan device is available");
         float priority = 1.0f; VkDeviceQueueCreateInfo qci{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
         qci.queueFamilyIndex = family; qci.queueCount = 1; qci.pQueuePriorities = &priority;
         VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO}; dci.queueCreateInfoCount = 1; dci.pQueueCreateInfos = &qci;
@@ -178,12 +231,27 @@ int main(int argc, char** argv) {
         VkCommandPoolCreateInfo cpi{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO}; cpi.queueFamilyIndex = family; cpi.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
         vkcheck(vkCreateCommandPool(device, &cpi, nullptr, &command_pool), "vkCreateCommandPool");
         Params params{0, B, V, E, H};
+        if (prefix_width) {
+            Params prefix_params{0, 1, V, E, H};
+            for (uint32_t t = 0; t < prefix_width; ++t) {
+                token_ids[0] = prefix_tokens[t];
+                std::memcpy(token_buffer.mapped, token_ids.data(), sizeof(uint32_t));
+                dispatch(device, queue, command_pool, pipeline, pipeline_layout, descriptor,
+                         hidden_buffer, next_buffer, prefix_params, H);
+            }
+            std::vector<float> shared_hidden(H);
+            std::memcpy(shared_hidden.data(), hidden_buffer.mapped, static_cast<size_t>(H) * sizeof(float));
+            for (uint32_t b = 1; b < B; ++b)
+                std::memcpy(static_cast<float*>(hidden_buffer.mapped) + static_cast<size_t>(b) * H,
+                            shared_hidden.data(), static_cast<size_t>(H) * sizeof(float));
+        }
         for (uint32_t t = 0; t < prompt_width; ++t) {
             for (uint32_t b = 0; b < B; ++b)
                 token_ids[b] = t < lengths[b] ? prompt_tokens[static_cast<size_t>(b) * prompt_width + t] : 0;
             std::memcpy(token_buffer.mapped, token_ids.data(), static_cast<size_t>(B) * sizeof(uint32_t));
             params.mode = 0;
-            dispatch(device, queue, command_pool, pipeline, pipeline_layout, descriptor, hidden_buffer, next_buffer, params, H * B);
+            dispatch(device, queue, command_pool, pipeline, pipeline_layout, descriptor,
+                     hidden_buffer, next_buffer, params, H * B);
         }
         std::vector<std::vector<uint32_t>> generated(B);
         std::vector<uint32_t> finished(B, 0);
@@ -204,7 +272,10 @@ int main(int argc, char** argv) {
             params.mode = 0;
             dispatch(device, queue, command_pool, pipeline, pipeline_layout, descriptor, hidden_buffer, next_buffer, params, H * B);
         }
-        std::cout << "device=" << properties.deviceName << "\nbatch_count=" << B << "\n";
+        std::cout << "device=" << properties.deviceName
+                  << "\ndevice_type=" << static_cast<uint32_t>(properties.deviceType)
+                  << "\nhardware_gpu=" << (hardware_gpu ? 1 : 0)
+                  << "\nbatch_count=" << B << "\n";
         for (uint32_t b = 0; b < B; ++b) {
             std::cout << "ids_" << b << "=";
             for (size_t i = 0; i < generated[b].size(); ++i) { if (i) std::cout << ','; std::cout << generated[b][i]; }
