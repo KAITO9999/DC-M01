@@ -35,6 +35,14 @@ from src.ai.native.model import (
 from src.elite_snapshots import EliteSnapshotPool
 from src.foundations.evaluation.external_feedback import ExternalFeedbackStore
 from src.foundations.evaluation.model_evaluator import evaluate_model_candidate
+from src.foundations.execution.cpu_core_policy import plan_cpu_core_policy
+from src.foundations.execution.training_load_policy import (
+    TrainingSafetyStop,
+    apply_training_load_policy,
+    resource_guard,
+    restore_process_thread_affinity,
+    set_process_thread_affinity,
+)
 from src.foundations.learning.evidence_weighting import (
     SourceReliabilityLedger,
     estimate_fast_evidence_weights,
@@ -1251,7 +1259,28 @@ def main():
     seed = int(args.seed if args.seed is not None else config.get("seed", 42))
     random.seed(seed)
     torch.manual_seed(seed)
-    torch.set_num_threads(1)
+    original_torch_threads = torch.get_num_threads()
+    try:
+        original_cpu_affinity = tuple(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        original_cpu_affinity = None
+    configured_cpu_threads = 2
+    cpu_core_policy = plan_cpu_core_policy(
+        allowed_cpus=original_cpu_affinity,
+        allocation_ratio=0.25,
+        distribution_ratio=0.75,
+        max_worker_slots=configured_cpu_threads,
+    )
+    cpu_threads = min(configured_cpu_threads, int(cpu_core_policy["active_slots"]))
+    initial_affinity_applied, initial_affinity_error = set_process_thread_affinity(
+        tuple(cpu_core_policy["distribution_cpus"]),
+    )
+    torch.set_num_threads(cpu_threads)
+    last_thermal_adjustment = apply_training_load_policy(
+        resource_guard(base_cpu_threads=cpu_threads),
+        cpu_threads,
+        base_core_policy=cpu_core_policy,
+    )
 
     from src.ai.native.token_candidates import TokenCandidateStore
     approved_token_candidates = TokenCandidateStore(ROOT / "data" / "token_candidates.jsonl").approved_tokens()
@@ -1627,6 +1656,7 @@ def main():
     print(f"Elite snapshot pool: capacity={elite_capacity}, initial_count={elite_pool.summary()['count']}")
     print("QAT: disabled (baseline float SFT)" if qat_controller is None else f"QAT: {qat_controller.summary()}")
 
+    training_stop_reason: str | None = None
     with history_path.open("a", encoding="utf-8") as history:
         for epoch in range(1, epochs + 1):
             model.train()
@@ -1657,7 +1687,18 @@ def main():
             }
             last_expert_stats = None
             expert_stats_batches: list[dict[str, Any]] = []
-            for indices in epoch_batches:
+            for batch_index, indices in enumerate(epoch_batches, start=1):
+                if batch_index == 1 or batch_index % 5 == 0:
+                    try:
+                        last_thermal_adjustment = apply_training_load_policy(
+                            resource_guard(base_cpu_threads=cpu_threads),
+                            cpu_threads,
+                            base_core_policy=cpu_core_policy,
+                        )
+                    except TrainingSafetyStop as exc:
+                        training_stop_reason = str(exc)
+                        print(f"Training safety stop: {training_stop_reason}", flush=True)
+                        break
                 inputs, targets, mask = batch_examples(train_rows, tokenizer, indices)
                 max_length = int((inputs != PAD_ID).sum(dim=1).max().item())
                 if max_length > context_budget.context_tokens:
@@ -1738,6 +1779,8 @@ def main():
                 gradient_norm_max = max(gradient_norm_max, gradient_norm)
                 gradient_steps += 1
 
+            if training_stop_reason is not None:
+                break
             loss_summary = summarize_epoch_losses(
                 completion_loss_sum=epoch_completion_loss_sum,
                 total_loss_sum=epoch_total_loss_sum,
@@ -1793,6 +1836,14 @@ def main():
             record: dict[str, Any] = {
                 "run_id": run_id,
                 "epoch": epoch, "dataset_fingerprint": dataset_fingerprint,
+                "cpu_core_policy": {
+                    **cpu_core_policy,
+                    "configured_cpu_threads": configured_cpu_threads,
+                    "effective_cpu_threads": cpu_threads,
+                    "initial_affinity_applied_threads": initial_affinity_applied,
+                    "initial_affinity_error": initial_affinity_error,
+                    "last_thermal_adjustment": last_thermal_adjustment,
+                },
                 "adaptive_width_selection": adaptive_width_selection,
                 **loss_summary,
                 "valid_loss": valid_loss,
@@ -1894,7 +1945,9 @@ def main():
                 "latent_moe": record["latent_moe"],
                 "initialization": initialization_report,
                 "model_state_dict": model.state_dict(),
-                "optimizer_state_dict": optimizer.state_dict(), "epoch": epoch, "metrics": record,
+                "optimizer_state_dict": optimizer.state_dict(),
+                "cpu_core_policy": record["cpu_core_policy"],
+                "epoch": epoch, "metrics": record,
                 "initial_metrics": {"train_loss": initial_train_loss, "valid_loss": initial_valid_loss},
                 "experiment_name": config.get("experiment_name", "DC-M01"),
                 "qat_config": qat_controller.summary() if qat_controller is not None else {"enabled": False},
@@ -1967,6 +2020,8 @@ def main():
                 break
 
     rl_steps = max(0, int(args.rl_steps if args.rl_steps is not None else config.get("rl_steps", 0)))
+    if training_stop_reason is not None:
+        rl_steps = 0
     if rl_steps > 0:
         reserve_state = reward_reserve.summary()
         if reserve_state["available"]:
@@ -2006,6 +2061,16 @@ def main():
         repeat_history: dict[tuple[str, str], tuple[str, int]] = {}
         print(f"\nOptional REINFORCE phase: steps={rl_steps}, samples_per_step={sample_count}, temperature={temperature:.3f}")
         for rl_step in range(1, rl_steps + 1):
+            try:
+                last_thermal_adjustment = apply_training_load_policy(
+                    resource_guard(base_cpu_threads=cpu_threads),
+                    cpu_threads,
+                    base_core_policy=cpu_core_policy,
+                )
+            except TrainingSafetyStop as exc:
+                training_stop_reason = str(exc)
+                print(f"REINFORCE safety stop: {training_stop_reason}", flush=True)
+                break
             sample_rows = random.sample(train_rows, k=min(sample_count, len(train_rows)))
             max_new_tokens = max(8, min(24, max(len(row["completion"]) for row in sample_rows) + 2))
             pre_update_model_state = copy.deepcopy(model.state_dict())
@@ -2096,6 +2161,14 @@ def main():
             record: dict[str, Any] = {
                 "run_id": run_id,
                 "epoch": epoch_id,
+                "cpu_core_policy": {
+                    **cpu_core_policy,
+                    "configured_cpu_threads": configured_cpu_threads,
+                    "effective_cpu_threads": cpu_threads,
+                    "initial_affinity_applied_threads": initial_affinity_applied,
+                    "initial_affinity_error": initial_affinity_error,
+                    "last_thermal_adjustment": last_thermal_adjustment,
+                },
                 "adaptive_width_selection": adaptive_width_selection,
                 "dataset_fingerprint": dataset_fingerprint,
                 "phase": "reinforce",
@@ -2219,6 +2292,12 @@ def main():
                     f"exact={qat_scores['exact']}/{qat_scores['count']}"
                 )
 
+    if training_stop_reason is not None:
+        rl_steps = 0
+    restore_process_thread_affinity(original_cpu_affinity)
+    torch.set_num_threads(original_torch_threads)
+    if training_stop_reason is not None:
+        print(f"Training ended safely before completing the interrupted epoch: {training_stop_reason}", flush=True)
     elite_summary = elite_pool.summary()
     elite_best_path = elite_pool.best_checkpoint_path()
     if args.promote_best:
