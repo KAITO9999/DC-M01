@@ -1,7 +1,11 @@
-name: DC-M01 Local Accelerators Android Build
+name: DC-M01 Android Accelerator APK
 
 on:
   push:
+    paths:
+      - "android/opencl-sidecar/**"
+      - ".github/workflows/opencl-sidecar-android.yml"
+  pull_request:
     paths:
       - "android/opencl-sidecar/**"
       - ".github/workflows/opencl-sidecar-android.yml"
@@ -10,38 +14,78 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: dcm01-android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  build-debug-apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Java
-        uses: actions/setup-java@v5
+      - name: Set up Java 17
+        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
+      - name: Set up Gradle 8.13
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           gradle-version: "8.13"
+          cache-provider: basic
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: "platform-tools"
 
-      - name: Install Android build components
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+      - name: Install pinned Android build components
+        run: >-
+          sdkmanager
+          "platforms;android-36"
+          "build-tools;36.0.0"
+          "ndk;27.2.12479018"
+          "cmake;3.22.1"
 
-      - name: Build debug APK
+      - name: Verify toolchain
+        run: |
+          java --version
+          gradle --version
+          test -x "$ANDROID_HOME/build-tools/36.0.0/aapt"
+
+      - name: Lint and build debug APK
         working-directory: android/opencl-sidecar
-        run: gradle --no-daemon :app:assembleDebug
+        run: gradle --no-daemon --stacktrace :app:lintDebug :app:assembleDebug
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+      - name: Verify APK and prepare checksums
+        working-directory: android/opencl-sidecar
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep -F "package: name='org.dcm01.openclsidecar'"
+          mkdir -p artifacts
+          cp "$apk" artifacts/dcm01-local-accelerators-debug.apk
+          sha256sum artifacts/dcm01-local-accelerators-debug.apk > artifacts/SHA256SUMS
+          {
+            echo "Build variant: debug"
+            echo "Application ID: org.dcm01.openclsidecar"
+            echo "Min SDK: 31"
+            echo "Target SDK: 36"
+            echo "ABI: arm64-v8a"
+            java --version 2>&1 | head -n 1
+            gradle --version | grep -m 1 '^Gradle '
+          } > artifacts/BUILD-METADATA.txt
+
+      - name: Upload installable debug APK
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: dcm01-local-accelerators-debug
-          path: android/opencl-sidecar/app/build/outputs/apk/debug/app-debug.apk
+          path: android/opencl-sidecar/artifacts/*
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14
