@@ -79,6 +79,9 @@ def probe_nnapi_devices(*, library_name: str = "libneuralnetworks.so") -> dict[s
             "devices": [],
             "accelerator_count": 0,
             "execution_verified": False,
+            "deprecated": True,
+            "deprecated_since_android": 15,
+            "recommended_for_new_projects": False,
             "error": f"{type(exc).__name__}: {str(exc)[:200]}",
         }
 
@@ -103,6 +106,9 @@ def probe_nnapi_devices(*, library_name: str = "libneuralnetworks.so") -> dict[s
             "devices": [],
             "accelerator_count": 0,
             "execution_verified": False,
+            "deprecated": True,
+            "deprecated_since_android": 15,
+            "recommended_for_new_projects": False,
             "error": f"missing NNAPI symbol: {exc}",
         }
 
@@ -116,6 +122,9 @@ def probe_nnapi_devices(*, library_name: str = "libneuralnetworks.so") -> dict[s
             "devices": [],
             "accelerator_count": 0,
             "execution_verified": False,
+            "deprecated": True,
+            "deprecated_since_android": 15,
+            "recommended_for_new_projects": False,
             "error_code": count_status,
         }
 
@@ -170,6 +179,10 @@ def probe_nnapi_devices(*, library_name: str = "libneuralnetworks.so") -> dict[s
         "accelerator_count": len(accelerators),
         "enumeration_errors": enumeration_errors,
         "execution_verified": False,
+        "deprecated": True,
+        "deprecated_since_android": 15,
+        "recommended_for_new_projects": False,
+        "migration_recommendation": "LiteRT GPU delegate / Qualcomm QNN; retain NNAPI only for explicit legacy compatibility",
         "note": "Device enumeration is not proof of model compilation or execution on that device.",
     }
 

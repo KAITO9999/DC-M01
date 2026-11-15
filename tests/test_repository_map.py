@@ -85,6 +85,16 @@ class RepositoryMapTests(unittest.TestCase):
             self.assertIn("src.base", row["imports"])
             self.assertEqual(index.query("Base", max_bytes=2048)["entries"][0]["fan_in"], 1)
 
+    def test_restore_rejects_non_string_file_keys_with_type_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            index = RepositoryMap(Path(directory))
+            with self.assertRaises(TypeError):
+                index._restore({
+                    "schema_version": index.SCHEMA_VERSION,
+                    "revision": 0,
+                    "records": {1: {}},
+                })
+
     def test_repository_map_persists_and_restores_from_memory_store(self):
         from src.foundations.memory.store import MemoryStore
         with tempfile.TemporaryDirectory() as directory:

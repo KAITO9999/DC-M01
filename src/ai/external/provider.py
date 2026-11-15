@@ -254,28 +254,44 @@ def create_session(*, settings: dict[str, Any], root: str | Path) -> ExternalPro
     project = Path(root).resolve()
     provider_id = str(settings.get("provider_id", "smollm2-memory"))
     if provider_id == "qwen35-memory":
+        from src.foundations.execution.sandbox_profile import (
+            host_capacity,
+            validate_sandbox_profile,
+        )
+        resource_profile_path = project / "configs" / "sandbox_profile.json"
+        raw_resource_profile = json.loads(resource_profile_path.read_text(encoding="utf-8"))
+        cpu_threads = int(validate_sandbox_profile(
+            raw_resource_profile.get("profile", {}), host_capacity(project),
+        )["profile"]["cpu_cores"])
+        from src.foundations.execution.cpu_thread_budget import (
+            configure_cpu_thread_budget,
+            cpu_thread_environment,
+        )
+        configure_cpu_thread_budget(cpu_threads)
+        os.environ.update(cpu_thread_environment(cpu_threads))
         profile_path = project / "configs" / "model_profiles" / "qwen35-memory.json"
         override = settings.get("qwen35_model_path") or os.environ.get("DC_M_QWEN35_MODEL")
         profile = load_model_profile(profile_path, model_path_override=override)
         runtime_options = profile.get("runtime", {})
         if not isinstance(runtime_options, dict):
             raise ValueError("Qwen runtime settings must be an object")
-        if runtime_options.get("backend", "CPU") != "CPU":
-            raise ValueError("Qwen3.5 provider currently exposes verified CPU execution only")
+        requested_backend = str(runtime_options.get("backend", "CPU")).upper()
         runner = LlamaServerRunner(
             profile["model"]["path"],
             state_dir=project / "memory" / "external_states" / "qwen35-memory",
             log_path=project / "logs" / "llama_server_qwen35.log",
             context_size=int(runtime_options.get("context_size", 2048)),
             parallel_slots=int(runtime_options.get("parallel_slots", 1)),
-            threads=int(runtime_options.get("threads", 2)),
+            threads=min(int(runtime_options.get("threads", 2)), cpu_threads),
             request_timeout=float(runtime_options.get("request_timeout_seconds", 90)),
             reasoning_mode=profile["control"]["reasoning"],
             mmproj_path=runtime_options.get("mmproj_path"),
             mmproj_sha256=runtime_options.get("mmproj_sha256"),
+            image_min_tokens=runtime_options.get("image_min_tokens"),
             load_mode=runtime_options.get("load_mode", "auto"),
             speculative_type=runtime_options.get("speculative_type", "none"),
             speculative_draft_max=runtime_options.get("speculative_draft_max", 3),
+            backend=requested_backend,
         )
         try:
             runtime = DCM01MemoryRuntime(
@@ -300,7 +316,7 @@ def create_session(*, settings: dict[str, Any], root: str | Path) -> ExternalPro
             memory_route="dc_m_logical_memory_adapter",
             state_ownership="llama_cpp_opaque_recurrent_kv_state",
             training_route="teacher_text_intake_then_native_student_sft; qwen_finetune_unconnected",
-            inference_backends=("llama_cpp_cpu",),
+            inference_backends=(f"llama_cpp_{runner.backend_actual.lower()}",),
             capabilities=(
                 *DCM_SHARED_HOST_CAPABILITIES,
                 "external_opaque_slot_state",
@@ -314,6 +330,7 @@ def create_session(*, settings: dict[str, Any], root: str | Path) -> ExternalPro
                 "remote_adapter_contract",
                 *(("direct_multimodal_image_input",) if runtime_options.get("vision_enabled") else ()),
                 *(("native_mtp_speculative_decoding",) if runtime_options.get("speculative_type") == "draft-mtp" else ()),
+                *(("automatic_backend_selection",) if requested_backend == "AUTO" else ()),
             ),
         ).to_dict()
         return session

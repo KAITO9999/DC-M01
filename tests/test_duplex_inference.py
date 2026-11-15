@@ -25,6 +25,38 @@ class DuplexInferenceTests(unittest.TestCase):
         self.assertEqual(plan["stages"], ["coarse", "structure", "detail", "verification"])
         self.assertGreaterEqual(plan["context_limit"], 3)
 
+    def test_memory_volume_does_not_inflate_task_complexity(self):
+        planner = NCMInferencePath()
+        without_context = planner.plan("What time is it?")
+        with_context = planner.plan("What time is it?", context_count=24, background_count=8)
+        self.assertEqual(with_context["mode"], without_context["mode"])
+        self.assertEqual(with_context["stages"], without_context["stages"])
+
+    def test_repeated_verb_does_not_manufacture_multiple_reasoning_stages(self):
+        planner = NCMInferencePath()
+        plan = planner.plan("verify verify verify verify this result")
+        self.assertEqual(plan["mode"], "single_pass")
+        self.assertEqual(plan["intent_signal_count"], 1)
+
+    def test_routing_context_does_not_duplicate_the_user_prompt(self):
+        planner = NCMInferencePath()
+        prompt = "Compare options, analyze constraints, design and implement a plan, then verify the result."
+        plan = planner.plan(prompt, context_count=2, background_count=1)
+        context = planner.build_routing_context(
+            prompt, structural_inputs=["constraints"], detail_inputs=["evidence"], plan=plan,
+        )
+        self.assertNotIn(prompt, context)
+        self.assertIn("constraints", context)
+        self.assertIn("evidence", context)
+        balanced = planner.build_routing_context(
+            prompt, structural_inputs=["x" * 4000], detail_inputs=["y" * 4000],
+            plan=plan, max_bytes=256,
+        )
+        self.assertIn("[NCM STRUCTURE]", balanced)
+        self.assertIn("[NCM DETAIL]", balanced)
+        self.assertIn("[NCM VERIFY]", balanced)
+        self.assertLessEqual(len(balanced.encode("utf-8")), 256)
+
     def test_ncm_japanese_action_is_counted_once(self):
         plan = NCMInferencePath().plan("比較")
         self.assertAlmostEqual(plan["complexity"], 0.0879, places=4)
@@ -33,6 +65,18 @@ class DuplexInferenceTests(unittest.TestCase):
         plan = NCMInferencePath().plan("この構成を比較して分析し、設計・実装・検証してください")
         self.assertEqual(plan["mode"], "coarse_to_fine")
         self.assertIn("verification", plan["stages"])
+
+    def test_refinement_stage_instructions_are_distinct_and_explicit(self):
+        planner = NCMInferencePath()
+        plan = planner.plan("Compare, analyze, design, implement, and verify this system.")
+        self.assertEqual(plan["stages"], ["coarse", "structure", "detail", "verification"])
+        instructions = [planner.stage_instruction(stage) for stage in plan["stages"]]
+        self.assertEqual(len(set(instructions)), len(instructions))
+        self.assertIn("draft", instructions[0].lower())
+        self.assertIn("constraints", instructions[1].lower())
+        self.assertIn("evidence", instructions[2].lower())
+        self.assertIn("verification", instructions[3].lower())
+        self.assertIn("final check", instructions[3].lower())
 
     def test_duplex_tasks_share_one_chat_callable_and_complete_asynchronously(self):
         started = threading.Event()

@@ -12,6 +12,8 @@ from typing import Any
 
 import torch
 
+from src.foundations.integrity import sha256_file
+
 
 def _validate_validation_metrics(metrics: dict[str, Any], label: str) -> None:
     if not isinstance(metrics, dict):
@@ -459,11 +461,7 @@ class RewardReserve:
 
     @staticmethod
     def _sha256_file(path: Path) -> str:
-        digest = hashlib.sha256()
-        with path.open("rb") as stream:
-            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                digest.update(chunk)
-        return digest.hexdigest()
+        return sha256_file(path)
 
     @staticmethod
     def _rank(metrics: dict[str, Any]) -> tuple[int, float, float, float]:

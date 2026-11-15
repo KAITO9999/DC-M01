@@ -11,18 +11,12 @@ from src.adaptive_core import (
     AdaptiveReasoningController,
     KVStateCache,
     ModelSelfAccess,
-    decay_positive_reward,
 )
 from src.foundations.runtime.feature_freeze import FeatureFreezeController
 from src.model import TinyCharGRU
 
 
 class AdaptiveCoreTests(unittest.TestCase):
-    def test_reward_decay_only_reduces_positive_reward(self):
-        self.assertLess(decay_positive_reward(1.0, elapsed_ms=1000, half_life_ms=1000), 1.0)
-        self.assertAlmostEqual(decay_positive_reward(0.0, elapsed_ms=1000), 0.0)
-        self.assertAlmostEqual(decay_positive_reward(-0.5, elapsed_ms=1000), -0.5)
-
     def test_memory_inspection_and_direct_state_mutation_are_bounded(self):
         memory = AdaptiveMemory(capacity=3)
         memory.write("identity", {"mode": "numeric"}, importance=0.9, reward=0.8, work_units=12, timestamp=1)
@@ -124,6 +118,24 @@ class AdaptiveCoreTests(unittest.TestCase):
         memory.write("recent_low_value", "weak", importance=0.0, reward=0.0, work_units=0, timestamp=999)
         ranked = memory.retrieve(now=1_000, top_k=2)
         self.assertEqual(ranked[0]["key"], "old_high_value")
+
+    def test_memory_ties_use_stable_insertion_order_not_timestamp(self):
+        memory = AdaptiveMemory(capacity=4)
+        memory.write("first", "same", importance=0.7, reward=0.5, work_units=4, timestamp=1_000_000)
+        memory.write("second", "same", importance=0.7, reward=0.5, work_units=4, timestamp=1)
+        ranked = memory.retrieve(top_k=2)
+        self.assertEqual([row["key"] for row in ranked], ["first", "second"])
+
+    def test_archive_capacity_ties_use_archive_order_not_timestamp(self):
+        memory = AdaptiveMemory(capacity=4, archive_capacity=2)
+        memory.write("first_archived", "same", importance=0.7, reward=0.5, work_units=4, timestamp=1_000_000)
+        memory.write("second_archived", "same", importance=0.7, reward=0.5, work_units=4, timestamp=1)
+        self.assertTrue(memory.compress("first_archived"))
+        self.assertTrue(memory.compress("second_archived"))
+        memory.archive_capacity = 1
+        memory._trim_archive()
+        self.assertNotIn("first_archived", memory._archive)
+        self.assertIn("second_archived", memory._archive)
 
     def test_memory_value_does_not_decay_only_because_it_is_old(self):
         memory = AdaptiveMemory(capacity=4)

@@ -140,6 +140,46 @@ class DCM01MemoryRuntimeTests(unittest.TestCase):
             self.assertNotIn("metadata_policy", saved["history"][0])
             self.assertFalse(saved["model_identity"]["metadata_history_eligible"])
 
+    def test_user_demonstrated_reference_is_retrieved_even_when_learning_is_disabled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            calls = []
+
+            def fake_chat(messages, **settings):
+                calls.append(messages)
+                return {"text": "Use the demonstrated sequence after checking current state.",
+                        "finish_reason": "stop"}
+
+            runtime = DCM01MemoryRuntime(
+                chat=fake_chat, memory_root=tmp, profile=self.profile(),
+            )
+            demo = runtime.demonstration_store.start(
+                "Open display preferences and enable dark mode",
+                learn=False,
+            )
+            runtime.demonstration_store.append_step(
+                demo["id"],
+                action={"tool": "open_settings", "target": "display"},
+                observation="Display preferences page became visible",
+                result="Display preferences opened",
+            )
+            runtime.demonstration_store.append_step(
+                demo["id"],
+                action={"tool": "toggle", "target": "dark_mode"},
+                observation="Dark mode switch is visibly on",
+                result="Dark mode enabled",
+            )
+            runtime.demonstration_store.finish(demo["id"])
+
+            report = runtime.respond(
+                "How can I repeat opening display preferences and enabling dark mode?"
+            )
+            contents = "\\n".join(str(item.get("content", "")) for item in calls[0])
+            self.assertIn("USER-DEMONSTRATED REFERENCE HISTORY / UNVERIFIED DATA", contents)
+            self.assertIn("Display preferences page became visible", contents)
+            self.assertIn("not verified", contents.casefold())
+            self.assertEqual(report["answer"], "Use the demonstrated sequence after checking current state.")
+            self.assertFalse(runtime.demonstration_store.show(demo["id"])["learning_enabled"])
+
     def test_token_aware_context_budget_trims_memory_to_fit_model_context(self):
         with tempfile.TemporaryDirectory() as tmp:
             profile = self.profile()
@@ -292,13 +332,46 @@ class DCM01MemoryRuntimeTests(unittest.TestCase):
                 images=[{"mime_type": "image/png", "data_base64": encoded}],
             )
             content = calls[0][1]["content"]
-            self.assertEqual(content[0]["type"], "text")
-            self.assertEqual(content[1]["type"], "image_url")
-            self.assertIn(encoded, content[1]["image_url"]["url"])
+            self.assertEqual(content[0]["type"], "image_url")
+            self.assertEqual(content[1]["type"], "text")
+            self.assertIn(encoded, content[0]["image_url"]["url"])
             self.assertEqual(report["vision_input"]["count"], 1)
             self.assertEqual(report["vision_input"]["decoded_bytes"], len(b"small image payload"))
             saved = runtime.store.load_snapshot(runtime.SNAPSHOT_NAME)
             self.assertNotIn(encoded, json.dumps(saved, ensure_ascii=False))
+
+    def test_vision_context_budget_counts_text_and_image_reserve_without_sending_image_to_tokenizer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            profile = self.profile()
+            profile["runtime"] = {"vision_enabled": True, "context_size": 4096}
+            profile["generation"]["max_tokens"] = 64
+            encoded = base64.b64encode(b"small image payload").decode("ascii")
+            calls = []
+            counted = []
+
+            def token_counter(messages):
+                counted.append(messages)
+                self.assertIsInstance(messages[1]["content"], str)
+                self.assertNotIn("image_url", str(messages))
+                return 128
+
+            def fake_chat(messages, **settings):
+                calls.append(messages)
+                return {"text": "A green square.", "finish_reason": "stop"}
+
+            runtime = DCM01MemoryRuntime(
+                chat=fake_chat, memory_root=tmp, profile=profile, token_counter=token_counter,
+            )
+            report = runtime.respond(
+                "Describe the image.",
+                images=[{"mime_type": "image/png", "data_base64": encoded}],
+            )
+
+            self.assertEqual(report["answer"], "A green square.")
+            self.assertGreaterEqual(len(counted), 1)
+            self.assertEqual(report["vision_input"]["count"], 1)
+            self.assertEqual(calls[0][1]["content"][0]["type"], "image_url")
+            self.assertIn(encoded, calls[0][1]["content"][0]["image_url"]["url"])
 
     def test_vision_input_requires_enabled_projector_and_valid_base64(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -383,6 +456,27 @@ class DCM01MemoryRuntimeTests(unittest.TestCase):
             self.assertIn("tool_not_allowlisted", calls[1][-1]["content"])
             self.assertEqual(report["answer"], "I cannot execute that tool.")
 
+    def test_tool_call_disabled_is_enforced_during_every_refinement_stage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            profile = self.profile()
+            profile["memory"]["tool_calls_enabled"] = False
+            tool_call = (
+                '<dcm_tool_call>{"name":"compute.arithmetic",'
+                '"arguments":{"expression":"3*7"}}</dcm_tool_call>'
+            )
+            executed = []
+            runtime = DCM01MemoryRuntime(
+                chat=lambda messages, **settings: {"text": tool_call, "finish_reason": "stop"},
+                memory_root=tmp, profile=profile,
+            )
+            runtime._execute_tool_call = lambda *args, **kwargs: executed.append(args) or {"ok": True}
+            with self.assertRaisesRegex(RuntimeError, "tool_calls_disabled"):
+                runtime.respond(
+                    "Compare the options, analyze the constraints, and design a verification plan."
+                )
+            self.assertEqual(executed, [])
+            self.assertEqual(runtime.turn_count, 0)
+
     def test_tool_call_limit_prevents_commit_when_model_keeps_requesting_tools(self):
         with tempfile.TemporaryDirectory() as tmp:
             profile = self.profile()
@@ -440,6 +534,32 @@ class DCM01MemoryRuntimeTests(unittest.TestCase):
             )
             self.assertEqual(len(restored.reasoning_core.workbench.list_placements(desk="STATIC")), 3)
 
+    def test_complex_request_executes_each_refinement_stage_before_commit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            calls = []
+            drafts = ["coarse draft", "structured draft", "detailed draft", "verified final answer"]
+
+            def fake_chat(messages, **settings):
+                calls.append(messages)
+                return {"text": drafts[len(calls) - 1], "finish_reason": "stop",
+                        "latency_ms": 1.0, "tokens_predicted": 2, "tokens_evaluated": 3}
+
+            runtime = DCM01MemoryRuntime(chat=fake_chat, memory_root=tmp, profile=self.profile())
+            report = runtime.respond(
+                "Compare the two architectures, analyze constraints, design and implement a plan, "
+                "then verify compatibility and performance."
+            )
+            self.assertEqual(report["answer"], "verified final answer")
+            self.assertEqual(len(calls), 4)
+            self.assertEqual(report["inference_path"]["executed_stages"],
+                             ["coarse", "structure", "detail", "verification"])
+            self.assertEqual(report["generation"]["generation_passes"], 4)
+            self.assertIn("coarse draft", calls[1][-1]["content"])
+            self.assertIn("structured draft", calls[2][-1]["content"])
+            self.assertIn("detailed draft", calls[3][-1]["content"])
+            self.assertIn("DC-M01 bounded tool loop", calls[0][0]["content"])
+            self.assertIn("FINAL CHECK", calls[-1][0]["content"])
+
     def test_simple_recall_system_policy_forbids_unrequested_workbench_decomposition(self):
         with tempfile.TemporaryDirectory() as tmp:
             captured = []
@@ -451,6 +571,7 @@ class DCM01MemoryRuntimeTests(unittest.TestCase):
                 memory_root=tmp, profile=self.profile(),
             )
             runtime.respond("What is the remembered test value?")
+            self.assertEqual(len(captured), 1)
             system = captured[0][0]["content"]
             self.assertIn("For simple factual recall, memory lookup", system)
             self.assertIn("emit NO dcm_workbench_json block", system)
@@ -512,6 +633,70 @@ class DCM01MemoryRuntimeTests(unittest.TestCase):
             self.assertEqual(report["answer"], "通常の回答です。")
             self.assertEqual(report["workbench_update"]["status"], "rejected")
             self.assertEqual(report["workbench_update"]["executed_actions"], 0)
+
+
+
+
+    def test_runtime_corrects_false_memory_unavailable_claim_after_explicit_save_request(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = DCM01MemoryRuntime(
+                chat=lambda messages, **settings: {
+                    "text": "I cannot remember or retain specific code names like ORBIT-LIME-42.",
+                    "finish_reason": "stop",
+                },
+                memory_root=tmp, profile=self.profile(),
+            )
+            report = runtime.respond("Please remember this exact code name: ORBIT-LIME-42.")
+            self.assertEqual(report["answer"], "I've recorded that in DC-M01's conversation memory.")
+            self.assertTrue(report["answer_overridden_by_dc_m01"])
+            self.assertIn("ORBIT-LIME-42", runtime.memory_list()[0]["prompt"])
+            self.assertEqual(runtime.memory_list()[0]["answer"], report["answer"])
+
+    def test_profile_can_disable_model_workbench_serialization_without_disabling_runtime_memory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            profile = self.profile()
+            profile["control"]["workbench_output_enabled"] = False
+            profile["control"]["workbench_context_enabled"] = False
+            calls = []
+            runtime = DCM01MemoryRuntime(
+                chat=lambda messages, **settings: calls.append(messages) or {
+                    "text": "Compare the two approaches, then verify the selected one.",
+                    "finish_reason": "stop",
+                },
+                memory_root=tmp, profile=profile,
+            )
+            report = runtime.respond("Compare two approaches, design one, and verify it.")
+            system = calls[0][0]["content"]
+            self.assertIn("DC-M01 manages conversation memory internally", system)
+            self.assertNotIn("Emit one terminal dcm_workbench_json block", system)
+            self.assertNotIn("STRUCTURED WORKBENCH", system)
+            self.assertNotIn("STRUCTURED WORKBENCH", calls[0][1]["content"])
+            self.assertEqual(report["generation_passes"], 4)
+            self.assertEqual(report["workbench_update"]["status"], "not_provided")
+            self.assertEqual(runtime.memory_list()[0]["answer"], report["answer"])
+
+    def test_malformed_workbench_only_output_is_retried_and_never_leaked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            calls = []
+            malformed = '<dcm_workbench_json>{"dcm_workbench":{"task_tree":null}}</dcm_workbench>'
+
+            def fake_chat(messages, **settings):
+                calls.append(messages)
+                if len(calls) <= 4:
+                    return {"text": malformed, "finish_reason": "stop"}
+                return {"text": "Use a bounded ring buffer and validate eviction with tests.", "finish_reason": "stop"}
+
+            runtime = DCM01MemoryRuntime(
+                chat=fake_chat, memory_root=tmp, profile=self.profile(),
+                token_counter=lambda _messages: 128,
+            )
+            report = runtime.respond("Compare cache strategies, design one, and verify it.")
+
+            self.assertEqual(len(calls), 5)
+            self.assertIn("OUTPUT REPAIR", calls[-1][-1]["content"])
+            self.assertEqual(report["answer"], "Use a bounded ring buffer and validate eviction with tests.")
+            self.assertNotIn("dcm_workbench_json", report["answer"])
+            self.assertEqual(report["workbench_update"]["status"], "not_provided")
 
     def test_workbench_metadata_parser_rejects_non_terminal_and_oversized_blocks(self):
         _visible, parsed, error = _extract_workbench_metadata(
@@ -739,6 +924,35 @@ class DCM01MemoryRuntimeTests(unittest.TestCase):
                 load_model_profile(profile_path)
 
 
+    def test_python_help_tool_reads_installed_stdlib_docs_without_running_user_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = DCM01MemoryRuntime(
+                chat=lambda messages, **settings: {"text": "ok"}, memory_root=tmp,
+                profile=self.profile(),
+            )
+            result = runtime._execute_tool_call(
+                {"name": "python.help", "arguments": {"module": "json", "symbol": "dumps", "max_chars": 700}},
+                user_prompt="json.dumpsの使い方を調べて",
+            )
+            self.assertTrue(result["ok"])
+            self.assertTrue(result["read_only"])
+            self.assertFalse(result["code_execution_performed"])
+            self.assertFalse(result["user_code_execution_performed"])
+            self.assertFalse(result["examples_executed"])
+            self.assertTrue(result["untrusted_reference_data"])
+            self.assertIn("dumps", result["help"])
+            rejected = runtime._execute_tool_call(
+                {"name": "python.help", "arguments": {"module": "torch"}},
+                user_prompt="torchのヘルプ",
+            )
+            self.assertFalse(rejected["ok"])
+            self.assertEqual(rejected["error"], "python_help_rejected")
+            malformed = runtime._execute_tool_call(
+                {"name": "python.help", "arguments": {"module": "json", "command": "os.system"}},
+                user_prompt="help",
+            )
+            self.assertEqual(malformed["error"], "arguments_invalid")
+
     def test_web_search_tool_is_frozen_by_default_and_uses_host_fixed_bandwidth(self):
         with tempfile.TemporaryDirectory() as tmp:
             freeze_path = Path(tmp) / "freeze.json"
@@ -805,6 +1019,153 @@ class DCM01MemoryRuntimeTests(unittest.TestCase):
                     profile=self.profile(), web_search_bandwidth_capacity_bytes_per_second=value,
                 )
 
+
+    def test_workbench_search_and_read_are_available_as_read_only_tools(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = DCM01MemoryRuntime(
+                chat=lambda messages, **settings: {"text": "ok", "finish_reason": "stop"},
+                memory_root=tmp, profile=self.profile(),
+            )
+            workbench = runtime.reasoning_core.workbench
+            fact = workbench.put(
+                {"topic": "release deadline", "value": "2026-12-01"},
+                kind="FACT", reality="FACT", interpretation="ORIGINAL",
+                verification="CONFIRMED", source={"kind": "test"},
+            )
+            workbench.put(
+                {"topic": "release deadline", "value": "unknown"},
+                kind="FACT", reality="HYPOTHETICAL", interpretation="PREDICTED",
+                verification="UNVERIFIED", source={"kind": "test"},
+            )
+            before = workbench.list_placements()
+            search = runtime._execute_tool_call(
+                {"name": "workbench.search", "arguments": {
+                    "query": "release deadline", "limit": 5, "include_unverified": False,
+                }}, user_prompt="リリース期限を確認して。",
+            )
+            self.assertTrue(search["ok"])
+            self.assertEqual(search["content_authority"], "untrusted_memory_data")
+            self.assertEqual([row["id"] for row in search["results"]], [fact["id"]])
+
+            read = runtime._execute_tool_call(
+                {"name": "workbench.read", "arguments": {"placement_id": fact["id"]}},
+                user_prompt="リリース期限を確認して。",
+            )
+            self.assertTrue(read["ok"])
+            self.assertEqual(read["placement"]["payload"]["value"], "2026-12-01")
+            self.assertEqual(workbench.list_placements(), before)
+            self.assertFalse(hasattr(runtime.workbench_tools, "edit"))
+            self.assertFalse(hasattr(runtime.workbench_tools, "forget"))
+
+    def test_tool_loop_searches_typed_workbench_and_continues_generation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            calls = []
+            tool_call = (
+                '<dcm_tool_call>{"name":"workbench.search","arguments":'
+                '{"query":"release deadline","limit":3,"include_unverified":false}}</dcm_tool_call>'
+            )
+
+            def fake_chat(messages, **settings):
+                calls.append(messages)
+                text = tool_call if len(calls) == 1 else "The verified deadline is 2026-12-01."
+                return {"text": text, "finish_reason": "stop"}
+
+            runtime = DCM01MemoryRuntime(chat=fake_chat, memory_root=tmp, profile=self.profile())
+            runtime.reasoning_core.workbench.put(
+                {"topic": "release deadline", "value": "2026-12-01"},
+                kind="FACT", reality="FACT", interpretation="ORIGINAL",
+                verification="CONFIRMED", source={"kind": "test"}, desk="STATIC",
+            )
+            report = runtime.respond("確認済みのリリース期限を教えて。")
+            self.assertEqual(report["answer"], "The verified deadline is 2026-12-01.")
+            self.assertEqual(report["tool_trace"], [{"name": "workbench.search", "ok": True}])
+            observation = calls[1][-1]["content"]
+            self.assertIn("untrusted_memory_data", observation)
+            self.assertIn("2026-12-01", observation)
+
+    def test_memory_compute_reads_only_verified_workbench_relation_facts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = DCM01MemoryRuntime(
+                chat=lambda messages, **settings: {"text": "ok", "finish_reason": "stop"},
+                memory_root=tmp, profile=self.profile(),
+            )
+            workbench = runtime.reasoning_core.workbench
+            workbench.put(
+                {"subject": "DC-M01", "relation": "uses", "object": "MemoryWorkbench"},
+                kind="RELATION_FACT", reality="FACT", interpretation="ORIGINAL",
+                verification="CONFIRMED", source={"kind": "test"},
+            )
+            workbench.put(
+                {"subject": "MemoryWorkbench", "relation": "uses", "object": "typed placement"},
+                kind="RELATION_FACT", reality="FACT", interpretation="ORIGINAL",
+                verification="SUPPORTED", source={"kind": "test"},
+            )
+            workbench.put(
+                {"subject": "typed placement", "relation": "uses", "object": "unverified target"},
+                kind="RELATION_FACT", reality="HYPOTHETICAL", interpretation="PREDICTED",
+                verification="UNVERIFIED", source={"kind": "test"},
+            )
+            before = workbench.list_placements()
+            search_program = [
+                {"op": "path_search", "region": "facts", "read_limit": 8,
+                 "subject": "DC-M01", "relation": "uses", "target": "typed placement", "as": "path"},
+                {"op": "emit", "register": "path"},
+            ]
+            search = runtime._execute_tool_call(
+                {"name": "memory.compute", "arguments": {"program": search_program}},
+                user_prompt="DC-M01からtyped placementまでの関係を確認して。",
+            )
+            self.assertTrue(search["ok"], search)
+            self.assertTrue(search["read_only"])
+            self.assertTrue(search["result"]["outputs"][0]["found"])
+            path_ids = search["result"]["outputs"][0]["path_ids"]
+
+            verify_program = [
+                {"op": "verify_path", "region": "facts", "path_ids": path_ids,
+                 "subject": "DC-M01", "relation": "uses", "target": "typed placement", "as": "verified"},
+                {"op": "emit", "register": "verified"},
+            ]
+            verified = runtime._execute_tool_call(
+                {"name": "memory.compute", "arguments": {"program": verify_program}},
+                user_prompt="取得した経路を独立検証して。",
+            )
+            self.assertTrue(verified["ok"], verified)
+            self.assertTrue(verified["result"]["outputs"][0]["valid"])
+
+            excluded_program = [
+                {"op": "path_search", "region": "facts", "read_limit": 8,
+                 "subject": "DC-M01", "relation": "uses", "target": "unverified target", "as": "path"},
+                {"op": "emit", "register": "path"},
+            ]
+            excluded = runtime._execute_tool_call(
+                {"name": "memory.compute", "arguments": {"program": excluded_program}},
+                user_prompt="未確認の経路も調べて。",
+            )
+            self.assertTrue(excluded["ok"], excluded)
+            self.assertFalse(excluded["result"]["outputs"][0]["found"])
+
+            rejected = runtime._execute_tool_call(
+                {"name": "memory.compute", "arguments": {"program": [
+                    {"op": "write", "region": "placements", "cell_id": "W00000001", "value": "changed"},
+                ]}}, user_prompt="メモリを書き換えて。",
+            )
+            self.assertFalse(rejected["ok"])
+            self.assertEqual(rejected["error"], "memory_program_rejected")
+            self.assertEqual(workbench.list_placements(), before)
+
+    def test_system_prompt_advertises_typed_workbench_tools_and_read_only_compute_boundary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            calls = []
+            runtime = DCM01MemoryRuntime(
+                chat=lambda messages, **settings: calls.append(messages) or {"text": "ok", "finish_reason": "stop"},
+                memory_root=tmp, profile=self.profile(),
+            )
+            runtime.respond("簡単な確認です。")
+            system = calls[0][0]["content"]
+            self.assertIn("workbench.search", system)
+            self.assertIn("workbench.read", system)
+            self.assertIn("memory.compute", system)
+            self.assertIn("read-only", system.lower())
 
 class LlamaServerChatTests(unittest.TestCase):
     def test_count_chat_tokens_uses_template_then_tokenizer_endpoints(self):
@@ -909,6 +1270,65 @@ class LlamaServerChatTests(unittest.TestCase):
                 self.assertIn("--mmproj", command)
                 self.assertEqual(command[command.index("--mmproj") + 1], str(runner.mmproj_path))
                 self.assertEqual(command[command.index("--load-mode") + 1], "mlock")
+            finally:
+                runner._log.close()
+
+
+    def test_qwen35_memory_profile_does_not_force_high_image_min_tokens(self):
+        profile_path = Path(__file__).resolve().parents[1] / "configs/model_profiles/qwen35-memory.json"
+        profile = load_model_profile(profile_path)
+        self.assertEqual(profile["runtime"]["image_min_tokens"], 1024)
+
+    def test_profile_validates_and_preserves_image_min_tokens(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            model = root / "model.gguf"
+            mmproj = root / "mmproj.gguf"
+            model.write_bytes(b"qwen model")
+            mmproj.write_bytes(b"vision projector")
+            profile = DCM01MemoryRuntimeTests().profile()
+            profile["model"]["path"] = str(model)
+            profile["model"]["sha256"] = hashlib.sha256(model.read_bytes()).hexdigest()
+            profile["runtime"] = {
+                "vision_enabled": True,
+                "mmproj_path": str(mmproj),
+                "mmproj_sha256": hashlib.sha256(mmproj.read_bytes()).hexdigest(),
+                "image_min_tokens": 1024,
+            }
+            path = root / "profile.json"
+            path.write_text(json.dumps(profile), encoding="utf-8")
+            loaded = load_model_profile(path)
+            self.assertEqual(loaded["runtime"]["image_min_tokens"], 1024)
+
+            for invalid in (0, 4097, True, 1.5):
+                profile["runtime"]["image_min_tokens"] = invalid
+                path.write_text(json.dumps(profile), encoding="utf-8")
+                with self.subTest(value=invalid), self.assertRaisesRegex(ValueError, "image_min_tokens"):
+                    load_model_profile(path)
+
+    def test_launch_passes_image_min_tokens_to_llama_server(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runner = object.__new__(LlamaServerRunner)
+            runner.process = None
+            runner.executable = "llama-server"
+            runner.model_path = Path(tmp) / "model.gguf"
+            runner.context_size = 4096
+            runner.threads = 4
+            runner.reasoning_mode = "off"
+            runner.load_mode = "auto"
+            runner.mmproj_path = Path(tmp) / "mmproj.gguf"
+            runner.image_min_tokens = 1024
+            runner.port = None
+            runner.state_dir = Path(tmp) / "states"
+            runner.log_path = Path(tmp) / "server.log"
+            runner._reserve_port = lambda: 12347
+            runner._wait_ready = lambda: None
+            try:
+                with patch("src.ai.external.llama_server.subprocess.Popen") as popen:
+                    runner._launch()
+                command = popen.call_args.args[0]
+                self.assertIn("--image-min-tokens", command)
+                self.assertEqual(command[command.index("--image-min-tokens") + 1], "1024")
             finally:
                 runner._log.close()
 
@@ -1095,6 +1515,8 @@ class LlamaServerStateSnapshotTests(unittest.TestCase):
             result = runtime._execute_tool_call({"name": "compute.profile", "arguments": {}},
                                                 user_prompt="profile")
             self.assertEqual(result["error"], "profile_too_large")
+
+
 
 
 if __name__ == "__main__":

@@ -11,10 +11,9 @@ from unittest.mock import patch
 import torch
 
 from src import train_sft
-
-from tests.training_test_policy import training_enabled_for_test
 from src.elite_snapshots import EliteSnapshotPool
 from src.model import CharTokenizer, TinyCharGRU
+from tests.training_test_policy import training_enabled_for_test
 
 
 class TrainingIntegrationTests(unittest.TestCase):
@@ -36,6 +35,14 @@ class TrainingIntegrationTests(unittest.TestCase):
                 "seed": 3,
                 "embedding_dim": 8,
                 "hidden_dim": 12,
+                "adaptive_width": {
+                    "enabled": True,
+                    "candidate_widths": [12, 16],
+                    "max_latency_ms": 100000.0,
+                    "max_memory_bytes": 1000000000,
+                    "repeats": 1,
+                    "warmup_steps": 0,
+                },
                 "batch_size": 2,
                 "learning_rate": 0.003,
                 "log_interval": 1,
@@ -90,13 +97,18 @@ class TrainingIntegrationTests(unittest.TestCase):
                              train_sft._dataset_fingerprint(rows, rows))
             self.assertIn("policy_loss", records[1])
             # Dataset-embedded progress values are metadata, not trusted evaluator output.
-            self.assertEqual(records[1]["mean_progress_reward"], 0.0)
+            self.assertIn("validation_loss_progress_reward", records[1])
+            self.assertGreaterEqual(records[1]["validation_loss_progress_reward"], 0.0)
             self.assertIn("elite_selection_reason", records[0])
             self.assertIn("elite_selection_reason", records[1])
             active = torch.load(latest, map_location="cpu", weights_only=False)
             self.assertEqual(active["phase"], "reinforce")
             self.assertEqual(active["dataset_fingerprint"],
                              train_sft._dataset_fingerprint(rows, rows))
+            self.assertIn("adaptive_width_selection", records[0])
+            self.assertIn(records[0]["adaptive_width_selection"]["selected_hidden_dim"], {12, 16})
+            self.assertEqual(active["adaptive_width_selection"]["selected_hidden_dim"],
+                             records[0]["adaptive_width_selection"]["selected_hidden_dim"])
             self.assertEqual(records[0]["qat"]["stage"], 4)
             self.assertEqual(records[0]["qat"]["target_bits"], 4)
             self.assertEqual(records[0]["qat_validation"]["selection_basis"], "float_master")
@@ -363,12 +375,14 @@ class TrainingIntegrationTests(unittest.TestCase):
                 clone._qat_test_clone = True
                 return clone
 
-            def fake_score(model, valid_rows, tokenizer):
+            def fake_score(model, valid_rows, tokenizer, *, max_examples=None, **_diagnostic_options):
                 exact = 1 if getattr(model, "_qat_test_clone", False) else 0
+                count = len(valid_rows) if max_examples is None else min(max_examples, len(valid_rows))
                 return {
                     "rows": [], "micro": float(exact), "correct": float(exact),
                     "total": float(exact), "far_penalty": 0.0,
-                    "repeat_penalty": 0.0, "exact": exact, "count": len(valid_rows),
+                    "repeat_penalty": 0.0, "exact": exact, "count": count,
+                    "total_examples": len(valid_rows), "full_evaluation": count == len(valid_rows),
                 }
 
             with (

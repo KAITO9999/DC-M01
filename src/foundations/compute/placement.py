@@ -1,20 +1,23 @@
 """Evidence-driven placement of model and tool operations across compute backends."""
 from __future__ import annotations
 
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any, ClassVar
 
 from src.capability_routing import BackendCapabilityRegistry, BackendRewardRouter
+from src.foundations.compute.adaptive_scheduler import WorkloadAwareScheduler
+from src.foundations.compute.workload import WorkloadDescriptor
 from src.foundations.runtime.feature_freeze import FeatureFreezeController
 
 
 class ComputePlacementPlanner:
     """Keep state/control on CPU; route accelerators only for supported measured work."""
 
-    CPU_ONLY_OPERATIONS = {
+    CPU_ONLY_OPERATIONS: ClassVar[set[str]] = {
         "memory_logic", "memory_state", "state_observation", "snapshot_sampling",
         "file_tools", "command_validation", "reward_accounting", "control_logic",
     }
-    OPERATION_FAMILIES = {
+    OPERATION_FAMILIES: ClassVar[dict[str, str]] = {
         "model_inference": "model_inference",
         "text_generation": "model_inference",
         "scene_render_2d": "arithmetic_tool",
@@ -26,10 +29,93 @@ class ComputePlacementPlanner:
     }
 
     def __init__(self, registry: BackendCapabilityRegistry, router: BackendRewardRouter,
-                 freeze_policy: FeatureFreezeController | None = None) -> None:
+                 freeze_policy: FeatureFreezeController | None = None, *,
+                 workload_scheduler: WorkloadAwareScheduler | None = None) -> None:
+        if workload_scheduler is not None and workload_scheduler.registry is not registry:
+            raise ValueError("planner and workload scheduler must share one capability registry")
+        if (workload_scheduler is not None and freeze_policy is not None
+                and workload_scheduler.freeze_policy is not freeze_policy):
+            raise ValueError("planner and workload scheduler must share one feature-freeze policy")
         self.registry = registry
         self.router = router
-        self.freeze_policy = freeze_policy or FeatureFreezeController()
+        self.workload_scheduler = workload_scheduler
+        self.freeze_policy = (
+            workload_scheduler.freeze_policy if workload_scheduler is not None
+            else freeze_policy or FeatureFreezeController()
+        )
+
+
+    def plan_workload(
+        self,
+        workload: WorkloadDescriptor,
+        *,
+        backend_status: Mapping[str, str] | None = None,
+        model_choice: str | None = None,
+        policy: str = "balanced",
+        resource_limits: Mapping[str, float] | None = None,
+        resource_snapshot: Mapping[str, Any] | None = None,
+        resource_now: float | None = None,
+    ) -> dict[str, Any]:
+        """Plan one workload through the verified multidimensional scheduler."""
+        if not isinstance(workload, WorkloadDescriptor):
+            raise TypeError("workload must be a WorkloadDescriptor")
+        if self.workload_scheduler is None:
+            return {
+                "status": "unavailable",
+                "selected_backend": None,
+                "reason": "workload_scheduler_not_configured",
+                "profile_id": workload.profile_id,
+                "physical_memory_moved": False,
+            }
+        return self.workload_scheduler.plan_local(
+            workload,
+            backend_status=backend_status,
+            model_choice=model_choice,
+            policy=policy,
+            resource_limits=resource_limits,
+            resource_snapshot=resource_snapshot,
+            resource_now=resource_now,
+        )
+
+    def dispatch_workload(
+        self,
+        workload: WorkloadDescriptor,
+        executors: Mapping[str, Any],
+        *,
+        model_choice: str | None = None,
+        policy: str = "balanced",
+        resource_limits: Mapping[str, float] | None = None,
+        telemetry: Mapping[str, Any] | None = None,
+        output_equivalent: Mapping[str, Any] | None = None,
+        backend_status: Mapping[str, str] | None = None,
+        commit: Mapping[str, Any] | None = None,
+        rollback: Mapping[str, Any] | None = None,
+        resource_snapshot: Mapping[str, Any] | None = None,
+        resource_now: float | None = None,
+    ) -> dict[str, Any]:
+        """Dispatch a workload only through the configured evidence-gated scheduler."""
+        if not isinstance(workload, WorkloadDescriptor):
+            raise TypeError("workload must be a WorkloadDescriptor")
+        if self.workload_scheduler is None:
+            return {
+                "status": "unavailable",
+                "reason": "workload_scheduler_not_configured",
+                "output": None,
+            }
+        return self.workload_scheduler.dispatch(
+            workload,
+            executors,
+            model_choice=model_choice,
+            policy=policy,
+            resource_limits=resource_limits,
+            telemetry=telemetry,
+            output_equivalent=output_equivalent,
+            backend_status=backend_status,
+            commit=commit,
+            rollback=rollback,
+            resource_snapshot=resource_snapshot,
+            resource_now=resource_now,
+        )
 
     def plan(
         self,

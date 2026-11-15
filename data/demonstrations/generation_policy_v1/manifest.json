@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "dataset": "generation_policy_v1",
+  "source": "synthetic_controlled_coding_policy_demonstrations",
+  "seed": 20261115,
+  "total_examples": 1000,
+  "counts": {
+    "train": 800,
+    "valid": 100,
+    "test": 100
+  },
+  "mode_counts": {
+    "train": {
+      "allow_repetition": 400,
+      "prefer_progress": 400
+    },
+    "valid": {
+      "allow_repetition": 50,
+      "prefer_progress": 50
+    },
+    "test": {
+      "allow_repetition": 50,
+      "prefer_progress": 50
+    }
+  },
+  "template_family_split": {
+    "unique_edge_cases": "train",
+    "repeat_array_fill": "train",
+    "repeat_loop_trace": "train",
+    "repeat_snapshot_lines": "train",
+    "deduplicate_imports": "train",
+    "unique_error_paths": "train",
+    "refactor_duplication": "train",
+    "repeat_padding_tokens": "train",
+    "distinct_functions": "train",
+    "repeat_batch_inputs": "train",
+    "repeat_protocol_frames": "train",
+    "unique_milestones": "train",
+    "unique_identifiers": "train",
+    "unique_test_vectors": "train",
+    "repeat_fixture_rows": "train",
+    "repeat_golden_output": "train",
+    "unique_class_names": "valid",
+    "repeat_recovery_steps": "valid",
+    "repeat_template_expansion": "test",
+    "remove_duplicate_blocks": "test"
+  },
+  "split_sha256": {
+    "train": "ae045292c20006ae8a773ec12e2e8c00fac75cf50d81107b3d1e8851249de993",
+    "valid": "6f1e3b0617aefde45e6ce67e25f1335aee31a54fa2206f4d36cc0eb9ba242080",
+    "test": "c6c98085007110653479907bc371eb5966554707a2e2cbc04085fe2deb8a2d97"
+  },
+  "no_external_source_data": true,
+  "split_policy": "template_family_holdout_16_train_2_valid_2_test",
+  "notes": [
+    "Training teaches policy selection, not code semantics by itself.",
+    "The policy changes next-turn prompt conditioning only and never changes logits.",
+    "The emergency exact-cycle guard remains enabled in all modes."
+  ]
+}

@@ -127,6 +127,23 @@ class MemoryPolicyTests(unittest.TestCase):
             found = region.retrieve_recent(task_family="coding", query="データベース 再試行", limit=1)
             self.assertEqual(found[0]["id"], relevant["id"])
 
+    def test_context_retrieval_score_is_independent_of_record_age(self):
+        with tempfile.TemporaryDirectory() as directory:
+            region = ContextMemoryRegion(Path(directory) / "contexts", capacity=4)
+            old = region.append(
+                "same coding context with bounded retry",
+                metadata={"task_family": "coding", "importance": 0.8, "outcome_score": 0.5},
+                timestamp=1.0,
+            )
+            new = region.append(
+                "same coding context with bounded retry",
+                metadata={"task_family": "coding", "importance": 0.8, "outcome_score": 0.5},
+                timestamp=1_000_000_000.0,
+            )
+            rows = region.retrieve_recent(task_family="coding", query="bounded retry", limit=2)
+            by_id = {row["id"]: row for row in rows}
+            self.assertEqual(by_id[old["id"]]["retrieval_score"], by_id[new["id"]]["retrieval_score"])
+
     def test_context_access_cost_is_separate_from_learning_outcome(self):
         with tempfile.TemporaryDirectory() as directory:
             region = ContextMemoryRegion(Path(directory) / "contexts")

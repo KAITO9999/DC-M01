@@ -9,12 +9,15 @@ from src.foundations.execution.virtual_linux import (
 
 
 class VirtualLinuxPolicyTests(unittest.TestCase):
-    def test_default_mode_is_closed_allowlist_and_does_not_execute(self):
+    def test_default_mode_is_allowlist_with_high_risk_capabilities_disabled(self):
         with tempfile.TemporaryDirectory() as temp:
             store = VirtualLinuxPolicyStore(Path(temp) / "policy.json")
             policy = store.read()
             self.assertEqual(policy["mode"], "allowlist")
-            self.assertFalse(policy["execution_enabled"])
+            self.assertTrue(policy["execution_enabled"])
+            self.assertFalse(policy["permissions"]["process.execute"])
+            self.assertFalse(policy["permissions"]["compiler.execute"])
+            self.assertFalse(policy["permissions"]["network.http"])
             self.assertEqual(policy["network_mode"], "readonly_search_only")
             self.assertEqual(policy["input_languages"], DEFAULT_POLICY["input_languages"])
             self.assertNotIn("python3", policy["allowlist"])
@@ -38,7 +41,10 @@ class VirtualLinuxPolicyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             store = VirtualLinuxPolicyStore(Path(temp) / "policy.json")
             store.set_mode("denylist")
-            self.assertTrue(store.decide("clang --version")["policy_allowed"])
+            decision = store.decide("clang --version")
+            self.assertTrue(decision["policy_allowed"])
+            self.assertFalse(decision["execution_allowed"])
+            self.assertEqual(decision["reason_code"], "PERMISSION_DENIED")
             self.assertFalse(store.decide("arbitrary-binary")["policy_allowed"])
             self.assertFalse(store.decide("history")["policy_allowed"])
             self.assertFalse(store.decide("rm -rf workspace")["policy_allowed"])
@@ -65,6 +71,36 @@ class VirtualLinuxPolicyTests(unittest.TestCase):
             policy["mode"] = []
             with self.assertRaises(VirtualLinuxPolicyError):
                 store.write(policy)
+
+    def test_permission_changes_require_host_confirmation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            store = VirtualLinuxPolicyStore(Path(temp) / "policy.json")
+            with self.assertRaises(PermissionError):
+                store.set_permission("process.execute", True)
+            updated = store.set_permission("process.execute", True, host_confirmed=True)
+            self.assertTrue(updated["permissions"]["process.execute"])
+
+    def test_schema_v1_migrates_without_enabling_execution_or_changing_mode(self):
+        import json
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "policy.json"
+            legacy = {
+                "schema_version": 1, "mode": "denylist",
+                "allowlist": DEFAULT_POLICY["allowlist"],
+                "denylist": DEFAULT_POLICY["denylist"],
+                "known_commands": DEFAULT_POLICY["known_commands"],
+                "input_languages": DEFAULT_POLICY["input_languages"],
+                "execution_enabled": False, "os_sandbox_status": "unverified",
+                "network_mode": "readonly_search_only",
+                "workspace_root": "workspace/virtual_linux",
+            }
+            path.write_text(json.dumps(legacy), encoding="utf-8")
+            migrated = VirtualLinuxPolicyStore(path).read()
+            self.assertEqual(migrated["schema_version"], 2)
+            self.assertEqual(migrated["mode"], "denylist")
+            self.assertFalse(migrated["execution_enabled"])
+            self.assertEqual(migrated["os_sandbox_status"], "not_used")
+            self.assertIn("process.execute", migrated["permissions"])
 
     def test_policy_mode_persists_and_rejects_invalid_mode(self):
         with tempfile.TemporaryDirectory() as temp:

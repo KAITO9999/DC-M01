@@ -84,7 +84,7 @@ def compute_reward_advantages(
     reward_baseline: float,
     progress_rewards: list[float] | None = None,
 ) -> torch.Tensor:
-    """Center outcome rewards; only an explicit non-negative progress signal can lift a wrong answer's advantage."""
+    """Center outcome rewards; progress bonuses apply only to successful answers."""
     if len(rewards) != len(exact_matches) or not rewards:
         raise ValueError("rewards and exact_matches must have the same non-zero length")
     if progress_rewards is None:
@@ -103,10 +103,11 @@ def compute_reward_advantages(
             or bool((progress_tensor < 0).any().item())
             or bool((progress_tensor > 0.25).any().item())):
         raise ValueError("progress_rewards must be finite and in [0, 0.25]")
-    # A verified environment-progress signal may contribute a small positive
-    # advantage even while the final answer remains wrong. The answer reward
-    # itself stays non-positive for incorrect outputs.
-    return torch.clamp(advantages + progress_tensor, min=-1.0, max=1.0)
+    # Progress (including validation token-loss improvement) raises reward only
+    # for successful rollouts. Failed answers remain failures and cannot receive
+    # a positive advantage from auxiliary progress shaping.
+    success_progress = torch.where(exact_mask, progress_tensor, torch.zeros_like(progress_tensor))
+    return torch.clamp(advantages + success_progress, min=-1.0, max=1.25)
 
 
 def reinforce_step(
@@ -127,9 +128,9 @@ def reinforce_step(
 ) -> dict[str, Any]:
     """Perform one clipped REINFORCE update.
 
-    Progress potentials/rewards are optional environment-state measurements,
-    not target answers. The final outcome reward for a wrong answer remains
-    non-positive; verified progress may add a bounded policy advantage.
+    Progress potentials/rewards are optional evaluator measurements. They may
+    increase successful-rollout reward, but never alter a failed rollout's label
+    or reward.
     """
     if not rows:
         raise ValueError("at least one rollout row is required")
@@ -173,12 +174,9 @@ def reinforce_step(
             progress = progress_reward_from_potential(
                 previous, current, scale=progress_reward_scale
             )["progress_reward"]
-        shaped = base_reward + progress
-        if prediction.strip() != row["completion"].strip():
-            shaped = min(0.0, shaped)
-        else:
-            shaped = 1.0
-        applied_progress_rewards.append(progress)
+        exact = prediction.strip() == row["completion"].strip()
+        shaped = 1.0 if exact else min(0.0, base_reward)
+        applied_progress_rewards.append(progress if exact else 0.0)
         base_rewards.append(base_reward)
         rewards.append(max(-1.0, min(1.0, shaped)))
 

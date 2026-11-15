@@ -2,7 +2,7 @@
 
 ## Decision and current active artifact
 
-**IQ4_NL is now the active DC-M01 inference artifact.** It was built from the immutable BF16 Safetensors master through an architecture-aware BF16 GGUF intermediate, not by requantizing the old IQ4_XS file. The existing IQ4_XS artifact is preserved as rollback; the Safetensors source is unchanged.
+**IQ4_NL is now the active DC-M01 inference artifact.** It was built from the immutable BF16 Safetensors master through an architecture-aware BF16 GGUF intermediate, not by requantizing the old IQ4_XS file. The IQ4_XS comparator was not selected and its rollback copy has since been removed. The immutable Safetensors source is unchanged; the paired measurements below remain as historical evidence.
 
 - Active text/MTP GGUF: /storage/emulated/0/Download/AI_models/Qwen3.5-0.8B-weight-space-programming.IQ4_NL.gguf
 - Active vision projector: /storage/emulated/0/Download/AI_models/Qwen3.5-0.8B-weight-space-programming.mmproj-F16.gguf

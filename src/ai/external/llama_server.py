@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import base64
-import hashlib
 import json
 import os
 import re
@@ -15,6 +14,73 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
+
+from src.foundations.integrity import sha256_file
+
+_GPU_DEVICE_PATTERN = re.compile(
+    r"adreno|mali|radeon|geforce|nvidia|intel.*(?:gpu|graphics)|apple.*(?:gpu|metal)|vulkan.*gpu|\bgpu\b",
+    re.IGNORECASE,
+)
+_SOFTWARE_DEVICE_PATTERN = re.compile(
+    r"llvmpipe|lavapipe|swiftshader|software rasterizer|\bcpu\b",
+    re.IGNORECASE,
+)
+
+
+def resolve_llama_backend(
+    requested: str, device_listing: str, *, gpu_allowed: bool = True,
+) -> dict[str, Any]:
+    """Resolve llama.cpp layer offload from reported physical devices, never model choice."""
+    requested = str(requested).upper()
+    if requested not in {"AUTO", "CPU", "GPU", "NPU"}:
+        raise ValueError("backend must be AUTO, CPU, GPU, or NPU")
+    if requested == "NPU":
+        raise RuntimeError("NPU executor is not integrated for llama.cpp; refusing an NPU label")
+
+    devices: list[dict[str, str]] = []
+    in_device_list = False
+    for raw_line in str(device_listing).splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.lower().startswith("available devices:"):
+            in_device_list = True
+            continue
+        if not in_device_list or line == "(none)":
+            continue
+        if _SOFTWARE_DEVICE_PATTERN.search(line) or not _GPU_DEVICE_PATTERN.search(line):
+            continue
+        if ":" in line:
+            device_id, description = line.split(":", 1)
+            device_id = device_id.strip()
+            description = description.strip()
+        else:
+            device_id, description = "", line
+        devices.append({"id": device_id, "description": description})
+
+    if requested == "CPU":
+        backend_actual = "CPU"
+        reason = "explicit_cpu"
+    elif not gpu_allowed:
+        if requested == "GPU":
+            raise RuntimeError("GPU execution is blocked by compute.gpu.execute feature freeze")
+        backend_actual = "CPU"
+        reason = "gpu_execution_blocked_by_feature_freeze"
+    elif devices:
+        backend_actual = "GPU"
+        reason = "hardware_gpu_device_detected"
+    elif requested == "GPU":
+        raise RuntimeError("no compatible hardware GPU device was reported by llama.cpp")
+    else:
+        backend_actual = "CPU"
+        reason = "no_verified_hardware_gpu_device_cpu_fallback"
+    return {
+        "backend_requested": requested,
+        "backend_actual": backend_actual,
+        "device_ids": [row["id"] for row in devices if row["id"]],
+        "devices": devices,
+        "reason": reason,
+    }
 
 
 class LlamaServerRunner:
@@ -32,9 +98,11 @@ class LlamaServerRunner:
         request_timeout: float = 90.0,
         mmproj_path: str | Path | None = None,
         mmproj_sha256: str | None = None,
+        image_min_tokens: int | None = None,
         load_mode: str = "auto",
         speculative_type: str = "none",
         speculative_draft_max: int = 3,
+        backend: str = "CPU",
     ) -> None:
         self.model_path = Path(model_path).expanduser().resolve()
         self.state_dir = Path(state_dir).resolve()
@@ -68,11 +136,19 @@ class LlamaServerRunner:
             resolved_mmproj = Path(mmproj_path).expanduser().resolve()
             if not resolved_mmproj.is_file():
                 raise FileNotFoundError(f"multimodal projector not found: {resolved_mmproj}")
-            actual_mmproj_sha = self._sha256_file(resolved_mmproj)
+            actual_mmproj_sha = sha256_file(resolved_mmproj)
             if actual_mmproj_sha != mmproj_sha256.lower():
                 raise ValueError("multimodal projector SHA256 does not match")
             self.mmproj_path = resolved_mmproj
             self.mmproj_sha256 = actual_mmproj_sha
+        if image_min_tokens is not None:
+            if self.mmproj_path is None:
+                raise ValueError("image_min_tokens requires a verified multimodal projector")
+            self.image_min_tokens = self._bounded_int(
+                image_min_tokens, "image_min_tokens", 1, 4096,
+            )
+        else:
+            self.image_min_tokens = None
         self.request_timeout = max(5.0, min(float(request_timeout), 180.0))
         self.startup_timeout = max(5.0, min(float(startup_timeout), 90.0))
         if not self.model_path.is_file():
@@ -80,13 +156,45 @@ class LlamaServerRunner:
         self.executable = shutil.which("llama-server")
         if not self.executable:
             raise FileNotFoundError("llama-server executable was not found")
-        self.model_sha256 = self._sha256_file(self.model_path)
+        self.model_sha256 = sha256_file(self.model_path)
         self.runtime_version = self._read_version()
+        requested_backend = str(backend).upper()
+        from src.foundations.runtime.feature_freeze import FeatureFreezeController
+        gpu_allowed = not FeatureFreezeController().is_frozen("compute.gpu.execute")
+        device_listing = ""
+        if gpu_allowed and requested_backend in {"AUTO", "GPU"}:
+            try:
+                listed = subprocess.run(
+                    [self.executable, "--list-devices"], capture_output=True,
+                    text=True, timeout=15, check=False, shell=False,
+                )
+                device_listing = (listed.stdout or "") + "\n" + (listed.stderr or "")
+                if listed.returncode != 0:
+                    device_listing = ""
+            except (OSError, subprocess.TimeoutExpired):
+                device_listing = ""
+        self.backend_selection = resolve_llama_backend(
+            requested_backend, device_listing, gpu_allowed=gpu_allowed,
+        )
+        self.backend_requested = self.backend_selection["backend_requested"]
+        self.backend_actual = self.backend_selection["backend_actual"]
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         self.process = None
         self._log = None
-        self._launch()
+        try:
+            self._launch()
+        except Exception as exc:
+            if self.backend_requested != "AUTO" or self.backend_actual != "GPU":
+                raise
+            self.backend_actual = "CPU"
+            self.backend_selection = {
+                **self.backend_selection,
+                "backend_actual": "CPU",
+                "reason": f"gpu_startup_failed_cpu_fallback:{type(exc).__name__}",
+                "startup_error": str(exc)[:300],
+            }
+            self._launch()
 
     def _launch(self) -> None:
         parallel_slots = getattr(self, "parallel_slots", 1)
@@ -99,16 +207,24 @@ class LlamaServerRunner:
                 "--host", "127.0.0.1", "--port", str(self.port),
                 "--parallel", str(parallel_slots),
                 "--slot-save-path", str(self.state_dir),
-                "--threads", str(self.threads), "-ngl", "0", "--no-webui",
+                "--threads", str(self.threads),
+                "-ngl", "all" if getattr(self, "backend_actual", "CPU") == "GPU" else "0", "--no-webui",
                 "--load-mode", self.load_mode,
                 "--reasoning", self.reasoning_mode,
             ]
+            backend_selection = getattr(self, "backend_selection", {"device_ids": []})
+            device_ids = backend_selection.get("device_ids", [])
+            if getattr(self, "backend_actual", "CPU") == "GPU" and device_ids:
+                command.extend(["--device", ",".join(device_ids)])
             if parallel_slots > 1:
                 command.extend(["--kv-unified-per-slot", str(self.context_size)])
             else:
                 command.extend(["--ctx-size", str(self.context_size)])
             if self.mmproj_path is not None:
                 command.extend(["--mmproj", str(self.mmproj_path)])
+            image_min_tokens = getattr(self, "image_min_tokens", None)
+            if image_min_tokens is not None:
+                command.extend(["--image-min-tokens", str(image_min_tokens)])
             speculative_type = getattr(self, "speculative_type", "none")
             speculative_draft_max = getattr(self, "speculative_draft_max", 3)
             if speculative_type != "none":
@@ -163,14 +279,6 @@ class LlamaServerRunner:
         if isinstance(value, bool) or not isinstance(value, int) or not lower <= value <= upper:
             raise ValueError(f"{field} must be an integer in [{lower}, {upper}]")
         return value
-
-    @staticmethod
-    def _sha256_file(path: Path) -> str:
-        digest = hashlib.sha256()
-        with path.open("rb") as stream:
-            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                digest.update(chunk)
-        return digest.hexdigest()
 
     def _read_version(self) -> str:
         result = subprocess.run(
@@ -277,8 +385,11 @@ class LlamaServerRunner:
         timings = response.get("timings") if isinstance(response.get("timings"), dict) else {}
         return {
             "text": text,
-            "backend_requested": "cpu",
-            "backend_actual": "CPU",
+            "backend_requested": getattr(self, "backend_requested", "CPU"),
+            "backend_actual": getattr(self, "backend_actual", "CPU"),
+            "backend_selection_reason": getattr(
+                self, "backend_selection", {"reason": "legacy_test_or_cpu_default"}
+            )["reason"],
             "execution_verified": True,
             "latency_ms": round((time.perf_counter() - started) * 1000, 3),
             "tokens_predicted": response.get("tokens_predicted"),
@@ -423,8 +534,11 @@ class LlamaServerRunner:
             "text": text,
             "reasoning_text": reasoning_text,
             "finish_reason": choice.get("finish_reason", "unknown"),
-            "backend_requested": "cpu",
-            "backend_actual": "CPU",
+            "backend_requested": getattr(self, "backend_requested", "CPU"),
+            "backend_actual": getattr(self, "backend_actual", "CPU"),
+            "backend_selection_reason": getattr(
+                self, "backend_selection", {"reason": "legacy_test_or_cpu_default"}
+            )["reason"],
             "execution_verified": True,
             "latency_ms": round((time.perf_counter() - started) * 1000, 3),
             "tokens_predicted": usage.get("completion_tokens"),
@@ -471,7 +585,7 @@ class LlamaServerRunner:
             "token_count": result.get("n_saved"),
             "byte_count": snapshot_size,
             "snapshot_file_size": snapshot_size,
-            "snapshot_sha256": self._sha256_file(state_path),
+            "snapshot_sha256": sha256_file(state_path),
             "created_at_unix": time.time(),
             "state_kind": "llama.cpp opaque slot prompt/KV cache state",
         }
@@ -517,7 +631,7 @@ class LlamaServerRunner:
             ):
                 raise ValueError("snapshot integrity metadata is malformed")
             actual_size = state_path.stat().st_size
-            actual_hash = self._sha256_file(state_path)
+            actual_hash = sha256_file(state_path)
             if actual_size != expected_size or actual_hash != expected_hash:
                 raise ValueError("snapshot integrity check failed")
             integrity_verified = True

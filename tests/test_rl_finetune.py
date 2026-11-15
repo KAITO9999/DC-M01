@@ -63,15 +63,20 @@ class ReinforceFineTuneTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             compute_repeated_wrong_counts(["x"], [])
 
-    def test_non_exact_answer_can_receive_only_verified_progress_advantage(self):
-        no_progress = compute_reward_advantages([-0.01], [False], -0.1)
+    def test_loss_progress_reward_never_turns_a_failed_answer_into_success(self):
+        without_progress = compute_reward_advantages([-0.01], [False], -0.1)
         with_progress = compute_reward_advantages([-0.01], [False], -0.1, progress_rewards=[0.05])
-        self.assertEqual(float(no_progress[0]), 0.0)
-        self.assertGreater(float(with_progress[0]), 0.0)
+        self.assertEqual(float(without_progress[0]), 0.0)
+        self.assertEqual(float(with_progress[0]), 0.0)
+
+    def test_loss_progress_reward_increases_reward_for_successful_answers(self):
+        without_progress = compute_reward_advantages([1.0], [True], 0.0)
+        with_progress = compute_reward_advantages([1.0], [True], 0.0, progress_rewards=[0.05])
+        self.assertAlmostEqual(float(with_progress[0] - without_progress[0]), 0.05, places=6)
 
     def test_progress_reward_list_is_an_explicit_nonnegative_input(self):
         advantages = compute_reward_advantages([-0.02], [False], -0.1, progress_rewards=[0.03])
-        self.assertAlmostEqual(float(advantages[0]), 0.03, places=6)
+        self.assertEqual(float(advantages[0]), 0.0)
 
     def test_progress_advantage_rejects_negative_or_mismatched_values(self):
         with self.assertRaises(ValueError):

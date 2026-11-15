@@ -136,6 +136,33 @@ class NativeProviderBudgetTests(unittest.TestCase):
         with self.assertRaisesRegex(PermissionError, "rejects non-query fields"):
             session.handle({"action": "web_search", "query": "docs", "url": "https://example.com"})
 
+    def test_chat_runs_inside_resource_execution_slot_and_reports_governor_state(self):
+        from contextlib import contextmanager
+
+        class FakeResourceController:
+            entered = False
+
+            @contextmanager
+            def execution_slot(self):
+                self.entered = True
+                yield {"worker_scale": 0.5, "recommended_worker_slots": 1, "unknown_backends": ["GPU", "NPU"]}
+
+            def describe(self):
+                return {"enabled": True, "max_worker_slots": 2}
+
+        resource_controller = FakeResourceController()
+        runtime = FakeRuntime("resource guarded answer")
+        session = NativeProviderSession(
+            runtime, backend="CPU", route="DC_MEMORY", model_id="test",
+            checkpoint_path=Path("checkpoint.pt"), resource_execution_controller=resource_controller,
+        )
+        status = session.handle({"action": "status"})
+        result = session.handle({"action": "chat", "prompt": "hello"})
+        self.assertTrue(status["resource_execution_control"]["enabled"])
+        self.assertTrue(resource_controller.entered)
+        self.assertEqual(result["answer"], "resource guarded answer")
+        self.assertEqual(result["resource_control"]["recommended_worker_slots"], 1)
+
     def test_output_without_tokenizer_keeps_legacy_response(self):
         runtime = FakeRuntime("unchanged")
         session = NativeProviderSession(

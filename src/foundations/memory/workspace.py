@@ -77,6 +77,16 @@ class MemoryWorkspace:
                 return item["value"]
         return None
 
+    def clear_slot(self, key: str) -> bool:
+        """Clear one logical slot without resetting unrelated workspace contents."""
+        if not isinstance(key, str) or not key:
+            raise ValueError("key must be a non-empty string")
+        for physical_index, item in enumerate(self.slots):
+            if item is not None and item["key"] == key:
+                self.slots[physical_index] = None
+                return True
+        return False
+
     def reset_scratch(self) -> None:
         """Reset per-answer contents; keep layout metadata outside scratch state."""
         self.slots = [None] * self.capacity

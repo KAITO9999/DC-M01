@@ -9,8 +9,9 @@ import ctypes
 import ctypes.util
 import math
 import os
+import time
 from array import array
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -98,8 +99,14 @@ class OpenCLExecutor:
     CL_TRUE = 1
 
     def __init__(self, library_path: str | None = None,
-                 device_preference: str = "AUTO") -> None:
+                 device_preference: str = "AUTO",
+                 vendor_library_path: str | None = None) -> None:
         self.library_path = library_path
+        self.vendor_library_path = (
+            vendor_library_path
+            or os.environ.get("DC_M01_OPENCL_VENDOR_LIBRARY")
+            or "/vendor/lib64/libOpenCL.so"
+        )
         self.device_preference = str(device_preference).upper()
         if self.device_preference not in {"AUTO", "GPU", "CPU", "ACCELERATOR"}:
             raise ValueError("device_preference must be AUTO, GPU, CPU, or ACCELERATOR")
@@ -217,13 +224,35 @@ class OpenCLExecutor:
                 found.extend((device, device_type) for device in devices)
         return found, count.value
 
+    def _vendor_driver_status(self) -> dict[str, Any]:
+        path = Path(self.vendor_library_path).expanduser()
+        if not path.is_file():
+            return {"present": False, "loadable": False, "status": "not_found", "path": str(path)}
+        try:
+            ctypes.CDLL(str(path))
+        except OSError as exc:
+            detail = str(exc)[:500]
+            namespace_blocked = "namespace" in detail.lower() or "not accessible" in detail.lower()
+            return {
+                "present": True,
+                "loadable": False,
+                "status": "namespace_blocked" if namespace_blocked else "load_failed",
+                "path": str(path),
+                "detail": detail,
+            }
+        return {"present": True, "loadable": True, "status": "loadable", "path": str(path)}
+
     def probe(self) -> dict[str, Any]:
         try:
             devices, platform_count = self._enumerate()
             if not devices:
+                vendor_driver = self._vendor_driver_status()
+                reason = "no_platform" if not platform_count else "no_usable_device"
+                if vendor_driver["status"] == "namespace_blocked":
+                    reason = "vendor_driver_present_but_android_namespace_blocked"
                 return {"available": False, "platform_count": platform_count,
-                        "device_count": 0, "reason": "no_platform" if not platform_count
-                        else "no_usable_device", "library": self.library_path}
+                        "device_count": 0, "reason": reason, "library": self.library_path,
+                        "vendor_driver": vendor_driver}
             return {"available": True, "platform_count": platform_count,
                     "device_count": len(devices), "reason": "device_ready",
                     "devices": [{"name": self._device_info(d, self.CL_DEVICE_NAME),
@@ -449,6 +478,176 @@ class VerifiedFallbackExecutor:
 
 
 
+class AutoMemoryExecutor:
+    """Choose CPU/GPU/NPU for pure vector work from parity-checked end-to-end measurements."""
+
+    def __init__(
+        self,
+        candidates: Mapping[str, Any],
+        *,
+        reference: Any | None = None,
+        min_vector_size: int = 16_384,
+        min_speedup: float = 0.15,
+        benchmark_repeats: int = 3,
+        audit_interval: int = 64,
+        selection: dict[str, Any] | None = None,
+    ) -> None:
+        if isinstance(min_vector_size, bool) or not isinstance(min_vector_size, int) or min_vector_size < 1:
+            raise ValueError("min_vector_size must be a positive integer")
+        if isinstance(min_speedup, bool) or not isinstance(min_speedup, (int, float)) or not 0 <= min_speedup < 1:
+            raise ValueError("min_speedup must be in [0, 1)")
+        if isinstance(benchmark_repeats, bool) or not isinstance(benchmark_repeats, int) or benchmark_repeats < 3:
+            raise ValueError("benchmark_repeats must be at least three")
+        self.reference = reference or CPUExecutor()
+        self.candidates = dict(candidates)
+        self.min_vector_size = min_vector_size
+        self.min_speedup = float(min_speedup)
+        self.benchmark_repeats = benchmark_repeats
+        self.audit_interval = audit_interval
+        self.selection = selection if selection is not None else {}
+        self.routes: dict[tuple[str, int], Any] = {}
+        self.route_evidence: dict[str, Any] = {}
+        self._closed = False
+        self.selection.update({
+            "configured": "AUTO",
+            "backend": "CPU",
+            "fallback": not bool(self.candidates),
+            "adaptive": True,
+            "reason": "awaiting_workload_measurement" if self.candidates else "no_verified_hardware_accelerators",
+            "workload_routes": self.route_evidence,
+        })
+
+    @staticmethod
+    def _timed(executor: Any, operation: str, left: list[float], right: list[float]) -> tuple[float, list[float]]:
+        started = time.perf_counter()
+        output = executor.vector_binary(operation, left, right)
+        return time.perf_counter() - started, output
+
+    def _benchmark(self, operation: str, left: list[float], right: list[float]) -> list[float]:
+        cpu_times: list[float] = []
+        expected: list[float] | None = None
+        for _ in range(self.benchmark_repeats):
+            elapsed, expected = self._timed(self.reference, operation, left, right)
+            cpu_times.append(elapsed)
+        assert expected is not None
+        ranked: list[tuple[float, str, Any]] = []
+        evidence: dict[str, Any] = {}
+        for backend, executor in list(self.candidates.items()):
+            durations: list[float] = []
+            parity = True
+            try:
+                for _ in range(self.benchmark_repeats):
+                    elapsed, output = self._timed(executor, operation, left, right)
+                    durations.append(elapsed)
+                    if not VerifiedFallbackExecutor._equivalent(output, expected):
+                        parity = False
+                        break
+            except Exception as exc:  # noqa: BLE001 -- unavailable or faulty adapters are quarantined.
+                parity = False
+                evidence[backend] = {"eligible": False, "reason": f"{type(exc).__name__}:{str(exc)[:240]}"}
+            if not parity:
+                evidence.setdefault(backend, {"eligible": False, "reason": "parity_mismatch"})
+                close = getattr(executor, "close", None)
+                if callable(close):
+                    try:
+                        close()
+                    except Exception as cleanup_error:  # noqa: BLE001 -- preserve CPU output over cleanup failure.
+                        evidence[backend]["cleanup_error"] = (
+                            f"{type(cleanup_error).__name__}:{str(cleanup_error)[:160]}"
+                        )
+                self.candidates.pop(backend, None)
+                continue
+            median_ms = sorted(durations)[len(durations) // 2] * 1000
+            cpu_median_ms = sorted(cpu_times)[len(cpu_times) // 2] * 1000
+            qualifies = median_ms <= cpu_median_ms * (1.0 - self.min_speedup)
+            evidence[backend] = {
+                "eligible": qualifies,
+                "median_end_to_end_ms": round(median_ms, 4),
+                "cpu_median_end_to_end_ms": round(cpu_median_ms, 4),
+                "required_speedup_fraction": self.min_speedup,
+                "parity_verified": True,
+                "reason": "measured_speedup_and_parity_verified" if qualifies else "transfer_or_compute_cost_not_repaid",
+            }
+            if qualifies:
+                ranked.append((median_ms, backend, executor))
+        profile_id = f"{operation}:{len(left)}"
+        if ranked:
+            _latency, selected, executor = min(ranked, key=lambda row: row[0])
+            routed = VerifiedFallbackExecutor(executor, reference=self.reference, audit_interval=self.audit_interval)
+            self.routes[(operation, len(left))] = routed
+            self.selection["backend"] = selected
+            self.selection["fallback"] = False
+            self.selection["reason"] = "workload_specific_measured_speedup_and_parity"
+            chosen = evidence[selected]
+            self.route_evidence[profile_id] = {
+                "selected_backend": selected,
+                "initial_call_backend": "CPU_reference_benchmark",
+                **chosen,
+                "alternatives": evidence,
+            }
+            return expected
+        self.routes[(operation, len(left))] = self.reference
+        self.selection["backend"] = "CPU"
+        self.selection["fallback"] = True
+        self.selection["reason"] = "no_accelerator_cleared_speedup_and_parity_gate"
+        self.route_evidence[profile_id] = {
+            "selected_backend": "CPU",
+            "eligible": True,
+            "reason": "no_accelerator_cleared_speedup_and_parity_gate",
+            "cpu_median_end_to_end_ms": round(sorted(cpu_times)[len(cpu_times) // 2] * 1000, 4),
+            "alternatives": evidence,
+        }
+        return expected
+
+    def vector_binary(self, operation: str, left: Iterable[float], right: Iterable[float]) -> list[float]:
+        if self._closed:
+            raise RuntimeError("automatic memory executor is closed")
+        lhs, rhs = list(left), list(right)
+        if len(lhs) != len(rhs):
+            raise ValueError("vector operands must have equal lengths")
+        if len(lhs) < self.min_vector_size or not self.candidates:
+            return self.reference.vector_binary(operation, lhs, rhs)
+        key = (operation, len(lhs))
+        route = self.routes.get(key)
+        if route is None:
+            return self._benchmark(operation, lhs, rhs)
+        output = route.vector_binary(operation, lhs, rhs)
+        if isinstance(route, VerifiedFallbackExecutor) and route.fallback_reason:
+            self.routes[key] = self.reference
+            self.route_evidence[f"{operation}:{len(lhs)}"].update({
+                "selected_backend": "CPU", "reason": "accelerator_quarantined_after_runtime_failure",
+                "fallback_reason": route.fallback_reason,
+            })
+            self.selection["backend"] = "CPU"
+            self.selection["fallback"] = True
+        return output
+
+    def binary_op(self, operation: str, left: float, right: float) -> float:
+        return self.vector_binary(operation, [left], [right])[0]
+
+    @property
+    def name(self) -> str:
+        if self.selection.get("backend") == "CPU":
+            return "CPU"
+        return f"AUTO_{self.selection.get('backend', 'CPU')}"
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        closed: set[int] = set()
+        for executor in [*self.candidates.values(), *self.routes.values()]:
+            target = getattr(executor, "primary", executor)
+            if id(target) in closed:
+                continue
+            closed.add(id(target))
+            close = getattr(target, "close", None)
+            if callable(close):
+                close()
+        self._closed = True
+
+
+
+
 
 # Native CPU/GPU adapters are intentionally separate from the Python reference.
 from src.rust_cpu_executor import RustCPUExecutor
@@ -498,11 +697,56 @@ def _verified_opencl_gpu(opencl_factory):
         }
 
 
+
+def _verified_wgpu_gpu(wgpu_factory):
+    try:
+        candidate = wgpu_factory()
+        probe = candidate.probe()
+        device_type = candidate.adapter_info.get("device_type")
+        if (not probe.get("available")
+                or device_type not in {"IntegratedGpu", "DiscreteGpu"}):
+            close = getattr(candidate, "close", None)
+            if callable(close):
+                close()
+            return None, {"state": "not_ready", "reason": probe.get("detail", "wgpu_not_hardware_gpu"), "probe": probe}
+        expected = CPUExecutor().vector_binary("add", [1.25, -2.0, 3.5], [0.75, 0.5, -1.5])
+        actual = candidate.vector_binary("add", [1.25, -2.0, 3.5], [0.75, 0.5, -1.5])
+        if not VerifiedFallbackExecutor._equivalent(actual, expected):
+            close = getattr(candidate, "close", None)
+            if callable(close):
+                close()
+            return None, {"state": "parity_mismatch", "probe": probe}
+        return candidate, {"state": "execution_verified", "device_class": "gpu", "adapter": dict(candidate.adapter_info)}
+    except Exception as exc:  # noqa: BLE001 -- optional backend discovery must degrade safely.
+        return None, {"state": "probe_failed", "reason": f"{type(exc).__name__}:{str(exc)[:240]}"}
+
+
+def _verified_nnapi_npu(nnapi_factory):
+    try:
+        candidate = nnapi_factory(device_type="accelerator")
+        info = dict(candidate.device_info)
+        identity = " ".join(str(info.get(key, "")) for key in ("name", "driver_version")).lower()
+        if not any(token in identity for token in ("npu", "neural", "hexagon", "htp", "dsp", "qnn")):
+            candidate.close()
+            return None, {"state": "not_ready", "reason": "nnapi_accelerator_identity_not_confirmed_as_npu", "device": info}
+        probe = candidate.probe()
+        expected = CPUExecutor().vector_binary("add", [1.25, -2.0, 3.5], [0.75, 0.5, -1.5])
+        actual = candidate.vector_binary("add", [1.25, -2.0, 3.5], [0.75, 0.5, -1.5])
+        if not probe.get("available") or not VerifiedFallbackExecutor._equivalent(actual, expected):
+            candidate.close()
+            return None, {"state": "parity_or_execution_failure", "probe": probe, "device": info}
+        return candidate, {"state": "execution_verified", "device_class": "npu", "device": info}
+    except Exception as exc:  # noqa: BLE001 -- NNAPI is optional/deprecated and may be blocked by Android.
+        return None, {"state": "probe_failed", "reason": f"{type(exc).__name__}:{str(exc)[:240]}"}
+
+
 def create_memory_executor(
     preference: str = "AUTO",
     *,
     opencl_factory=OpenCLExecutor,
     wgpu_factory=RustWgpuExecutor,
+    nnapi_factory=None,
+    freeze_policy=None,
 ) -> tuple[Any, dict[str, Any]]:
     """Select a memory-vector adapter without assuming one backend is always fastest.
 
@@ -515,17 +759,65 @@ def create_memory_executor(
     if selected not in allowed:
         raise ValueError(f"memory executor preference must be one of {sorted(allowed)}")
 
-    if selected in {"AUTO", "CPU"}:
+    if selected == "CPU":
         return CPUExecutor(), {
             "configured": selected,
             "backend": "CPU",
             "implementation": "python_reference",
-            "fallback": selected == "AUTO",
-            "reason": (
-                "no_workload_specific_qualified_profile_conservative_reference"
-                if selected == "AUTO" else "explicit_cpu_reference"
-            ),
+            "fallback": False,
+            "reason": "explicit_cpu_reference",
         }
+
+    if selected == "AUTO":
+        from src.foundations.runtime.feature_freeze import FeatureFreezeController
+
+        policy = freeze_policy or FeatureFreezeController()
+        gpu_allowed = not policy.is_frozen("compute.gpu.execute")
+        npu_allowed = not policy.is_frozen("compute.npu.execute")
+        candidates: dict[str, Any] = {}
+        probes: dict[str, Any] = {}
+        if gpu_allowed:
+            opencl_candidate, opencl_probe = _verified_opencl_gpu(opencl_factory)
+            probes["GPU_OPENCL"] = opencl_probe
+            if opencl_candidate is not None:
+                candidates["GPU"] = opencl_candidate
+            wgpu_candidate, wgpu_probe = _verified_wgpu_gpu(wgpu_factory)
+            probes["GPU_VULKAN"] = wgpu_probe
+            if wgpu_candidate is not None:
+                existing = candidates.get("GPU")
+                if existing is None:
+                    candidates["GPU"] = wgpu_candidate
+                else:
+                    # Keep both hardware choices available to the workload benchmark.
+                    candidates["GPU_VULKAN"] = wgpu_candidate
+        else:
+            probes["GPU"] = {"state": "blocked", "reason": "compute.gpu.execute_feature_frozen"}
+        if nnapi_factory is None:
+            try:
+                from src.foundations.compute.nnapi_executor import NNAPIExecutor
+                nnapi_factory = NNAPIExecutor
+            except ImportError:
+                nnapi_factory = None
+        if nnapi_factory is not None and npu_allowed:
+            npu_candidate, npu_probe = _verified_nnapi_npu(nnapi_factory)
+            probes["NPU"] = npu_probe
+            if npu_candidate is not None:
+                candidates["NPU"] = npu_candidate
+        elif not npu_allowed:
+            probes["NPU"] = {"state": "blocked", "reason": "compute.npu.execute_feature_frozen"}
+        selection: dict[str, Any] = {
+            "configured": selected,
+            "backend": "CPU",
+            "fallback": not bool(candidates),
+            "implementation": "python_reference",
+            "reason": "awaiting_workload_measurement" if candidates else "no_verified_hardware_accelerators",
+            "probes": probes,
+            "blocked_by_feature_freeze": [
+                backend for backend, allowed in (("GPU", gpu_allowed), ("NPU", npu_allowed)) if not allowed
+            ],
+        }
+        executor = AutoMemoryExecutor(candidates, selection=selection)
+        return executor, selection
 
     if selected == "RUST":
         executor = RustCPUExecutor()

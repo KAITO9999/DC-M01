@@ -220,9 +220,49 @@ def agent_action_command(action: str, args: list[str]) -> None:
 
 
 def media_command(args: list[str]) -> None:
-    """Inspect media or create/view a bounded local GIF snapshot."""
+    """Inspect media, analyze local visual files, or create/view GIF snapshots."""
+    if args and args[0] == "analyze":
+        import argparse
+        import base64
+
+        from src.benchmark_dashboard import MAX_CHAT_ATTACHMENT_BYTES, chat_request
+        from src.media_vision import IMAGE_SUFFIXES, VIDEO_SUFFIXES
+
+        parser = argparse.ArgumentParser(prog="media analyze")
+        parser.add_argument("source")
+        parser.add_argument("--prompt", default="Analyze the attached image or video. Describe visible content, important changes, and uncertainty.")
+        options = parser.parse_args(args[1:])
+        original = Path(options.source).expanduser()
+        if original.is_symlink():
+            raise SystemExit("symbolic-link media inputs are rejected")
+        source = original.resolve(strict=True)
+        if not source.is_file():
+            raise SystemExit("media source must be a local regular file")
+        extension = source.suffix.casefold()
+        if extension not in IMAGE_SUFFIXES | VIDEO_SUFFIXES:
+            raise SystemExit("media analyze supports local PNG/JPEG/WebP/GIF/BMP/TIFF images and MP4/MOV/MKV/WebM/AVI videos")
+        if source.stat().st_size > MAX_CHAT_ATTACHMENT_BYTES:
+            raise SystemExit(f"media source exceeds the {MAX_CHAT_ATTACHMENT_BYTES}-byte upload limit")
+        mime_by_suffix = {
+            ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+            ".webp": "image/webp", ".gif": "image/gif", ".bmp": "image/bmp",
+            ".tif": "image/tiff", ".tiff": "image/tiff",
+            ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime",
+            ".mkv": "video/x-matroska", ".webm": "video/webm", ".avi": "video/x-msvideo",
+        }
+        result = chat_request({
+            "prompt": options.prompt,
+            "attachments": [{
+                "name": source.name,
+                "type": mime_by_suffix.get(extension, "application/octet-stream"),
+                "content_base64": base64.b64encode(source.read_bytes()).decode("ascii"),
+            }],
+        })
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
     if args and args[0] in {"snapshot", "view"}:
         import argparse
+
         from src.foundations.runtime.feature_freeze import FeatureFreezeController
         from src.media_snapshot import generate_recent_gif, open_gif
         if args[0] == "snapshot":
@@ -250,7 +290,7 @@ def media_command(args: list[str]) -> None:
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return
     if len(args) < 2 or args[0] != "inspect":
-        raise SystemExit("usage: media inspect PATH [...] | media snapshot PATH [--lookback-seconds 1..30] [--fps 1..12] [--width 160..1280] [--quality 32|64|96|128|192|256] [--output FILE.gif] | media view FILE.gif")
+        raise SystemExit("usage: media analyze PATH [--prompt TEXT] | media inspect PATH [...] | media snapshot PATH [--lookback-seconds 1..30] [--fps 1..12] [--width 160..1280] [--quality 32|64|96|128|192|256] [--output FILE.gif] | media view FILE.gif")
     path = args[1]
     snapshot_limit, sampling_fps_cap, scene_threshold = 120, 120, 0.30
     legacy_count, legacy_range = None, None

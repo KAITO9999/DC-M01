@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SETTINGS_PATH = ROOT / "configs" / "runtime.json"
 
 BACKENDS: dict[str, dict[str, str]] = {
+    "AUTO": {"compute_backend": "AUTO", "memory_mode": "adaptive"},
     "CPU": {"compute_backend": "CPU", "memory_mode": "standard"},
     "GPU": {"compute_backend": "GPU", "memory_mode": "standard"},
     "NPU": {"compute_backend": "NPU", "memory_mode": "standard"},
@@ -85,7 +86,7 @@ class RuntimeSettings:
         value["provider_id"] = provider_id
         context_budget = value.get("context_budget", {})
         if not isinstance(context_budget, dict):
-            raise ValueError("context_budget must be a JSON object")
+            raise ValueError("context_budget must be a JSON object")  # noqa: TRY004 - preserve established validation API.
         value["context_budget"] = ContextBudgetSettings.from_mapping(
             context_budget, auto_adjust=True
         ).to_dict()
@@ -110,7 +111,7 @@ class RuntimeSettings:
         value["memory_executor"] = str(value.get("memory_executor", "AUTO")).upper()
         context_budget = value.get("context_budget", {})
         if not isinstance(context_budget, dict):
-            raise ValueError("context_budget must be a JSON object")
+            raise ValueError("context_budget must be a JSON object")  # noqa: TRY004 - preserve established validation API.
         value["context_budget"] = ContextBudgetSettings.from_mapping(
             context_budget, auto_adjust=True
         ).to_dict()
@@ -181,14 +182,24 @@ def _vulkan_model_backend_ready() -> tuple[bool, str]:
         return False, f"vulkan_model_probe_error:{type(exc).__name__}"
 
 
-def detect_backends(run_compute_probe: bool = True) -> dict[str, str]:
+def detect_backends(run_compute_probe: bool = True, *, freeze_policy=None) -> dict[str, str]:
+    from src.foundations.runtime.feature_freeze import FeatureFreezeController
+
+    policy = freeze_policy or FeatureFreezeController()
+    gpu_allowed = not policy.is_frozen("compute.gpu.execute")
     machine = platform.machine().lower()
     cpu_ok = (
         shutil.which("python") is not None
         and (machine.startswith(("aarch64", "arm", "x86_64", "amd64")) or platform.system() in {"Linux", "Android"})
     )
-    device_seen, device_detail = _vulkan_device_summary()
-    if not device_seen:
+    if gpu_allowed:
+        device_seen, device_detail = _vulkan_device_summary()
+    else:
+        device_seen, device_detail = False, "gpu_execution_blocked_by_feature_freeze"
+    if not gpu_allowed:
+        gpu_status = "FEATURE_FROZEN"
+        opencl_status = {"available": False, "detail": "feature_frozen"}
+    elif not device_seen:
         gpu_status = "404_error"
     elif not run_compute_probe:
         gpu_status = "WARNING"
@@ -197,12 +208,18 @@ def detect_backends(run_compute_probe: bool = True) -> dict[str, str]:
         gpu_status = "OK" if ready else "WARNING"
         if not ready:
             device_detail = detail
-    from src.foundations.compute.executor import OpenCLExecutor
-    opencl_status = OpenCLExecutor().probe()
+    if gpu_allowed:
+        from src.foundations.compute.executor import OpenCLExecutor
+        opencl_status = OpenCLExecutor().probe()
+    vendor_status = opencl_status.get("vendor_driver")
     return {
         "Termux_CPU": "OK" if cpu_ok else "WARNING",
         "Vulkan_GPU": gpu_status,
         "OpenCL_Compute": "OK" if opencl_status.get("available") else "404_error",
+        "OpenCL_Detail": str(opencl_status.get("reason") or opencl_status.get("detail") or ("device_available" if opencl_status.get("available") else "unknown")),
+        "OpenCL_Vendor_Driver": "PRESENT" if vendor_status and vendor_status.get("present") else "NOT_PROBED" if vendor_status is None else "NOT_FOUND",
+        "OpenCL_Vendor_Load": str(vendor_status.get("status", "unknown") if vendor_status else "not_probed"),
+        "NNAPI_Status": "DEPRECATED_ANDROID_15_LEGACY_COMPATIBILITY_ONLY",
         "NPU_Runtime": "NOT_INTEGRATED",
         "OpenCL_NPU": "DEPRECATED_NOT_AN_NPU_INDICATOR",
         "adaptive_memory": "OK",
@@ -215,21 +232,34 @@ def resolve_backend(configured_backend: str, status: dict[str, str], user_select
         raise ValueError(f"Unknown backend: {configured_backend}")
     spec = BACKENDS[configured_backend]
     requested_compute = spec["compute_backend"]
-    key = {"CPU": "Termux_CPU", "GPU": "Vulkan_GPU", "NPU": "NPU_Runtime"}[requested_compute]
-    if status.get(key) == "OK":
-        effective, fallback, reason = configured_backend, False, "requested_backend_available"
-    elif spec["memory_mode"] == "adaptive":
+    if requested_compute == "AUTO":
+        # TinyCharGRU Vulkan is the only integrated accelerator model route.
+        # NPU remains excluded until its executor is genuinely connected to inference.
         if status.get("Vulkan_GPU") == "OK":
-            effective, reason = "DC_GPU", "adaptive_gpu_selected"
-        elif status.get("NPU_Runtime") == "OK":
-            effective, reason = "DC_NPU", "adaptive_npu_selected"
+            effective, fallback, reason = "GPU", False, "auto_gpu_parity_and_performance_verified"
         else:
-            effective = "DC_CPU"
-            reason = "gpu_path_warning" if requested_compute == "GPU" else "npu_not_detected"
-        fallback = effective != configured_backend
+            effective, fallback = "CPU", True
+            reason = (
+                "gpu_execution_feature_frozen"
+                if status.get("Vulkan_GPU") == "FEATURE_FROZEN"
+                else "no_verified_faster_compatible_gpu;cpu_fallback"
+            )
     else:
-        effective, fallback = "CPU", True
-        reason = "gpu_path_warning" if requested_compute == "GPU" else "npu_not_detected"
+        key = {"CPU": "Termux_CPU", "GPU": "Vulkan_GPU", "NPU": "NPU_Runtime"}[requested_compute]
+        if status.get(key) == "OK":
+            effective, fallback, reason = configured_backend, False, "requested_backend_available"
+        elif spec["memory_mode"] == "adaptive":
+            if status.get("Vulkan_GPU") == "OK":
+                effective, reason = "DC_GPU", "adaptive_gpu_selected"
+            elif status.get("NPU_Runtime") == "OK":
+                effective, reason = "DC_NPU", "adaptive_npu_selected"
+            else:
+                effective = "DC_CPU"
+                reason = "gpu_path_warning" if requested_compute == "GPU" else "npu_not_detected"
+            fallback = effective != configured_backend
+        else:
+            effective, fallback = "CPU", True
+            reason = "gpu_path_warning" if requested_compute == "GPU" else "npu_not_detected"
     return {
         "configured_backend": configured_backend,
         "effective_backend": effective,

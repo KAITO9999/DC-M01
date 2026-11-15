@@ -2,6 +2,7 @@ import unittest
 from typing import ClassVar
 
 from src.compute_executor import (
+    AutoMemoryExecutor,
     CPUExecutor,
     OpenCLExecutor,
     VerifiedFallbackExecutor,
@@ -37,7 +38,33 @@ class ComputeExecutorTests(unittest.TestCase):
         self.assertIn("platform_count", report)
         if report["platform_count"] == 0:
             self.assertFalse(report["available"])
-            self.assertIn("no_platform", report["reason"])
+            self.assertIn(report["reason"], {
+                "no_platform", "vendor_driver_present_but_android_namespace_blocked",
+            })
+            if report["reason"] == "vendor_driver_present_but_android_namespace_blocked":
+                self.assertTrue(report["vendor_driver"]["present"])
+                self.assertFalse(report["vendor_driver"]["loadable"])
+
+    def test_opencl_probe_distinguishes_vendor_driver_from_termux_namespace_access(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as directory:
+            vendor_library = Path(directory) / "libOpenCL.so"
+            vendor_library.write_bytes(b"vendor library marker")
+            executor = OpenCLExecutor(vendor_library_path=str(vendor_library))
+            with patch.object(executor, "_enumerate", return_value=([], 0)), patch(
+                "src.foundations.compute.executor.ctypes.CDLL",
+                side_effect=OSError('not accessible for the namespace "(default)"'),
+            ):
+                report = executor.probe()
+
+        self.assertFalse(report["available"])
+        self.assertEqual(report["reason"], "vendor_driver_present_but_android_namespace_blocked")
+        self.assertTrue(report["vendor_driver"]["present"])
+        self.assertFalse(report["vendor_driver"]["loadable"])
+        self.assertEqual(report["vendor_driver"]["status"], "namespace_blocked")
 
     def test_opencl_runtime_failure_switches_to_cpu_and_stays_there(self):
         class BrokenOpenCL:
@@ -55,12 +82,90 @@ class ComputeExecutorTests(unittest.TestCase):
         self.assertEqual(executor.vector_binary("mul", [2], [5]), [10.0])
         self.assertEqual(primary.calls, 1)
 
-    def test_auto_executor_stays_on_reference_until_workload_profile_exists(self):
-        executor, selection = create_memory_executor("AUTO", opencl_factory=OpenCLExecutor)
+    def test_auto_executor_uses_cpu_when_no_physical_accelerator_is_available(self):
+        class FakeWgpuCpu:
+            def __init__(self):
+                self.adapter_info = {"device_type": "Cpu", "name": "software"}
+                self.closed = False
+
+            def probe(self):
+                return {"available": True, "state": "execution_verified"}
+            def close(self):
+                self.closed = True
+
+        software = FakeWgpuCpu()
+        executor, selection = create_memory_executor(
+            "AUTO", opencl_factory=OpenCLExecutor, wgpu_factory=lambda: software,
+            nnapi_factory=lambda **_kwargs: (_ for _ in ()).throw(RuntimeError("no NNAPI accelerator")),
+        )
+        self.assertIsInstance(executor, AutoMemoryExecutor)
         self.assertEqual(selection["backend"], "CPU")
         self.assertTrue(selection["fallback"])
         self.assertEqual(executor.name, "CPU")
-        self.assertIn("workload_specific", selection["reason"])
+        self.assertEqual(selection["reason"], "no_verified_hardware_accelerators")
+        self.assertTrue(software.closed)
+
+    def test_auto_executor_obeys_compute_feature_freezes_before_probing_devices(self):
+        class FrozenPolicy:
+            def is_frozen(self, feature):
+                return feature in {"compute.gpu.execute", "compute.npu.execute"}
+
+        def should_not_probe(**_kwargs):
+            raise AssertionError("a frozen accelerator must not be probed")
+
+        executor, selection = create_memory_executor(
+            "AUTO", opencl_factory=should_not_probe, wgpu_factory=should_not_probe,
+            nnapi_factory=should_not_probe, freeze_policy=FrozenPolicy(),
+        )
+        self.assertEqual(executor.vector_binary("add", [1], [2]), [3.0])
+        self.assertEqual(selection["blocked_by_feature_freeze"], ["GPU", "NPU"])
+        self.assertEqual(selection["probes"]["GPU"]["state"], "blocked")
+        self.assertEqual(selection["probes"]["NPU"]["state"], "blocked")
+
+    def test_auto_executor_selects_only_a_measured_faster_parity_checked_candidate(self):
+        from unittest.mock import patch
+
+        class FastGPU:
+            name = "FAST_GPU"
+            def __init__(self):
+                self.calls = 0
+            def vector_binary(self, operation, left, right):
+                self.calls += 1
+                return CPUExecutor().vector_binary(operation, left, right)
+
+        gpu = FastGPU()
+        selection = {}
+        executor = AutoMemoryExecutor(
+            {"GPU": gpu}, min_vector_size=1, min_speedup=0.15,
+            benchmark_repeats=3, selection=selection,
+        )
+        clock = [0, .010, 1, 1.010, 2, 2.010, 3, 3.004, 4, 4.004, 5, 5.004]
+        with patch("src.foundations.compute.executor.time.perf_counter", side_effect=clock):
+            result = executor.vector_binary("add", [1, 2], [3, 4])
+        self.assertEqual(result, [4.0, 6.0])
+        self.assertEqual(selection["backend"], "GPU")
+        self.assertEqual(selection["reason"], "workload_specific_measured_speedup_and_parity")
+        self.assertEqual(selection["workload_routes"]["add:2"]["selected_backend"], "GPU")
+        self.assertEqual(selection["workload_routes"]["add:2"]["initial_call_backend"], "CPU_reference_benchmark")
+        self.assertEqual(gpu.calls, 3)
+        self.assertEqual(executor.vector_binary("add", [1, 2], [3, 4]), [4.0, 6.0])
+        self.assertEqual(gpu.calls, 4)
+
+    def test_auto_executor_keeps_cpu_when_accelerator_does_not_repay_transfer_cost(self):
+        from unittest.mock import patch
+
+        class SlowGPU:
+            def vector_binary(self, operation, left, right):
+                return CPUExecutor().vector_binary(operation, left, right)
+
+        auto = AutoMemoryExecutor({"GPU": SlowGPU()}, min_vector_size=1, benchmark_repeats=3)
+        clock = [0, .001, 1, 1.001, 2, 2.001, 3, 3.010, 4, 4.010, 5, 5.010]
+        with patch("src.foundations.compute.executor.time.perf_counter", side_effect=clock):
+            result = auto.vector_binary("mul", [2, 3], [4, 5])
+        self.assertEqual(result, [8.0, 15.0])
+        self.assertEqual(auto.selection["backend"], "CPU")
+        self.assertTrue(auto.selection["fallback"])
+        self.assertEqual(auto.routes[("mul", 2)].name, "CPU")
 
     def test_explicit_wgpu_uses_a_verified_gpu_and_cached_fallback(self):
         class FakeWgpu:
@@ -103,6 +208,23 @@ class ComputeExecutorTests(unittest.TestCase):
         self.assertTrue(selection["fallback"])
         self.assertTrue(gpu.closed)
         self.assertEqual(executor.vector_binary("add", [1], [2]), [3.0])
+
+    def test_auto_executor_quarantines_a_parity_mismatch(self):
+        class BadGPU:
+            def __init__(self):
+                self.closed = False
+            def vector_binary(self, operation, left, right):
+                return [999.0 for _ in left]
+            def close(self):
+                self.closed = True
+
+        gpu = BadGPU()
+        auto = AutoMemoryExecutor({"GPU": gpu}, min_vector_size=1)
+        self.assertEqual(auto.vector_binary("add", [1, 2], [3, 4]), [4.0, 6.0])
+        self.assertTrue(gpu.closed)
+        self.assertEqual(auto.selection["backend"], "CPU")
+        self.assertEqual(auto.selection["workload_routes"]["add:2"]["reason"], "no_accelerator_cleared_speedup_and_parity_gate")
+        self.assertEqual(auto.candidates, {})
 
     def test_explicit_rust_executor_is_a_separate_choice(self):
         _executor, selection = create_memory_executor("RUST")

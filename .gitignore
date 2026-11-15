@@ -58,3 +58,25 @@ logs/experiments/stage_a_code_smoke/
 logs/experiments/stage_a_code_smoke_byte/
 checkpoints/experiments/stage_a_code_smoke_char/
 logs/experiments/stage_a_code_smoke_char/
+
+# Local learning run state and host approvals; only the navigation contract is tracked.
+/learning/jobs/
+/learning/diagnostics/
+/learning/experiments/
+/learning/candidates/
+/learning/approvals/
+
+# Derived Stage-A code corpus pending per-repository license verification.
+/data/curriculum/stage_a_code_next_token_clean/
+/data/curriculum/stage_a_code_only_v2/
+
+# Generated tool-demo corpora; regenerate manifests after the generator/source set is frozen.
+/data/curriculum/tool_demos_v1/
+/data/curriculum/tool_demos_v2/
+/data/curriculum/tool_demos_v3/
+
+# Local experiment recipes tied to unverified corpus licenses or local checkpoints.
+/configs/experiments/stage_a_code_only_v2*.json
+/configs/experiments/stage_a_code_target*.json
+/configs/experiments/hnet_lite_code_warmup.json
+/configs/experiments/generation_policy_head_v1.json

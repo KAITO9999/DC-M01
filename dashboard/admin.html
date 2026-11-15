@@ -74,14 +74,14 @@ canvas{width:100%;height:220px;display:block;background:#080d15;border:1px solid
 <section class="panel">
 <div class="fields">
  <div class="field"><label for="sbMemory">Memory limit (MB)</label><input id="sbMemory" type="number" min="128" value="1024"></div>
- <div class="field"><label for="sbCpu">CPU cores</label><input id="sbCpu" type="number" min="1" value="2"></div>
+ <div class="field"><label for="sbCpu">CPU cores / compute-thread cap</label><input id="sbCpu" type="number" min="1" value="2"></div>
  <div class="field"><label for="sbFrequency">Target CPU frequency (MHz)</label><input id="sbFrequency" type="number" min="300" max="6000" value="1700"></div>
  <div class="field"><label for="sbGpuPercent">GPU utilization target (%)</label><input id="sbGpuPercent" type="number" min="0" max="100" value="30"></div>
  <div class="field"><label for="sbGpuMemory">GPU memory request (MB)</label><input id="sbGpuMemory" type="number" min="0" value="2048"></div>
  <div class="field"><label for="sbStorage">Workspace storage cap (MB)</label><input id="sbStorage" type="number" min="64" value="1024"></div>
 </div>
 <div class="controls"><button class="primary" id="sbSave">Validate & save requested profile</button><button id="sbReload">Reload profile</button></div>
-<div class="note">現在の値は実行環境への割当ではなく、要求プロファイルです。空きRAM・CPU数・空きストレージを超える値は保存できません。Web検索は固定ホストへの読み取り専用クエリのみで、任意URL取得・リンク先取得・ダウンロードは無効です。PRootではSELinuxポリシー・namespace・cgroupによる隔離、GPUメモリ予約、CPU周波数固定は実施できません。モデル自身によるツール選択も未接続です。</div>
+<div class="note">CPU値はVirtual LinuxのCPU affinityと、協調する計算スレッド/ワーカーの上限に使われます。CPU使用率を一定割合に絞るハードquotaではありません。空きRAM・CPU数・空きストレージを超える要求は保存できません。Web検索は固定ホストへの読み取り専用クエリのみで、任意URL取得・リンク先取得・ダウンロードは無効です。PRootではSELinuxポリシー・namespace・cgroupによる隔離、GPUメモリ予約、CPU周波数固定は実施できません。モデル自身によるツール選択も未接続です。</div>
 <pre class="output" id="sbStatus">Resource profile loading…</pre>
 </section>
 

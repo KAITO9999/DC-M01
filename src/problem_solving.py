@@ -378,8 +378,10 @@ class SpecialistMemoryStore:
         requested = set(specialists or ())
         if requested - set(EXPERTS):
             raise ValueError("unknown specialist filter")
-        current = float(time.time() if now is None else now)
-        if not math.isfinite(current) or current < 0.0:
+        if now is not None and (
+            isinstance(now, bool) or not isinstance(now, (int, float))
+            or not math.isfinite(float(now)) or now < 0.0
+        ):
             raise ValueError("now must be finite and non-negative")
         query_vector = _text_sketch(query, self.sketch_dimensions)
         query_tags = set(tags)
@@ -408,12 +410,10 @@ class SpecialistMemoryStore:
             raw_outcome = row.get("outcome_score")
             outcome_score = 0.0 if raw_outcome is None else max(-1.0, min(1.0, float(raw_outcome)))
             outcome_utility = 0.5 * (outcome_score + 1.0)
-            age = max(0.0, current - float(row.get("timestamp", current)))
-            recency = math.exp(-math.log(2.0) * age / (30.0 * 86400.0))
             score = (
-                0.55 * similarity + 0.10 * tag_score + 0.10 * family_score
+                0.60 * similarity + 0.10 * tag_score + 0.10 * family_score
                 + 0.10 * importance + 0.05 * priority
-                + 0.05 * outcome_utility + 0.05 * recency
+                + 0.05 * outcome_utility
             )
             results.append({
                 "id": row["id"],
@@ -429,14 +429,15 @@ class SpecialistMemoryStore:
                 "verified": row["verified"],
                 "outcome_score": row["outcome_score"],
                 "outcome_utility": outcome_utility,
-                "recency_score": recency,
+                "recency_score": None,
+                "recency_weight": 0.0,
                 "similarity": round(similarity, 6),
                 "retrieval_score": round(score, 6),
                 "raw_text_exact": True,
                 "text_sha256": row["text_sha256"],
                 "codec": row["sketch"]["codec"],
             })
-        results.sort(key=lambda item: (item["retrieval_score"], item["importance"], item.get("timestamp", 0)), reverse=True)
+        results.sort(key=lambda item: (item["retrieval_score"], item["importance"]), reverse=True)
         return results[:top_k]
 
 
@@ -694,9 +695,13 @@ class VirtualMoERouter:
         selected = self.route(problem, assessment, task_family=task_family)
         worker_count = min(max_workers, len(selected))
         def retrieve(expert: str) -> dict[str, Any]:
-            # Memory lookup and specialist first-pass analysis are independent per expert.
-            memories = store.retrieve(problem, specialists=[expert], task_family=None, top_k=4)
-            analysis = _specialist_analysis(expert, problem, assessment)
+            # Share one process-wide CPU budget with other concurrent worker pools.
+            from src.foundations.execution.cpu_thread_budget import (
+                get_cpu_thread_budget,
+            )
+            with get_cpu_thread_budget().slot():
+                memories = store.retrieve(problem, specialists=[expert], task_family=None, top_k=4)
+                analysis = _specialist_analysis(expert, problem, assessment)
             return {
                 "expert": expert,
                 "memories": memories,

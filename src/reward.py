@@ -1,6 +1,7 @@
 """Outcome-first reward with bounded, precision-safe answer scoring."""
 from __future__ import annotations
 
+import math
 from decimal import Decimal, InvalidOperation, localcontext
 from difflib import SequenceMatcher
 
@@ -10,6 +11,52 @@ FAR_ERROR_PENALTY_MAX = 0.85
 REPEAT_PENALTY_STEP = 0.05
 REPEAT_PENALTY_MAX = 0.2
 MAX_ANSWER_CHARS = 2048
+SUCCESS_LATENCY_MULTIPLIER_POINTS_MS = (
+    (0, 1.0),
+    (10_000, 1.0),
+    (30_000, 0.8),
+    (60_000, 0.6),
+    (600_000, 0.5),
+    (1_200_000, 0.4),
+    (2_400_000, 0.3),
+    (3_600_000, 0.2),
+)
+
+
+def apply_success_latency_decay(reward: float, *, elapsed_ms: float) -> dict[str, float]:
+    """Apply the user-defined piecewise-linear efficiency schedule to positive reward only.
+
+    The multiplier is 100% through 10 seconds, interpolates linearly between
+    the configured anchors, and stays at 20% from 60 minutes onward. Failure
+    and neutral reward values are returned unchanged.
+    """
+    if isinstance(reward, bool) or not isinstance(reward, (int, float)) or not math.isfinite(float(reward)):
+        raise ValueError("reward must be a finite number")
+    if (isinstance(elapsed_ms, bool) or not isinstance(elapsed_ms, (int, float))
+            or not math.isfinite(float(elapsed_ms)) or elapsed_ms < 0.0):
+        raise ValueError("elapsed_ms must be a finite non-negative number")
+    raw = float(reward)
+    elapsed = float(elapsed_ms)
+    points = SUCCESS_LATENCY_MULTIPLIER_POINTS_MS
+    if elapsed <= points[0][0]:
+        multiplier = points[0][1]
+    elif elapsed >= points[-1][0]:
+        multiplier = points[-1][1]
+    else:
+        multiplier = points[-1][1]
+        for index in range(len(points) - 1):
+            left_ms, left_value = points[index]
+            right_ms, right_value = points[index + 1]
+            if left_ms <= elapsed <= right_ms:
+                fraction = (elapsed - left_ms) / (right_ms - left_ms)
+                multiplier = left_value + (right_value - left_value) * fraction
+                break
+    adjusted = raw * multiplier if raw > 0.0 else raw
+    return {
+        "raw_reward": raw,
+        "latency_multiplier": multiplier if raw > 0.0 else 1.0,
+        "adjusted_reward": adjusted,
+    }
 
 
 def _edit_distance(left: str, right: str) -> int:

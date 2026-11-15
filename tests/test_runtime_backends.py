@@ -13,8 +13,8 @@ from src.runtime_backends import (
 
 
 class RuntimeBackendTests(unittest.TestCase):
-    def test_exposes_all_six_legacy_and_current_backend_names(self):
-        self.assertEqual(set(BACKENDS), {"CPU", "GPU", "NPU", "DC_CPU", "DC_GPU", "DC_NPU"})
+    def test_exposes_legacy_backends_and_host_auto(self):
+        self.assertEqual(set(BACKENDS), {"AUTO", "CPU", "GPU", "NPU", "DC_CPU", "DC_GPU", "DC_NPU"})
 
     def test_cpu_and_legacy_adaptive_memory_are_available_without_gpu(self):
         status = {"Termux_CPU": "OK", "Vulkan_GPU": "WARNING", "OpenCL_NPU": "404_error", "adaptive_memory": "OK"}
@@ -37,6 +37,42 @@ class RuntimeBackendTests(unittest.TestCase):
         self.assertEqual(resolve_backend("GPU", status)["effective_backend"], "CPU")
         status["Vulkan_GPU"] = "OK"
         self.assertEqual(resolve_backend("GPU", status)["effective_backend"], "GPU")
+
+    def test_auto_uses_gpu_only_after_model_parity_and_performance_probe(self):
+        status = {"Termux_CPU": "OK", "Vulkan_GPU": "WARNING", "NPU_Runtime": "NOT_INTEGRATED"}
+        cpu = resolve_backend("AUTO", status)
+        self.assertEqual(cpu["effective_backend"], "CPU")
+        self.assertTrue(cpu["fallback"])
+        self.assertIn("cpu_fallback", cpu["reason"])
+        status["Vulkan_GPU"] = "OK"
+        gpu = resolve_backend("AUTO", status)
+        self.assertEqual(gpu["effective_backend"], "GPU")
+        self.assertFalse(gpu["fallback"])
+        self.assertEqual(gpu["reason"], "auto_gpu_parity_and_performance_verified")
+
+    def test_auto_does_not_select_unintegrated_npu(self):
+        status = {"Termux_CPU": "OK", "Vulkan_GPU": "WARNING", "NPU_Runtime": "OK"}
+        result = resolve_backend("AUTO", status)
+        self.assertEqual(result["effective_backend"], "CPU")
+
+    def test_auto_setting_can_be_persisted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            settings = RuntimeSettings(Path(tmp) / "settings.json")
+            settings.save({"configured_backend": "AUTO"})
+            self.assertEqual(settings.load()["configured_backend"], "AUTO")
+
+    def test_detection_does_not_probe_accelerators_when_feature_frozen(self):
+        from unittest.mock import patch
+
+        class FrozenPolicy:
+            def is_frozen(self, feature):
+                return feature == "compute.gpu.execute"
+
+        with patch("src.runtime_backends._vulkan_device_summary", side_effect=AssertionError("GPU probe must be skipped")), \
+             patch("src.foundations.compute.executor.OpenCLExecutor.probe", side_effect=AssertionError("OpenCL probe must be skipped")):
+            status = detect_backends(run_compute_probe=True, freeze_policy=FrozenPolicy())
+        self.assertEqual(status["Vulkan_GPU"], "FEATURE_FROZEN")
+        self.assertEqual(status["OpenCL_Compute"], "404_error")
 
     def test_settings_are_atomic_and_preserve_model_selection(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -110,9 +146,30 @@ class RuntimeBackendTests(unittest.TestCase):
 
     def test_detection_status_contains_required_display_fields_and_cpu_is_available(self):
         status = detect_backends(run_compute_probe=False)
-        for key in ("Termux_CPU", "Vulkan_GPU", "OpenCL_Compute", "NPU_Runtime", "OpenCL_NPU", "adaptive_memory", "DC-M_backend"):
+        for key in (
+            "Termux_CPU", "Vulkan_GPU", "OpenCL_Compute", "OpenCL_Detail",
+            "OpenCL_Vendor_Driver", "OpenCL_Vendor_Load", "NNAPI_Status",
+            "NPU_Runtime", "OpenCL_NPU", "adaptive_memory", "DC-M_backend",
+        ):
             self.assertIn(key, status)
         self.assertEqual(status["Termux_CPU"], "OK")
+
+    def test_detection_exposes_vendor_opencl_namespace_failure_without_claiming_gpu(self):
+        from unittest.mock import patch
+
+        report = {
+            "available": False,
+            "reason": "vendor_driver_present_but_android_namespace_blocked",
+            "vendor_driver": {"present": True, "loadable": False, "status": "namespace_blocked"},
+        }
+        with patch("src.runtime_backends._vulkan_device_summary", return_value=(True, "Adreno Vulkan device")), patch(
+            "src.runtime_backends._vulkan_model_backend_ready", return_value=(True, "Vulkan ready")
+        ), patch("src.foundations.compute.executor.OpenCLExecutor.probe", return_value=report):
+            status = detect_backends(run_compute_probe=True)
+        self.assertEqual(status["OpenCL_Compute"], "404_error")
+        self.assertEqual(status["OpenCL_Detail"], "vendor_driver_present_but_android_namespace_blocked")
+        self.assertEqual(status["OpenCL_Vendor_Driver"], "PRESENT")
+        self.assertEqual(status["OpenCL_Vendor_Load"], "namespace_blocked")
 
     def test_legacy_registry_resolves_dc_gpu_to_memory_first_route(self):
         spec = BackendRegistry().get("DC_GPU")

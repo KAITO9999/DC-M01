@@ -66,7 +66,7 @@ class SharedModelDuplexIntegrationTests(unittest.TestCase):
                 self.assertIn("continue", first["answer"])
                 self.assertTrue(runtime.duplex_enabled)
                 self.assertIn("reasoning.defer", main_calls[0][0]["content"])
-                self.assertIn("NCM-style multiscale path", main_calls[0][0]["content"])
+                self.assertIn("Use the selected refinement passes in order", main_calls[0][0]["content"])
                 self.assertEqual(runtime.duplex.inspect()["model_instances"], 1)
                 self.assertTrue(background_started.wait(1))
                 task_id = next(iter(runtime.duplex.tasks))
@@ -96,7 +96,7 @@ class SharedModelDuplexIntegrationTests(unittest.TestCase):
                     for message in main_calls[-1]
                 ))
                 self.assertEqual(runtime.duplex.inspect()["model_instances"], 1)
-                self.assertEqual(len([call for call in all_calls if call[0]["role"] == "system"]), 4)
+                self.assertEqual(len([call for call in all_calls if call[0]["role"] == "system"]), 6)
             finally:
                 background_release.set()
                 runtime.close()

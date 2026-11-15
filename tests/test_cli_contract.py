@@ -28,7 +28,7 @@ class CliContractTests(unittest.TestCase):
         self.assertNotIn("options.train", start_block)
         self.assertIn('command === "interact"', source)
         self.assertIn('command === "stop"', source)
-        self.assertIn("Training is blocked while the AI runtime owns the checkpoint", source)
+        self.assertIn("Direct training is blocked while the AI runtime is running", source)
         self.assertNotIn("--train", source)
         self.assertIn(":correct <正しい回答>", (ROOT / "src" / "agent_runtime.py").read_text(encoding="utf-8"))
         self.assertIn("memory_first = !Boolean(settings.memory_first)", source)
@@ -74,6 +74,26 @@ class CliContractTests(unittest.TestCase):
         self.assertIn("runtime_events.jsonl", presenter)
         self.assertIn("def execute_proposal", gate)
         self.assertIn("未対応のタスクです", gate)
+
+    def test_manual_token_candidate_cli_is_explicitly_approval_gated(self):
+        cli = (ROOT / "cli" / "dc-m.js").read_text(encoding="utf-8")
+        runtime = (ROOT / "src" / "runtime_cli.py").read_text(encoding="utf-8")
+        store = (ROOT / "src" / "ai" / "native" / "token_candidates.py").read_text(encoding="utf-8")
+        self.assertIn('action === "token-candidates"', cli)
+        self.assertIn('command === "token-candidates"', cli)
+        self.assertIn('elif command == "token-candidates"', runtime)
+        self.assertIn('def approve(', store)
+        self.assertIn('status": "candidate"', store)
+        self.assertIn('target="approved"', store)
+        self.assertIn('approved_tokens(', store)
+
+    def test_health_reward_uses_bounded_success_only_latency_efficiency(self):
+        runtime = (ROOT / "src" / "runtime_cli.py").read_text(encoding="utf-8")
+        self.assertIn("apply_success_latency_decay(quality_reward, elapsed_ms=last_inference_ms)", runtime)
+        self.assertIn("quality_reward:", runtime)
+        self.assertIn("latency_multiplier:", runtime)
+        self.assertIn("failures_unchanged:true", runtime)
+        self.assertNotIn("reward_time_penalty=disabled", runtime)
 
     def test_startup_health_check_is_separate_and_media_route_is_exposed(self):
         cli = (ROOT / "cli" / "dc-m.js").read_text(encoding="utf-8")
@@ -132,7 +152,7 @@ class CliContractTests(unittest.TestCase):
         config_path = ROOT / "configs" / "runtime.json"
         self.assertTrue(config_path.exists())
         config = json.loads(config_path.read_text(encoding="utf-8"))
-        self.assertIn(config["configured_backend"], {"CPU", "GPU", "NPU"})
+        self.assertIn(config["configured_backend"], {"AUTO", "CPU", "GPU", "NPU"})
         self.assertEqual(config["model_id"], "tiny-char-gru")
         self.assertIs(config["memory_first"], True)
 

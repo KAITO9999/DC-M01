@@ -7,14 +7,16 @@ provider or dashboard defaults.
 from __future__ import annotations
 
 import html
-import time
 import urllib.parse
 from collections.abc import Callable
 from html.parser import HTMLParser
-from typing import Any
+from typing import Any, ClassVar
 
 from src.ai.native.web_search_policy import WebSearchPolicy
-from src.foundations.runtime.feature_freeze import FeatureFreezeController, FeatureFrozenError
+from src.foundations.runtime.feature_freeze import (
+    FeatureFreezeController,
+    FeatureFrozenError,
+)
 
 
 class WebAccessFrozen(PermissionError):
@@ -22,7 +24,7 @@ class WebAccessFrozen(PermissionError):
 
 
 class _ResultsParser(HTMLParser):
-    _VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+    _VOID_TAGS: ClassVar[set[str]] = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)

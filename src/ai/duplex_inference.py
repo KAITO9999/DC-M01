@@ -11,59 +11,151 @@ from typing import Any
 
 
 class NCMInferencePath:
-    """Bounded coarse-to-fine inference path; not a learned NCM codec."""
-    VERSION = "ncm-inspired-multiscale-v1"
+    """Difficulty-gated, iterative refinement adapter (not the learned NCM model)."""
+
+    VERSION = "ncm-inspired-multiscale-v2"
     ACTIONS = re.compile(
         r"\b(compare|contrast|analy[sz]e|design|implement|verify|evaluate|investigate|architecture|constraint|dependency)\b",
         re.IGNORECASE,
     )
-    JAPANESE_ACTIONS = re.compile(r"比較|分析|設計|実装|検証|評価|調査|条件|依存|複数|統合")
-    CLAUSES = re.compile(r"\b(and|or|if|unless|then|while|because|however|therefore|also|whereas)\b|[、;：；]", re.IGNORECASE)
+    JAPANESE_ACTIONS = re.compile(r"比較|分析|設計|実装|検証|評価|調査|条件|依存|統合|改善")
+    CLAUSES = re.compile(
+        r"\b(and|or|if|unless|then|while|because|however|therefore|also|whereas)\b|[、;：；]",
+        re.IGNORECASE,
+    )
 
     def plan(self, prompt: str, *, context_count: int = 0, background_count: int = 0) -> dict[str, Any]:
         if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 8192:
             raise ValueError("prompt must be non-empty and at most 8192 characters")
-        if any(isinstance(x, bool) or not isinstance(x, int) or not 0 <= x <= 32 for x in (context_count, background_count)):
+        if any(
+            isinstance(x, bool) or not isinstance(x, int) or not 0 <= x <= 32
+            for x in (context_count, background_count)
+        ):
             raise ValueError("context_count and background_count must be integers in [0, 32]")
-        score = min(1.0, .10*min(1,len(prompt)/500) + .25*min(1,len(self.CLAUSES.findall(prompt))/4)
-                    + .35*min(1,(len(self.ACTIONS.findall(prompt))+len(self.JAPANESE_ACTIONS.findall(prompt)))/4) + .20*min(1,context_count/4)
-                    + .10*bool(background_count))
-        if score < .20:
-            mode, stages, limit, budget = "single_pass", ["coarse"], 1, 6144
-        elif score < .32:
-            mode, stages, limit, budget = "coarse_to_fine", ["coarse","structure","detail"], 3, 6144
+
+        # Count distinct intent signals. Repeating one verb must not manufacture
+        # complexity, and the amount of retrieved memory is not task difficulty.
+        english_signals = {match.group(0).casefold() for match in self.ACTIONS.finditer(prompt)}
+        japanese_signals = set(self.JAPANESE_ACTIONS.findall(prompt))
+        action_count = len(english_signals) + len(japanese_signals)
+        clause_count = len(self.CLAUSES.findall(prompt))
+        score = min(
+            1.0,
+            0.10 * min(1, len(prompt) / 500)
+            + 0.25 * min(1, clause_count / 4)
+            + 0.35 * min(1, action_count / 4),
+        )
+
+        if action_count >= 4 or (action_count >= 3 and clause_count >= 2) or score >= 0.32:
+            mode, stages, limit, budget = (
+                "coarse_to_fine", ["coarse", "structure", "detail", "verification"], 4, 10000
+            )
+        elif action_count >= 2 or clause_count >= 2 or score >= 0.20:
+            mode, stages, limit, budget = (
+                "coarse_to_fine", ["coarse", "structure", "detail"], 3, 6144
+            )
         else:
-            mode, stages, limit, budget = "coarse_to_fine", ["coarse","structure","detail","verification"], 4, 10000
-        return {"version":self.VERSION,"mode":mode,"stages":stages,"complexity":round(score,4),
-                "context_limit":limit,"context_budget_bytes":budget,
-                "context_count":context_count,"background_count":background_count}
+            mode, stages, limit, budget = "single_pass", ["coarse"], 1, 6144
+
+        return {
+            "version": self.VERSION,
+            "mode": mode,
+            "stages": stages,
+            "complexity": round(score, 4),
+            "intent_signal_count": action_count,
+            "clause_count": clause_count,
+            "context_limit": limit,
+            "context_budget_bytes": budget,
+            "context_count": context_count,
+            "background_count": background_count,
+            "strategy": "adaptive_iterative_refinement",
+            "planned_generation_passes": len(stages),
+        }
 
     @staticmethod
     def instruction(plan: dict[str, Any]) -> str:
-        if not isinstance(plan,dict) or plan.get("version") != NCMInferencePath.VERSION:
-            raise ValueError("unsupported NCM inference plan")
+        if not isinstance(plan, dict) or plan.get("version") != NCMInferencePath.VERSION:
+            raise ValueError("unsupported inference plan")
         if plan["mode"] == "single_pass":
-            return "NCM-style path: use one coarse pass; do not invent decomposition for this simple request."
-        return ("NCM-style multiscale path: identify the global objective (coarse), organize constraints "
-                "and dependencies (structure), refine with selected evidence (detail), then verify "
-                "consistency when applicable. Keep intermediate work internal.")
+            return "Answer the user's request directly in one complete response."
+        return (
+            "Use the selected refinement passes in order. Each pass must return an improved "
+            "user-facing draft, not a description of the process. Preserve the original request "
+            "and all material constraints. The final pass must answer the original request directly."
+        )
 
-    def build_routing_context(self, prompt: str, *, structural_inputs=(), detail_inputs=(),
-                              plan: dict[str,Any] | None=None, max_bytes: int=4096) -> str:
-        if isinstance(max_bytes,bool) or not isinstance(max_bytes,int) or not 256 <= max_bytes <= 16384:
+    @staticmethod
+    def stage_instruction(stage: str, *, final: bool = False) -> str:
+        if stage == "coarse" and final:
+            return "Answer the original request directly and completely."
+        instructions = {
+            "coarse": "FIRST DRAFT: provide the main answer to the original request in a compact, useful form.",
+            "structure": "STRUCTURE REVISION: improve the previous draft's organization, scope, ordering, and coverage of the user's constraints. Return the improved answer.",
+            "detail": "DETAIL REVISION: add the specific facts, evidence, examples, implementation details, and caveats needed to make the answer useful. Avoid unsupported claims. Return the improved answer.",
+            "verification": "VERIFICATION / FINAL CHECK: check the answer for errors, contradictions, and omissions. Correct them and return only the final answer to the original request.",
+        }
+        try:
+            instruction = instructions[stage]
+            if final and stage == "detail":
+                instruction += " This is the final pass; answer the original request directly."
+            return instruction
+        except KeyError as exc:
+            raise ValueError(f"unsupported refinement stage: {stage}") from exc
+
+    def build_routing_context(
+        self, prompt: str, *, structural_inputs=(), detail_inputs=(),
+        plan: dict[str, Any] | None = None, max_bytes: int = 4096,
+    ) -> str:
+        if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 8192:
+            raise ValueError("prompt must be non-empty and at most 8192 characters")
+        if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or not 256 <= max_bytes <= 16384:
             raise ValueError("max_bytes must be in [256, 16384]")
-        active = plan or self.plan(prompt,context_count=len(structural_inputs),background_count=len(detail_inputs))
-        stages=set(active["stages"]); parts=[f"[NCM COARSE]\n{prompt.strip()}"]
+        for name, values in (("structural_inputs", structural_inputs), ("detail_inputs", detail_inputs)):
+            if not isinstance(values, (tuple, list)) or len(values) > 32:
+                raise ValueError(f"{name} must be a list or tuple of at most 32 strings")
+            if any(not isinstance(value, str) for value in values):
+                raise TypeError(f"{name} must contain only strings")
+
+        active = plan or self.plan(
+            prompt, context_count=len(structural_inputs), background_count=len(detail_inputs)
+        )
+        if active.get("version") != self.VERSION:
+            raise ValueError("unsupported inference plan")
+        stages = set(active["stages"])
+        sections: list[tuple[str, str]] = []
         if "structure" in stages and structural_inputs:
-            parts.append("[NCM STRUCTURE]\n"+"\n".join(str(x).strip() for x in structural_inputs[:4] if str(x).strip()))
+            value = "\n".join(item.strip() for item in structural_inputs[:4] if item.strip())
+            if value:
+                sections.append(("NCM STRUCTURE", value))
         if "detail" in stages and detail_inputs:
-            parts.append("[NCM DETAIL]\n"+"\n".join(str(x).strip() for x in detail_inputs[:4] if str(x).strip()))
+            value = "\n".join(item.strip() for item in detail_inputs[:4] if item.strip())
+            if value:
+                sections.append(("NCM DETAIL", value))
         if "verification" in stages:
-            parts.append("[NCM VERIFY]\nCheck consistency with the objective and constraints.")
-        data="\n\n".join(parts).encode("utf-8")[:max_bytes]
-        while True:
-            try: return data.decode("utf-8")
-            except UnicodeDecodeError: data=data[:-1]
+            sections.append(("NCM VERIFY", "Check consistency with the original objective and constraints."))
+        if not sections:
+            return ""
+
+        # Reserve space for every section header before distributing body bytes;
+        # this avoids a long early item silently deleting all later-scale signals.
+        headers = [f"[{name}]\n" for name, _ in sections]
+        header_bytes = sum(len(header.encode("utf-8")) for header in headers)
+        separators_bytes = 2 * (len(sections) - 1)
+        body_budget = max(0, max_bytes - header_bytes - separators_bytes)
+        per_section = max(0, body_budget // len(sections))
+        rendered: list[str] = []
+        for (name, value), header in zip(sections, headers):
+            data = value.encode("utf-8")[:per_section]
+            while data:
+                try:
+                    body = data.decode("utf-8").rstrip()
+                    break
+                except UnicodeDecodeError:
+                    data = data[:-1]
+            else:
+                body = ""
+            rendered.append(header + body)
+        return "\n\n".join(rendered)
 
 
 class DuplexTaskManager:
@@ -123,7 +215,11 @@ class DuplexTaskManager:
             row.update(status="running",updated_at=time.time())
         options=dict(self.generation); options["max_tokens"]=min(int(options.get("max_tokens",192)),256)
         try:
-            result=self.chat(messages,**options,reasoning=self.reasoning)
+            from src.foundations.execution.cpu_thread_budget import (
+                get_cpu_thread_budget,
+            )
+            with get_cpu_thread_budget().slot():
+                result=self.chat(messages,**options,reasoning=self.reasoning)
             if not isinstance(result,dict) or not isinstance(result.get("text"),str) or not result["text"].strip():
                 raise ValueError("background model returned no text")
             data=result["text"].strip().encode("utf-8")[:self.max_result_bytes]

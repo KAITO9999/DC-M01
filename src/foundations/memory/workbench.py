@@ -6,6 +6,7 @@ pay an occupancy cost. The store persists only explicitly saved static placement
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import math
 import time
@@ -177,6 +178,119 @@ class MemoryWorkbench:
         except KeyError:
             raise KeyError(f"unknown placement: {placement_id}") from None
         return record
+
+    @staticmethod
+    def _record_fingerprint(record: Mapping[str, Any]) -> str:
+        stable = {key: value for key, value in record.items() if key not in {"created_at", "updated_at"}}
+        encoded = json.dumps(
+            stable, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False,
+        ).encode("utf-8")
+        return hashlib.sha256(encoded).hexdigest()
+
+    def fingerprint(self, placement_id: str) -> str:
+        """Return a stable optimistic-concurrency token for one exact placement."""
+        return self._record_fingerprint(self.read(placement_id))
+
+    def _require_current_fingerprint(self, row: Mapping[str, Any], expected_sha256: str) -> str:
+        if (
+            not isinstance(expected_sha256, str)
+            or len(expected_sha256) != 64
+            or any(char not in "0123456789abcdef" for char in expected_sha256)
+        ):
+            raise ValueError("expected_sha256 must be a lowercase SHA-256 digest")
+        current = self._record_fingerprint(row)
+        if current != expected_sha256:
+            raise RuntimeError("memory_conflict: placement changed since it was read")
+        return current
+
+    def edit(
+        self,
+        placement_id: str,
+        payload: Any,
+        *,
+        source: Mapping[str, Any],
+        expected_sha256: str,
+    ) -> dict[str, Any]:
+        """Replace one placement payload using exact-ID optimistic concurrency.
+
+        A content edit invalidates prior verification, confidence and reuse eligibility.
+        The caller must provide new provenance; verification must be earned again.
+        """
+        if not isinstance(placement_id, str) or not placement_id:
+            raise ValueError("placement_id must be a non-empty exact identifier")
+        if not isinstance(source, Mapping) or not source:
+            raise ValueError("source provenance is required for a memory edit")
+        row = self._placements.get(placement_id)
+        if row is None:
+            raise KeyError(f"unknown placement: {placement_id}")
+        previous_fingerprint = self._require_current_fingerprint(row, expected_sha256)
+        payload_copy = _json_copy(payload, name="payload")
+        source_copy = _json_copy(dict(source), name="source")
+        desk = row["address"]["desk"]
+        projected = self._usage(desk) - _encoded_size(row["payload"]) + _encoded_size(payload_copy)
+        budget = self.static_budget_bytes if desk == "STATIC" else self.dynamic_budget_bytes
+        if projected > budget:
+            raise MemoryError(f"{desk.lower()} desk budget exceeded: {projected}>{budget} bytes")
+
+        previous = copy.deepcopy(row)
+        row["payload"] = payload_copy
+        row["source"] = source_copy
+        row["verification"] = "UNVERIFIED"
+        row["confidence"] = None
+        row["reusable"] = False
+        row["updated_at"] = time.time()
+        if desk == "STATIC" and self.store is not None:
+            try:
+                self.save_static()
+            except BaseException:
+                self._placements[placement_id] = previous
+                raise
+        edited = copy.deepcopy(row)
+        edited["previous_sha256"] = previous_fingerprint
+        edited["current_sha256"] = self._record_fingerprint(row)
+        return edited
+
+    def forget(
+        self,
+        placement_id: str,
+        *,
+        expected_sha256: str,
+        allow_static: bool = False,
+    ) -> dict[str, Any]:
+        """Forget one exact placement without cascading through references."""
+        if not isinstance(placement_id, str) or not placement_id:
+            raise ValueError("placement_id must be a non-empty exact identifier")
+        if not isinstance(allow_static, bool):
+            raise TypeError("allow_static must be boolean")
+        row = self._placements.get(placement_id)
+        if row is None:
+            raise KeyError(f"unknown placement: {placement_id}")
+        current_fingerprint = self._require_current_fingerprint(row, expected_sha256)
+        desk = row["address"]["desk"]
+        if desk == "STATIC" and not allow_static:
+            raise PermissionError("forgetting static memory requires explicit allow_static=True")
+        incoming = sorted(
+            source_id for source_id, source in self._placements.items()
+            if source_id != placement_id
+            and any(link.get("target") == placement_id for link in source.get("links", []))
+        )
+        if incoming:
+            raise PermissionError(f"placement is referenced by other memory: {', '.join(incoming[:8])}")
+
+        previous = copy.deepcopy(row)
+        del self._placements[placement_id]
+        if desk == "STATIC" and self.store is not None:
+            try:
+                self.save_static()
+            except BaseException:
+                self._placements[placement_id] = previous
+                raise
+        return {
+            "forgotten": True,
+            "placement_id": placement_id,
+            "desk": desk,
+            "record_sha256": current_fingerprint,
+        }
 
     def list_placements(self, *, desk: str | None = None) -> list[dict[str, Any]]:
         if desk is not None and desk not in DESKS:

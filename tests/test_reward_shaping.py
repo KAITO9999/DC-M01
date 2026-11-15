@@ -1,9 +1,35 @@
 import unittest
 
-from src.reward import score_answer
+from src.reward import apply_success_latency_decay, score_answer
 
 
 class RewardShapingTests(unittest.TestCase):
+    def test_success_reward_uses_the_requested_piecewise_linear_schedule(self):
+        anchors = [
+            (0, 1.0), (10_000, 1.0), (30_000, 0.8), (60_000, 0.6),
+            (600_000, 0.5), (1_200_000, 0.4), (2_400_000, 0.3), (3_600_000, 0.2),
+        ]
+        for elapsed_ms, expected in anchors:
+            with self.subTest(elapsed_ms=elapsed_ms):
+                self.assertAlmostEqual(
+                    apply_success_latency_decay(1.0, elapsed_ms=elapsed_ms)['latency_multiplier'],
+                    expected, places=6,
+                )
+        self.assertAlmostEqual(apply_success_latency_decay(1.0, elapsed_ms=20_000)['latency_multiplier'], 0.9)
+        self.assertAlmostEqual(apply_success_latency_decay(1.0, elapsed_ms=45_000)['latency_multiplier'], 0.7)
+        self.assertAlmostEqual(apply_success_latency_decay(1.0, elapsed_ms=330_000)['latency_multiplier'], 0.55)
+        self.assertAlmostEqual(apply_success_latency_decay(1.0, elapsed_ms=3_600_000)['adjusted_reward'], 0.2)
+        self.assertAlmostEqual(apply_success_latency_decay(1.0, elapsed_ms=7_200_000)['adjusted_reward'], 0.2)
+
+    def test_latency_decay_does_not_change_failure_or_zero_reward(self):
+        self.assertEqual(apply_success_latency_decay(-0.5, elapsed_ms=600_000)['adjusted_reward'], -0.5)
+        self.assertEqual(apply_success_latency_decay(0.0, elapsed_ms=600_000)['adjusted_reward'], 0.0)
+
+    def test_latency_decay_rejects_invalid_measurements(self):
+        for elapsed in (-1, float('nan'), float('inf'), True):
+            with self.subTest(elapsed=elapsed), self.assertRaises(ValueError):
+                apply_success_latency_decay(1.0, elapsed_ms=elapsed)
+
     def test_exact_answer_is_best(self):
         self.assertGreater(score_answer('42','42')['total_reward'], score_answer('41','42')['total_reward'])
 

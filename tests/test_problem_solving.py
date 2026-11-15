@@ -84,6 +84,26 @@ class SpecialistMemoryTests(unittest.TestCase):
             self.assertGreater(rows[0]["retrieval_score"], rows[1]["retrieval_score"])
             self.assertGreater(rows[0]["outcome_utility"], rows[1]["outcome_utility"])
 
+    def test_specialist_retrieval_score_is_independent_of_timestamp_age(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = SpecialistMemoryStore(Path(directory) / "memory.jsonl")
+            query = "database recovery procedure"
+            old = store.add(
+                query, task_family="coding", specialists=["logic"],
+                importance=0.7, priority=0.6, verified=True,
+                outcome_score=0.5, timestamp=1, codec="fp32",
+            )
+            new = store.add(
+                query, task_family="coding", specialists=["logic"],
+                importance=0.7, priority=0.6, verified=True,
+                outcome_score=0.5, timestamp=1_000_000_000, codec="fp32",
+            )
+            rows = store.retrieve(query, task_family="coding", now=10**12, top_k=2)
+            by_id = {row["id"]: row for row in rows}
+            self.assertEqual(by_id[old["id"]]["retrieval_score"], by_id[new["id"]]["retrieval_score"])
+            self.assertIsNone(by_id[old["id"]]["recency_score"])
+            self.assertEqual(by_id[old["id"]]["recency_weight"], 0.0)
+
     def test_auto_codec_keeps_verified_and_important_records_lossless(self):
         with tempfile.TemporaryDirectory() as directory:
             store = SpecialistMemoryStore(Path(directory) / "memory.jsonl")

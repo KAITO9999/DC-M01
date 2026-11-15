@@ -45,9 +45,16 @@ _PREFER_FAST_SINGLE_ANSWER = 1
 
 
 class NNAPIExecutor:
-    """Run float32 elementwise binary operations on one explicitly selected NNAPI device."""
+    """Legacy NNAPI compatibility adapter; not the recommended Android ML path.
+
+    NNAPI was deprecated in Android 15 after ODML advanced rapidly and Google
+    shifted production guidance to updatable LiteRT/Play Services and AICore.
+    Keep this adapter explicit for compatibility tests; never auto-promote it.
+    """
 
     name = "NNAPI"
+    deprecated_since_android = 15
+    recommended_for_new_projects = False
 
     def __init__(self, *, device_type: str = "accelerator", library_name: str = "libneuralnetworks.so") -> None:
         if device_type not in _DEVICE_TYPES:
@@ -206,6 +213,10 @@ class NNAPIExecutor:
             "selected_device_only": True,
             "execution_verified": self.execution_verified,
             "supported_operations": sorted(_OPERATION_CODES),
+            "deprecated": True,
+            "deprecated_since_android": self.deprecated_since_android,
+            "recommended_for_new_projects": self.recommended_for_new_projects,
+            "role": "explicit_legacy_compatibility_only",
         }
 
     def vector_binary(self, operation: str, left: list[float], right: list[float]) -> list[float]:

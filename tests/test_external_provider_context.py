@@ -70,8 +70,9 @@ class ExternalProviderContextTests(unittest.TestCase):
                 "images": [{"mime_type": "image/png", "data_base64": encoded}],
             })
             self.assertEqual(response["answer"], "Image received")
-            self.assertEqual(seen[0][1]["content"][1]["type"], "image_url")
-            self.assertIn(encoded, seen[0][1]["content"][1]["image_url"]["url"])
+            self.assertEqual(seen[0][1]["content"][0]["type"], "image_url")
+            self.assertEqual(seen[0][1]["content"][1]["type"], "text")
+            self.assertIn(encoded, seen[0][1]["content"][0]["image_url"]["url"])
 
     def test_profile_persistence_failure_rolls_back_runner_context(self):
         with tempfile.TemporaryDirectory() as directory:

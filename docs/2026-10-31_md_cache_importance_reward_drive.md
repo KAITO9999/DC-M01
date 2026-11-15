@@ -70,3 +70,8 @@ The TinyCharGRU itself also has an attention_io_mode: causal multi-head attentio
 - Session archives remain recoverable after they leave the active prompt context.
 - Motivation score and streak bonuses alter the correction-learning multiplier, but do not themselves select autonomous actions or implement PPO/GRPO.
 - Pixel frame decoding and vision-model input remain separate from the scene-aware timestamp/frame-index planner.
+
+
+## 2026-11-15 policy update
+
+The original 30-day default is historical. Current Markdown history cache behavior defaults to unlimited retention; explicit `retention_days` remains available as an opt-in policy. Automatic consolidation is now driven by active bytes, accumulated new-session bytes, and observed device resource pressure rather than a one-hour timer. See `docs/2026-11-13_master-implementation-plan.md` section 1.4 and `docs/core_design_philosophy.md` section 7.2.1.

@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import copy
-import hashlib
 import json
 import math
 from pathlib import Path
 from typing import Any
+
+from src.foundations.integrity import sha256_file
 
 _FORBIDDEN_METADATA_ROUTES = (
     "history_eligible",
@@ -14,14 +15,6 @@ _FORBIDDEN_METADATA_ROUTES = (
     "adaptive_transform_eligible",
     "weight_mutation_eligible",
 )
-
-
-def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def load_model_profile(
@@ -60,7 +53,7 @@ def load_model_profile(
     model_path_resolved = Path(source_path).expanduser().resolve()
     if not model_path_resolved.is_file():
         raise FileNotFoundError(f"model file not found: {model_path_resolved}")
-    actual_sha = _sha256_file(model_path_resolved)
+    actual_sha = sha256_file(model_path_resolved)
     if actual_sha != expected_sha.lower():
         raise ValueError("model file SHA256 does not match the immutable model profile")
 
@@ -82,7 +75,7 @@ def load_model_profile(
         resolved_master_path = Path(master_path).expanduser().resolve()
         if not resolved_master_path.is_file():
             raise FileNotFoundError(f"master checkpoint not found: {resolved_master_path}")
-        actual_master_sha = _sha256_file(resolved_master_path)
+        actual_master_sha = sha256_file(resolved_master_path)
         if actual_master_sha != master_sha.lower():
             raise ValueError("master checkpoint SHA256 does not match the immutable model profile")
         if master.get("precision") not in {"BF16", "FP16", "FP32"}:
@@ -252,11 +245,21 @@ def load_model_profile(
         or not 5 <= request_timeout_seconds <= 180
     ):
         raise ValueError("runtime.request_timeout_seconds must be an integer in [5, 180]")
-    if backend != "CPU":
-        raise ValueError("runtime.backend must be CPU until another backend is verified")
+    if backend not in {"CPU", "GPU", "AUTO"}:
+        raise ValueError("runtime.backend must be CPU, GPU, or AUTO; NPU requires a separate integrated executor")
     vision_enabled = runtime.get("vision_enabled", False)
     if not isinstance(vision_enabled, bool):
         raise TypeError("runtime.vision_enabled must be boolean")
+    image_min_tokens = runtime.get("image_min_tokens")
+    if image_min_tokens is not None:
+        if (
+            isinstance(image_min_tokens, bool)
+            or not isinstance(image_min_tokens, int)
+            or not 1 <= image_min_tokens <= 4096
+        ):
+            raise ValueError("runtime.image_min_tokens must be an integer in [1, 4096]")
+        if not vision_enabled:
+            raise ValueError("runtime.image_min_tokens requires vision_enabled=true")
     mmproj_path_value = runtime.get("mmproj_path")
     mmproj_sha_value = runtime.get("mmproj_sha256")
     verified_mmproj_path: str | None = None
@@ -273,7 +276,7 @@ def load_model_profile(
         resolved_mmproj_path = Path(mmproj_path_value).expanduser().resolve()
         if not resolved_mmproj_path.is_file():
             raise FileNotFoundError(f"multimodal projector not found: {resolved_mmproj_path}")
-        actual_mmproj_sha = _sha256_file(resolved_mmproj_path)
+        actual_mmproj_sha = sha256_file(resolved_mmproj_path)
         if actual_mmproj_sha != mmproj_sha_value.lower():
             raise ValueError("multimodal projector SHA256 does not match the runtime profile")
         if not vision_enabled:
@@ -299,6 +302,7 @@ def load_model_profile(
         "speculative_type": speculative_type,
         "speculative_draft_max": speculative_draft_max,
         "vision_enabled": vision_enabled,
+        "image_min_tokens": image_min_tokens,
         "mmproj_path": verified_mmproj_path,
         "mmproj_sha256": verified_mmproj_sha,
     }

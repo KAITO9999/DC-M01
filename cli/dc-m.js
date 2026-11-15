@@ -131,12 +131,6 @@ function runtimeRequest(payload, timeout = 3000) {
   });
 }
 function runTraining(args = []) {
-  const lock = path.join(RUNTIME_DIR, "agent.lock");
-  if (fs.existsSync(lock)) {
-    const pid = Number(fs.readFileSync(lock, "utf8").trim());
-    try { process.kill(pid, 0); console.error(tr("AIランタイム稼働中はチェックポイントを更新できません。先に stop してください。", "Training is blocked while the AI runtime owns the checkpoint. Stop it first.")); process.exitCode = 2; return; }
-    catch { /* stale lock; the runtime process is no longer present */ }
-  }
   const settings = loadSettings();
   const aliases = new Map([
     ["-c", "--config"], ["-e", "--epochs"], ["-b", "--batch-size"],
@@ -146,11 +140,12 @@ function runTraining(args = []) {
   const valueOptions = new Set([
     "--config", "--epochs", "--batch-size", "--learning-rate", "--seed",
     "--rl-steps", "--checkpoint-dir", "--logs-dir", "--init-checkpoint",
-    "--qat-stage", "--qat-chunk-size", "--qat-chunks-per-step",
+    "--qat-stage", "--qat-chunk-size", "--qat-chunks-per-step", "--tool-demo-dir",
   ]);
   const booleanOptions = new Set([
     "--include-approved-teachers", "--evidence-weighting",
-    "--external-feedback-weighting",
+    "--external-feedback-weighting", "--include-tool-demos",
+    "--without-teachers", "--auto-promote", "--direct",
   ]);
   const parsed = new Map();
   const enabled = new Set();
@@ -173,31 +168,83 @@ function runTraining(args = []) {
       process.exitCode = 2; return;
     }
   }
+  const direct = enabled.has("--direct");
+  const advancedDirectOptions = [
+    ...[...parsed.keys()].filter(option => !["--config", "--epochs"].includes(option)),
+    ...[...enabled].filter(option => !["--without-teachers", "--auto-promote", "--direct"].includes(option)),
+  ];
+  if (!direct && advancedDirectOptions.length) {
+    console.error(tr(
+      `詳細な学習オプション (${advancedDirectOptions.join(", ")}) は --direct が必要です。通常の学習は永続ジョブ経路を使用してください。`,
+      `Advanced trainer options (${advancedDirectOptions.join(", ")}) require --direct. The default path uses persistent learning jobs.`,
+    ));
+    process.exitCode = 2; return;
+  }
+  if (direct && (enabled.has("--without-teachers") || enabled.has("--auto-promote"))) {
+    console.error(tr("--direct では --without-teachers / --auto-promote は使用できません。", "--without-teachers and --auto-promote are not supported with --direct."));
+    process.exitCode = 2; return;
+  }
   const requested = parsed.get("--epochs");
   const epochs = requested === undefined
-    ? (Number.isInteger(settings.startup_training_epochs) ? settings.startup_training_epochs : 60)
+    ? (Number.isInteger(settings.startup_training_epochs) ? settings.startup_training_epochs : 20)
     : Number(requested);
-  if (!Number.isInteger(epochs) || epochs < 1 || epochs > 120) {
-    console.error(tr("エポック数は1〜120で指定してください。", "Epochs must be an integer from 1 to 120."));
+  const maxEpochs = direct ? 120 : 10000;
+  if (!Number.isInteger(epochs) || epochs < 1 || epochs > maxEpochs) {
+    console.error(tr(`エポック数は1〜${maxEpochs}で指定してください。`, `Epochs must be an integer from 1 to ${maxEpochs}.`));
     process.exitCode = 2; return;
   }
   const configPath = parsed.get("--config") || "configs/experiment.json";
+
+  if (!direct) {
+    const trainingArgs = [
+      "-m", "src.runtime_cli", "learning-jobs", "start",
+      "--config", configPath, "--epochs", String(epochs),
+    ];
+    if (enabled.has("--without-teachers")) trainingArgs.push("--without-teachers");
+    if (enabled.has("--auto-promote")) trainingArgs.push("--auto-promote");
+    const result = runPython(trainingArgs, 30000);
+    if (result.stdout) {
+      try {
+        const job = JSON.parse(result.stdout);
+        console.log(tr(`学習ジョブを開始しました: ${job.id} (${job.state})`, `Learning job started: ${job.id} (${job.state})`));
+        console.log(tr(`状態確認: npx DC-M ai native jobs show ${job.id}`, `Check status: npx DC-M ai native jobs show ${job.id}`));
+        console.log(tr(`候補重み: ${job.candidate_checkpoint}`, `Candidate checkpoint: ${job.candidate_checkpoint}`));
+      } catch {
+        process.stdout.write(result.stdout);
+      }
+    }
+    if (result.stderr) process.stderr.write(result.stderr);
+    if (!result.ok) {
+      console.error(tr("学習ジョブを開始できませんでした。ゲートと設定を確認してください。", "Could not start the learning job. Check feature gates and configuration."));
+      process.exitCode = 1;
+    }
+    return;
+  }
+
+  const lock = path.join(RUNTIME_DIR, "agent.lock");
+  if (fs.existsSync(lock)) {
+    const pid = Number(fs.readFileSync(lock, "utf8").trim());
+    try { process.kill(pid, 0); console.error(tr("直接学習はAIランタイム稼働中に実行できません。先に stop してください。", "Direct training is blocked while the AI runtime is running. Stop it first.")); process.exitCode = 2; return; }
+    catch { /* stale lock; the runtime process is no longer present */ }
+  }
   const trainingArgs = ["-m", "src.train_sft", "--config", configPath,
     "--epochs", String(epochs), "--promote-best"];
   for (const option of valueOptions) {
     if (["--config", "--epochs"].includes(option) || !parsed.has(option)) continue;
     trainingArgs.push(option, parsed.get(option));
   }
-  for (const option of booleanOptions) if (enabled.has(option)) trainingArgs.push(option);
+  for (const option of ["--include-approved-teachers", "--evidence-weighting", "--external-feedback-weighting", "--include-tool-demos"]) {
+    if (enabled.has(option)) trainingArgs.push(option);
+  }
   const result = runPython(trainingArgs, 180000);
   if (result.stdout) process.stdout.write(result.stdout);
   if (result.stderr) process.stderr.write(result.stderr);
   if (!result.ok) {
-    console.error(tr("学習に失敗しました。", "Training failed."));
+    console.error(tr("直接学習に失敗しました。", "Direct training failed."));
     process.exitCode = 1;
     return;
   }
-  console.log(tr("学習完了。", "Training complete."));
+  console.log(tr("直接学習完了。", "Direct training complete."));
 }
 
 async function start() {
@@ -482,6 +529,7 @@ function normalizeCommand(args) {
   const [root, area, action, ...rest] = args;
   if (root === "-c") return normalizeCommand(["core", ...args.slice(1)]);
   if (root === "-m") return normalizeCommand(["foundation", "memory", ...args.slice(1)]);
+  if (root === "demo") return ["demo", ...args.slice(1)];
   if (root === "core") {
     if (["start", "status", "stop"].includes(area)) return [area, ...args.slice(2)];
     if (area === "config") return ["settings", ...args.slice(2)];
@@ -494,6 +542,7 @@ function normalizeCommand(args) {
     if (area === "native" && action === "status") return ["status", ...rest];
     if (area === "native" && action === "teacher") return ["teacher-data", ...rest];
     if (area === "native" && action === "jobs") return ["learning-jobs", ...rest];
+    if (area === "native" && action === "token-candidates") return ["token-candidates", ...rest];
     if (area === "test" || area === "tests") return ["model-tests", action || "list", ...rest];
     if (area === "external" && action === "memory-test") return ["smol-memory", ...rest];
     if (area === "external" && action === "benchmark") return ["external-memory-benchmark", ...rest];
@@ -520,6 +569,7 @@ function normalizeCommand(args) {
       return ["--help"];
     }
     if (area === "execution" && action === "action") return ["agent-action", ...rest];
+    if (area === "execution" && action === "demo") return ["demo", ...rest];
     return ["--help"];
   }
   if (root === "experiments") {
@@ -602,7 +652,7 @@ async function main() {
     if (!result.ok) process.exitCode = 1;
     return;
   }
-  if (command === "provider-registry" || command === "teacher-data" || command === "learning-jobs" || command === "model-tests" || command === "external-memory-benchmark") {
+  if (command === "provider-registry" || command === "teacher-data" || command === "learning-jobs" || command === "token-candidates" || command === "model-tests" || command === "external-memory-benchmark") {
     const result = runPython(["-m", "src.runtime_cli", command, ...args.slice(1)], 30000);
     if (result.stdout) process.stdout.write(result.stdout);
     if (result.stderr) process.stderr.write(result.stderr);
@@ -632,6 +682,12 @@ async function main() {
   }
   if (command === "md-cache") {
     const result = runPython(["-m", "src.runtime_cli", "md-cache", ...args.slice(1)], 30000);
+    if (!result.ok) { console.error(result.stderr || result.stdout); process.exitCode = 1; }
+    else process.stdout.write(result.stdout);
+    return;
+  }
+  if (command === "demo") {
+    const result = runPython(["-m", "src.runtime_cli", "demo", ...args.slice(1)], 30000);
     if (!result.ok) { console.error(result.stderr || result.stdout); process.exitCode = 1; }
     else process.stdout.write(result.stdout);
     return;
@@ -710,7 +766,8 @@ Core Runtime（基盤サービス）:
 
 AI Providers（モデル選択）:
   npx DC-M ai chat                         対話（現在の既定Native AI）
-  npx DC-M ai native train [--epochs=N] [--include-approved-teachers]
+  npx DC-M ai native train [--epochs=N] [--config=FILE] [--without-teachers] [--auto-promote] [--direct]
+  npx DC-M ai native jobs list|start|show ID|cancel ID|promote ID|rollback ID
   npx DC-M ai native teacher list|ingest JSON|approve ID JSON|reject ID REASON|training-pairs
   npx DC-M ai native status                既定AIランタイム監視
   npx DC-M ai external memory-test PROMPT  外部AI＋DC-Mメモリ実験\n  npx DC-M ai external benchmark TASKS.json  外部AIメモリ比較
@@ -742,7 +799,8 @@ Experiments / Interfaces:
   npx DC-M -c start|status|stop|config    Core Runtime の短縮形（start は DC-M start と同じ）
   npx DC-M -m history list|recent          記憶履歴の短縮形
   npx DC-M -html                           HTMLダッシュボード（起動・表示。学習HTML取込はDashboard内）
-  学習: -c CONFIG / -e EPOCHS / -b BATCH / -l RATE / -s SEED / -i CHECKPOINT / -q QAT_STAGE
+  学習: 既定は永続候補ジョブ。旧同期Trainerは --direct を明示
+  学習短縮形: -c CONFIG / -e EPOCHS / -b BATCH / -l RATE / -s SEED / -i CHECKPOINT / -q QAT_STAGE
 
 互換性:
   旧形式の start / interact / status / stop / train / memory / route 等も維持。
@@ -758,7 +816,8 @@ Core Runtime:
 
 AI Providers:
   npx DC-M ai chat                         Chat with the current default native AI
-  npx DC-M ai native train [--epochs=N] [--include-approved-teachers]
+  npx DC-M ai native train [--epochs=N] [--config=FILE] [--without-teachers] [--auto-promote] [--direct]
+  npx DC-M ai native jobs list|start|show ID|cancel ID|promote ID|rollback ID
   npx DC-M ai native teacher list|ingest JSON|approve ID JSON|reject ID REASON|training-pairs
   npx DC-M ai native status                Monitor the default AI runtime
   npx DC-M ai external memory-test PROMPT  External AI + DC-M memory experiment
@@ -791,7 +850,8 @@ Shortcuts:
   npx DC-M -c start|status|stop|config    Core Runtime shortcut (same as DC-M start)
   npx DC-M -m history list|recent          Memory history shortcut
   npx DC-M -html                           HTML dashboard (start/open; teacher HTML import is inside)
-  Training: -c CONFIG / -e EPOCHS / -b BATCH / -l RATE / -s SEED / -i CHECKPOINT / -q QAT_STAGE
+  Training: persistent candidate job by default; add --direct for the legacy synchronous trainer
+  Training shortcuts: -c CONFIG / -e EPOCHS / -b BATCH / -l RATE / -s SEED / -i CHECKPOINT / -q QAT_STAGE
 
 Compatibility:
   Legacy flat commands (start / interact / status / stop / train / memory / route, etc.) remain aliases.

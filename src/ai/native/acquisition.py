@@ -9,12 +9,14 @@ import hashlib
 import json
 import time
 import urllib.parse
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from src.ai.native.teacher_data import TeacherDataset
-from src.foundations.runtime.feature_freeze import FeatureFreezeController, FeatureFrozenError
+from src.foundations.runtime.feature_freeze import (
+    FeatureFreezeController,
+    FeatureFrozenError,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 

@@ -30,7 +30,8 @@ def detect_video_scenes(path: str | Path, frame_count: int, source_fps: float, *
     if not ffmpeg:
         return [], {"status": "decoder_unavailable", "scene_cut_count": 0}
     command = [
-        ffmpeg, "-hide_banner", "-i", str(Path(path)),
+        ffmpeg, "-nostdin", "-protocol_whitelist", "file,pipe",
+        "-hide_banner", "-i", str(Path(path)),
         "-vf", f"select='gt(scene,{threshold})',metadata=print:file=-",
         "-an", "-f", "null", "-",
     ]

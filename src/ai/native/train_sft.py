@@ -10,8 +10,10 @@ import os
 import random
 import sys
 import uuid
+from collections import Counter, OrderedDict
 from pathlib import Path
 from typing import Any
+from weakref import WeakKeyDictionary
 
 import torch
 import torch.nn.functional as F
@@ -27,6 +29,7 @@ from src.ai.native.model import (
     SEP_ID,
     ByteTokenizer,
     CharTokenizer,
+    HybridByteTokenizer,
     TinyCharGRU,
 )
 from src.elite_snapshots import EliteSnapshotPool
@@ -86,6 +89,82 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
         raise ValueError(f"Dataset is empty: {path}")
     return rows
 
+
+
+def validate_dataset_manifest(
+    manifest_path: str | Path,
+    train_path: str | Path,
+    valid_path: str | Path,
+) -> dict[str, Any]:
+    """Verify configured train/validation artifacts against a supported manifest."""
+    manifest_file = Path(manifest_path).expanduser()
+    train_file = Path(train_path).expanduser()
+    valid_file = Path(valid_path).expanduser()
+    if not manifest_file.is_file():
+        raise FileNotFoundError(f"dataset manifest not found: {manifest_file}")
+    manifest_bytes = manifest_file.read_bytes()
+    try:
+        manifest = json.loads(manifest_bytes)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"invalid dataset manifest JSON: {manifest_file}") from exc
+    if not isinstance(manifest, dict):
+        raise ValueError("dataset manifest must contain a JSON object")  # noqa: TRY004 -- preserve the established manifest-validation API.
+
+    hashes = manifest.get("sha256", manifest.get("split_sha256"))
+    if not isinstance(hashes, dict):
+        hashes = {}
+    actual_rows: dict[str, int] = {}
+    actual_hashes: dict[str, str] = {}
+    expected_counts: dict[str, int] = {}
+    for split, path in (("train", train_file), ("valid", valid_file)):
+        if not path.is_file():
+            raise FileNotFoundError(f"dataset {split} split not found: {path}")
+        payload = path.read_bytes()
+        actual_hashes[split] = hashlib.sha256(payload).hexdigest()
+        actual_rows[split] = sum(1 for line in payload.splitlines() if line.strip())
+        expected_hash = hashes.get(f"{split}.jsonl", hashes.get(split))
+        if expected_hash is not None:
+            if not isinstance(expected_hash, str) or len(expected_hash) != 64:
+                raise ValueError(f"dataset manifest {split} hash must be a SHA-256 hex string")
+            if actual_hashes[split] != expected_hash.lower():
+                raise ValueError(f"dataset manifest {split} split hash mismatch")
+
+        split_info = manifest.get(split)
+        count = split_info.get("rows") if isinstance(split_info, dict) else None
+        if count is None and isinstance(manifest.get("counts"), dict):
+            count = manifest["counts"].get(split)
+        if count is None:
+            count = manifest.get(f"derived_{split}_rows")
+        if count is not None:
+            if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+                raise ValueError(f"dataset manifest {split} row count must be a non-negative integer")
+            expected_counts[split] = count
+            if actual_rows[split] != count:
+                raise ValueError(f"dataset manifest {split} split row count mismatch")
+
+    hash_count = sum(1 for split in ("train", "valid")
+                     if hashes.get(f"{split}.jsonl", hashes.get(split)) is not None)
+    count_count = len(expected_counts)
+    if hash_count == 2 and count_count == 2:
+        status = "verified"
+    elif hash_count == 2:
+        status = "hashes_verified"
+    elif hash_count == 0 and count_count == 2:
+        status = "counts_only"
+    elif hash_count == 0:
+        status = "hashes_unavailable"
+    else:
+        status = "partial_hashes"
+    return {
+        "status": status,
+        "manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
+        "train_rows": actual_rows["train"],
+        "valid_rows": actual_rows["valid"],
+        "train_sha256": actual_hashes["train"],
+        "valid_sha256": actual_hashes["valid"],
+        "hashes_checked": hash_count,
+        "counts_checked": count_count,
+    }
 
 
 def _dataset_fingerprint(
@@ -158,41 +237,289 @@ def build_progress_rewards(
     return rewards
 
 
+def summarize_epoch_losses(
+    *,
+    completion_loss_sum: float,
+    total_loss_sum: float,
+    auxiliary_loss_sum: float,
+    token_count: int,
+) -> dict[str, float]:
+    """Report comparable token loss separately from auxiliary optimization loss."""
+    if isinstance(token_count, bool) or not isinstance(token_count, int) or token_count < 0:
+        raise ValueError("token_count must be a non-negative integer")
+    values = (completion_loss_sum, total_loss_sum, auxiliary_loss_sum)
+    if any(not math.isfinite(float(value)) or float(value) < 0.0 for value in values):
+        raise ValueError("epoch loss sums must be finite and non-negative")
+    denominator = max(token_count, 1)
+    completion = float(completion_loss_sum) / denominator
+    total = float(total_loss_sum) / denominator
+    auxiliary = float(auxiliary_loss_sum) / denominator
+    return {
+        "train_loss": completion,
+        "train_completion_loss": completion,
+        "train_total_loss": total,
+        "train_auxiliary_loss": auxiliary,
+    }
+
+
+def clip_gradients_safely(parameters, *, max_norm: float = 1.0) -> float:
+    """Clip gradients and fail before optimizer.step if any gradient is non-finite."""
+    if not math.isfinite(float(max_norm)) or max_norm <= 0.0:
+        raise ValueError("max_norm must be finite and positive")
+    norm = torch.nn.utils.clip_grad_norm_(
+        parameters, max_norm=max_norm, error_if_nonfinite=True
+    )
+    return float(norm.detach().cpu())
+
+
 def build_tokenizer(
     train_rows: list[dict[str, Any]],
     retained_vocab: list[str] | None = None,
     *,
     tokenizer_kind: str | None = None,
+    hybrid_char_min_frequency: int = 0,
+    hybrid_char_max_tokens: int = 0,
+    manual_tokens: list[str] | None = None,
+    tokenizer_vocab_size: int = 512,
 ):
-    """Fit a legacy character or UTF-8 byte vocabulary on training rows."""
-    if tokenizer_kind not in (None, "char", "byte"):
-        raise ValueError("tokenizer_kind must be 'char' or 'byte'")
+    """Fit a character, byte, BPE, or unigram tokenizer from the training split only."""
+    if tokenizer_kind not in (None, "char", "byte", "bpe", "unigram"):
+        raise ValueError("tokenizer_kind must be char, byte, bpe, or unigram")
+    if (isinstance(tokenizer_vocab_size, bool) or not isinstance(tokenizer_vocab_size, int)
+            or not 261 <= tokenizer_vocab_size <= 65536):
+        raise ValueError("tokenizer_vocab_size must be an integer in [261, 65536]")
+    if manual_tokens is None:
+        manual_tokens = []
+    if not isinstance(manual_tokens, list) or any(not isinstance(token, str) or not token for token in manual_tokens):
+        raise TypeError("manual_tokens must be a list of non-empty strings")
+    training_texts = [text for row in train_rows for text in (row["prompt"], row["completion"])]
+    # Approved pieces not found in this dataset do not consume vocabulary rows.
+    active_manual_tokens = list(dict.fromkeys(
+        token for token in manual_tokens
+        if len(token) > 1 and any(token in text for text in training_texts)
+    ))
+    if (
+        isinstance(hybrid_char_min_frequency, bool)
+        or not isinstance(hybrid_char_min_frequency, int)
+        or not 0 <= hybrid_char_min_frequency <= 1_000_000
+    ):
+        raise ValueError("hybrid_char_min_frequency must be an integer in [0, 1000000]")
+    if (
+        isinstance(hybrid_char_max_tokens, bool)
+        or not isinstance(hybrid_char_max_tokens, int)
+        or not 0 <= hybrid_char_max_tokens <= 1024
+    ):
+        raise ValueError("hybrid_char_max_tokens must be an integer in [0, 1024]")
+
+    def frequent_tokens(existing: set[str]) -> list[str]:
+        if hybrid_char_min_frequency < 1 or hybrid_char_max_tokens < 1:
+            return []
+        counts = Counter(
+            char
+            for row in train_rows
+            for text in (row["prompt"], row["completion"])
+            for char in text
+            if ord(char) > 0x7F and char not in existing
+        )
+        candidates = sorted(
+            ((char, count) for char, count in counts.items() if count >= hybrid_char_min_frequency),
+            key=lambda item: (-item[1], item[0]),
+        )
+        return [char for char, _ in candidates[:hybrid_char_max_tokens]]
+
+    if retained_vocab is not None and len(retained_vocab) > 260:
+        first_piece = retained_vocab[260]
+        if isinstance(first_piece, str) and first_piece.startswith(("<bpe:", "<bpe-manual:")):
+            if tokenizer_kind not in (None, "bpe"):
+                raise ValueError("requested tokenizer_kind conflicts with the initial BPE checkpoint")
+            from src.ai.native.subword_tokenizer import ByteBPETokenizer
+            return ByteBPETokenizer.from_vocab(retained_vocab, approved_tokens=active_manual_tokens)
+        if isinstance(first_piece, str) and first_piece.startswith("<uni:"):
+            if tokenizer_kind not in (None, "unigram"):
+                raise ValueError("requested tokenizer_kind conflicts with the initial Unigram checkpoint")
+            from src.ai.native.subword_tokenizer import ByteUnigramTokenizer
+            return ByteUnigramTokenizer.from_vocab(retained_vocab, approved_tokens=active_manual_tokens)
+    if tokenizer_kind in ("bpe", "unigram"):
+        byte_vocab = ByteTokenizer().id_to_char
+        if retained_vocab is not None and retained_vocab != byte_vocab:
+            raise ValueError(
+                "switching an existing character/hybrid vocabulary to byte-subword requires a fresh byte-subword checkpoint"
+            )
+        texts = [text for row in train_rows for text in (row["prompt"], row["completion"])]
+        if tokenizer_kind == "bpe":
+            from src.ai.native.subword_tokenizer import ByteBPETokenizer
+            return ByteBPETokenizer.train(
+                texts, vocab_size=tokenizer_vocab_size, manual_tokens=active_manual_tokens
+            )
+        from src.ai.native.subword_tokenizer import ByteUnigramTokenizer
+        return ByteUnigramTokenizer.train(
+            texts, vocab_size=tokenizer_vocab_size, manual_tokens=active_manual_tokens
+        )
     if retained_vocab is not None:
-        is_byte_vocab = retained_vocab == ByteTokenizer().id_to_char
+        byte_vocab = ByteTokenizer().id_to_char
+        is_byte_vocab = retained_vocab[:len(byte_vocab)] == byte_vocab
         if tokenizer_kind == "byte":
-            return ByteTokenizer.from_vocab(retained_vocab) if is_byte_vocab else ByteTokenizer()
+            if is_byte_vocab:
+                if len(retained_vocab) > len(byte_vocab):
+                    tokenizer = HybridByteTokenizer.from_vocab(retained_vocab, additional_tokens=active_manual_tokens)
+                    tokenizer.manual_tokens_used = active_manual_tokens
+                    return tokenizer
+                extras = frequent_tokens(set())
+                if extras or active_manual_tokens:
+                    return HybridByteTokenizer(extras, manual_tokens=active_manual_tokens)
+                return ByteTokenizer.from_vocab(retained_vocab)
+            retained_chars = [token for token in retained_vocab[4:] if isinstance(token, str) and len(token) == 1 and ord(token) > 0x7F]
+            extras = frequent_tokens(set(retained_chars))
+            return HybridByteTokenizer([*retained_chars, *extras], manual_tokens=active_manual_tokens) if retained_chars or extras or active_manual_tokens else ByteTokenizer()
         if tokenizer_kind == "char" and is_byte_vocab:
             raise ValueError("requested tokenizer_kind conflicts with the initial checkpoint")
         if is_byte_vocab:
-            return ByteTokenizer.from_vocab(retained_vocab)
+            if len(retained_vocab) > len(byte_vocab):
+                tokenizer = HybridByteTokenizer.from_vocab(retained_vocab, additional_tokens=active_manual_tokens)
+                tokenizer.manual_tokens_used = active_manual_tokens
+                return tokenizer
+            return HybridByteTokenizer(manual_tokens=active_manual_tokens) if active_manual_tokens else ByteTokenizer.from_vocab(retained_vocab)
         from src.ai.native.checkpoint_transfer import extend_tokenizer
-        return extend_tokenizer(train_rows, retained_vocab)
+        tokenizer = extend_tokenizer(train_rows, retained_vocab, additional_tokens=active_manual_tokens)
+        tokenizer.manual_tokens_used = active_manual_tokens
+        return tokenizer
     if tokenizer_kind == "byte":
-        return ByteTokenizer()
+        extras = frequent_tokens(set())
+        return HybridByteTokenizer(extras, manual_tokens=active_manual_tokens) if extras or active_manual_tokens else ByteTokenizer()
     texts = [text for row in train_rows for text in (row["prompt"], row["completion"])]
-    return CharTokenizer.from_texts(texts)
+    tokenizer = CharTokenizer.from_texts(texts, additional_tokens=active_manual_tokens)
+    tokenizer.manual_tokens_used = active_manual_tokens
+    return tokenizer
+
+
+
+_TOKENIZED_EXAMPLE_CACHE: WeakKeyDictionary = WeakKeyDictionary()
+_TOKENIZATION_CACHE_MAX_BYTES = 64 * 1024 * 1024
+
+
+def clear_tokenization_cache(tokenizer: CharTokenizer | None = None) -> None:
+    """Release cached CPU tensors; passing None clears all live tokenizer caches."""
+    if tokenizer is None:
+        _TOKENIZED_EXAMPLE_CACHE.clear()
+    else:
+        _TOKENIZED_EXAMPLE_CACHE.pop(tokenizer, None)
+
+
+def tokenization_cache_stats(tokenizer: CharTokenizer) -> dict[str, int]:
+    cache = _TOKENIZED_EXAMPLE_CACHE.get(tokenizer)
+    if cache is None:
+        return {"hits": 0, "misses": 0, "cached_examples": 0, "bytes": 0, "evictions": 0}
+    return {
+        "hits": int(cache["hits"]),
+        "misses": int(cache["misses"]),
+        "cached_examples": len(cache["rows"]),
+        "bytes": int(cache["bytes"]),
+        "evictions": int(cache["evictions"]),
+    }
 
 
 def build_example(row: dict[str, Any], tokenizer: CharTokenizer):
-    prompt_ids = tokenizer.encode(row["prompt"])
-    completion_ids = tokenizer.encode(row["completion"])
+    prompt_text = row["prompt"]
+    completion_text = row["completion"]
+    cache = _TOKENIZED_EXAMPLE_CACHE.setdefault(
+        tokenizer, {
+            "rows": OrderedDict(), "hits": 0, "misses": 0,
+            "evictions": 0, "bytes": 0,
+        }
+    )
+    row_key = id(row)
+    cached = cache["rows"].get(row_key)
+    if cached is not None and cached[0] is row and cached[1] == prompt_text and cached[2] == completion_text:
+        cache["hits"] += 1
+        cache["rows"].move_to_end(row_key)
+        return cached[3]
+    if cached is not None:
+        cache["bytes"] -= cached[4]
+        del cache["rows"][row_key]
+
+    prompt_ids = tokenizer.encode(prompt_text)
+    completion_ids = tokenizer.encode(completion_text)
     prefix_ids = prompt_ids + [SEP_ID]
     all_ids = prefix_ids + completion_ids + [EOS_ID]
     inputs = torch.tensor(all_ids[:-1], dtype=torch.long)
     targets = torch.tensor(all_ids[1:], dtype=torch.long)
     first_completion_target = len(prefix_ids) - 1
     loss_mask = torch.arange(targets.numel()) >= first_completion_target
-    return inputs, targets, loss_mask
+    result = (inputs, targets, loss_mask)
+    cache["misses"] += 1
+    entry_bytes = sum(tensor.numel() * tensor.element_size() for tensor in result)
+    if entry_bytes <= _TOKENIZATION_CACHE_MAX_BYTES:
+        while cache["rows"] and cache["bytes"] + entry_bytes > _TOKENIZATION_CACHE_MAX_BYTES:
+            _, evicted = cache["rows"].popitem(last=False)
+            cache["bytes"] -= evicted[4]
+            cache["evictions"] += 1
+        cache["rows"][row_key] = (row, prompt_text, completion_text, result, entry_bytes)
+        cache["bytes"] += entry_bytes
+    return result
+
+
+def estimate_training_context_memory(
+    model: TinyCharGRU,
+    train_rows: list[dict[str, Any]],
+    tokenizer: CharTokenizer,
+    *,
+    batch_size: int,
+    configured_context_capacity: int,
+    total_memory_bytes: int | None = None,
+) -> tuple[dict[str, Any], list[int]]:
+    """Estimate SFT forward working set from actual encoded rows, not max context capacity."""
+    if (
+        isinstance(configured_context_capacity, bool)
+        or not isinstance(configured_context_capacity, int)
+        or configured_context_capacity < 1
+    ):
+        raise ValueError("configured_context_capacity must be a positive integer")
+    sequence_lengths = [build_example(row, tokenizer)[0].numel() for row in train_rows]
+    maximum_sequence_tokens = max(sequence_lengths, default=1)
+    estimate = estimate_memory_usage(
+        model,
+        context_tokens=maximum_sequence_tokens,
+        batch_size=batch_size,
+        total_memory_bytes=total_memory_bytes,
+    )
+    estimate.update({
+        "configured_context_capacity_tokens": configured_context_capacity,
+        "max_training_sequence_tokens": maximum_sequence_tokens,
+        "sequence_length_basis": "max_encoded_training_example",
+        "estimation_scope": "forward_structure_only",
+        "tokenization_cache_bytes": tokenization_cache_stats(tokenizer)["bytes"],
+    })
+    return estimate, sequence_lengths
+
+
+def build_length_bucket_batches(
+    order: list[int],
+    lengths: list[int],
+    *,
+    batch_size: int,
+    bucket_multiplier: int = 8,
+) -> list[list[int]]:
+    """Group nearby sequence lengths while preserving one visit per sample."""
+    if isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size < 1:
+        raise ValueError("batch_size must be a positive integer")
+    if isinstance(bucket_multiplier, bool) or not isinstance(bucket_multiplier, int) or not 1 <= bucket_multiplier <= 128:
+        raise ValueError("bucket_multiplier must be an integer in [1, 128]")
+    if any(isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(lengths) for index in order):
+        raise ValueError("order contains an out-of-range sample index")
+    if len(set(order)) != len(order):
+        raise ValueError("order must not contain duplicate sample indices")
+    if any(isinstance(length, bool) or not isinstance(length, int) or length < 1 for length in lengths):
+        raise ValueError("lengths must contain positive integer sequence lengths")
+    bucket_size = batch_size * bucket_multiplier
+    batches: list[list[int]] = []
+    for start in range(0, len(order), bucket_size):
+        bucket = sorted(order[start:start + bucket_size], key=lambda index: (lengths[index], index))
+        batches.extend(
+            bucket[offset:offset + batch_size]
+            for offset in range(0, len(bucket), batch_size)
+        )
+    random.shuffle(batches)
+    return batches
 
 
 def batch_examples(rows, tokenizer, indices):
@@ -431,20 +758,139 @@ def evaluate_loss(model, rows, tokenizer, batch_size):
     return weighted_loss / max(token_count, 1)
 
 
-def score_validation(model, rows, tokenizer):
-    predictions = [
-        model.generate(
+def select_validation_rows(
+    rows: list[dict[str, Any]], max_examples: int | None,
+) -> list[dict[str, Any]]:
+    """Return a deterministic, language-stratified subset for per-epoch generation checks."""
+    if max_examples is None or max_examples >= len(rows):
+        return rows
+    if isinstance(max_examples, bool) or not isinstance(max_examples, int) or max_examples < 1:
+        raise ValueError("max_examples must be a positive integer or None")
+
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        labels = row.get("language_labels")
+        if isinstance(labels, str):
+            group_key = labels
+        elif isinstance(labels, list) and labels and all(isinstance(item, str) for item in labels):
+            group_key = ",".join(labels)
+        else:
+            group_key = str(row.get("task_family", "default"))
+        groups.setdefault(group_key, []).append(row)
+
+    keys = sorted(groups)
+    quotas = {key: max_examples // len(keys) for key in keys}
+    for key in keys[: max_examples % len(keys)]:
+        quotas[key] += 1
+    # Redistribute quotas when a small stratum cannot fill its allocation.
+    remaining = max_examples
+    selected: list[dict[str, Any]] = []
+    for key in keys:
+        group = groups[key]
+        quota = min(len(group), quotas[key])
+        if quota:
+            positions = [min(len(group) - 1, int((index + 0.5) * len(group) / quota)) for index in range(quota)]
+            selected.extend(group[position] for position in positions)
+            remaining -= quota
+    if remaining:
+        already = {id(row) for row in selected}
+        for key in keys:
+            for row in groups[key]:
+                if id(row) not in already:
+                    selected.append(row)
+                    remaining -= 1
+                    if remaining == 0:
+                        break
+            if remaining == 0:
+                break
+    return selected
+
+
+def _first_mismatch(actual: str, expected: str) -> dict[str, Any] | None:
+    limit = min(len(actual), len(expected))
+    index = 0
+    while index < limit and actual[index] == expected[index]:
+        index += 1
+    if index == len(actual) == len(expected):
+        return None
+    return {
+        "index": index,
+        "actual_char": actual[index] if index < len(actual) else None,
+        "expected_char": expected[index] if index < len(expected) else None,
+        "actual_remaining": actual[index:index + 160],
+        "expected_remaining": expected[index:index + 160],
+    }
+
+
+def _intra_output_repetition(text: str, ngram_size: int = 4) -> dict[str, Any]:
+    if not isinstance(text, str):
+        raise TypeError("text must be a string")
+    if isinstance(ngram_size, bool) or not isinstance(ngram_size, int) or ngram_size < 1:
+        raise ValueError("ngram_size must be a positive integer")
+    from collections import Counter
+
+    grams = [text[index:index + ngram_size] for index in range(max(0, len(text) - ngram_size + 1))]
+    counts = Counter(grams)
+    repeated = [(gram, count) for gram, count in counts.most_common(5) if count > 1]
+    total = len(grams)
+    repeated_positions = sum(count for count in counts.values() if count > 1)
+    return {
+        "ngram_size": ngram_size,
+        "max_repeated_ngram_count": repeated[0][1] if repeated else 1 if total else 0,
+        "repeated_ngram_fraction": repeated_positions / total if total else 0.0,
+        "unique_char_ratio": len(set(text)) / len(text) if text else 0.0,
+        "top_repeated_ngrams": [{"text": gram, "count": count} for gram, count in repeated],
+    }
+
+
+def score_validation(
+    model, rows, tokenizer, *, max_examples: int | None = None,
+    diagnostics_path: str | Path | None = None,
+    diagnostic_metadata: dict[str, Any] | None = None,
+):
+    if not rows:
+        raise ValueError("validation rows cannot be empty")
+    selected_rows = select_validation_rows(rows, max_examples)
+    generator = getattr(model, "generate_cached", None)
+    if not callable(generator):
+        generator = model.generate
+    encode = getattr(tokenizer, "encode", None)
+    predictions = []
+    for row in selected_rows:
+        encoded_target = encode(row["completion"]) if callable(encode) else row["completion"]
+        predictions.append(generator(
             row["prompt"], tokenizer,
-            max_new_tokens=max(8, len(row["completion"]) + 2),
-        ).strip()
-        for row in rows
-    ]
+            max_new_tokens=max(8, len(encoded_target) + 2),
+        ).strip())
+    if diagnostic_metadata is not None and not isinstance(diagnostic_metadata, dict):
+        raise TypeError("diagnostic_metadata must be an object or None")
+    if diagnostics_path is not None:
+        destination = Path(diagnostics_path).expanduser()
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with destination.open("a", encoding="utf-8") as stream:
+            for index, (prediction, row) in enumerate(zip(predictions, selected_rows)):
+                expected = row["completion"].strip()
+                record = {
+                    "schema_version": 1,
+                    "metadata": dict(diagnostic_metadata or {}),
+                    "sample_index": index,
+                    "prompt": row["prompt"],
+                    "expected": expected,
+                    "actual": prediction,
+                    "exact_match": prediction == expected,
+                    "first_mismatch": _first_mismatch(prediction, expected),
+                    "intra_output_repetition": _intra_output_repetition(prediction),
+                    "actual_chars": len(prediction),
+                    "expected_chars": len(expected),
+                }
+                stream.write(json.dumps(record, ensure_ascii=False, allow_nan=False) + "\n")
+            stream.flush()
     # Repetition is tracked per identical prompt/expected pair, not across
     # unrelated validation rows that happen to receive the same wrong output.
-    repeated_counts = compute_repeated_wrong_counts(predictions, rows)
+    repeated_counts = compute_repeated_wrong_counts(predictions, selected_rows)
     reward_rows = [
         evaluate_model_candidate(prediction, row["completion"].strip(), repeated_wrong_count=repeated)
-        for prediction, row, repeated in zip(predictions, rows, repeated_counts)
+        for prediction, row, repeated in zip(predictions, selected_rows, repeated_counts)
     ]
     count = len(reward_rows)
     return {
@@ -456,6 +902,8 @@ def score_validation(model, rows, tokenizer):
         "repeat_penalty": sum(float(x["repeat_penalty"]) for x in reward_rows) / count,
         "exact": sum(bool(x["exact_match"]) for x in reward_rows),
         "count": count,
+        "total_examples": len(rows),
+        "full_evaluation": len(selected_rows) == len(rows),
     }
 
 
@@ -548,6 +996,97 @@ def snapshot_existing_successes(
     return results
 
 
+def merge_candidate_rows(
+    existing_rows: list[dict[str, Any]],
+    candidate_rows: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], int]:
+    """Append candidate prompt/completion pairs without duplicating existing examples."""
+    merged = list(existing_rows)
+    known = {(row["prompt"], row["completion"]) for row in existing_rows}
+    added = 0
+    for row in candidate_rows:
+        identity = (row["prompt"], row["completion"])
+        if identity in known:
+            continue
+        merged.append(dict(row))
+        known.add(identity)
+        added += 1
+    return merged, added
+
+
+def load_tool_demo_candidate_splits(
+    demo_dir: str | Path,
+    *,
+    repository_root: str | Path = ROOT,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
+    """Load only train/valid rows from an intact, source-matched candidate corpus."""
+    from src.ai.native.tool_demo_dataset import GENERATOR_VERSION, _source_hashes
+
+    target = Path(demo_dir).expanduser()
+    if not target.is_absolute():
+        target = Path(repository_root) / target
+    target = target.resolve()
+    manifest_path = target / "manifest.json"
+    if not manifest_path.is_file():
+        raise FileNotFoundError(f"tool demo manifest not found: {manifest_path}")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if (not isinstance(manifest, dict)
+            or isinstance(manifest.get("schema_version"), bool)
+            or manifest.get("schema_version") != 1
+            or manifest.get("generator") != GENERATOR_VERSION
+            or manifest.get("promotion_status") != "candidate_only"
+            or manifest.get("active_training_data_mutated") is not False):
+        raise ValueError("tool demo manifest is not a compatible candidate-only corpus")
+    if manifest.get("source_sha256") != _source_hashes(Path(repository_root)):
+        raise ValueError("tool demo source hashes do not match the current runtime; regenerate the candidate corpus")
+    split_paths = {split: target / f"{split}.jsonl" for split in ("train", "valid", "test")}
+    if any(not path.is_file() for path in split_paths.values()):
+        raise FileNotFoundError("tool demo train/valid/test split files are required")
+    split_payloads = {split: path.read_bytes() for split, path in split_paths.items()}
+    dataset_digest = hashlib.sha256()
+    for split in ("train", "valid", "test"):
+        dataset_digest.update(split.encode("ascii") + b"\0" + split_payloads[split])
+    if manifest.get("dataset_sha256") != dataset_digest.hexdigest():
+        raise ValueError("tool demo dataset hash does not match its split files")
+    split_counts = manifest.get("split_counts")
+    if (not isinstance(split_counts, dict)
+            or set(split_counts) != {"train", "valid", "test"}
+            or any(isinstance(count, bool) or not isinstance(count, int) or count < 1
+                   for count in split_counts.values())):
+        raise ValueError("tool demo manifest split counts are invalid")
+    actual_counts = {
+        split: sum(1 for line in payload.splitlines() if line.strip())
+        for split, payload in split_payloads.items()
+    }
+    declared_total = manifest.get("sample_count")
+    if (actual_counts != split_counts
+            or isinstance(declared_total, bool)
+            or not isinstance(declared_total, int)
+            or declared_total != sum(actual_counts.values())):
+        raise ValueError("tool demo manifest sample counts do not match its split files")
+    # Test bytes are included only in the corpus-integrity hash/count checks;
+    # they are never parsed into examples or supplied to the training/validation sets.
+    train_rows = read_jsonl(split_paths["train"])
+    valid_rows = read_jsonl(split_paths["valid"])
+    if not train_rows or not valid_rows:
+        raise ValueError("tool demo train and validation candidate splits must be non-empty")
+    return train_rows, valid_rows, {
+        "enabled": True,
+        "generator": GENERATOR_VERSION,
+        "train_added": 0,
+        "valid_added": 0,
+        "test_split_used": False,
+        "promotion_status": "candidate_only",
+        "manifest_sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
+        "source_sha256_verified": True,
+        "dataset_sha256_verified": True,
+        "split_counts_verified": True,
+        "test_split_integrity_verified": True,
+        "candidate_train_rows": len(train_rows),
+        "candidate_valid_rows": len(valid_rows),
+    }
+
+
 def main():
     from src.foundations.runtime.feature_freeze import FeatureFreezeController
     parser = argparse.ArgumentParser(description=__doc__)
@@ -559,6 +1098,8 @@ def main():
     parser.add_argument("--rl-steps", type=int, default=None, help="opt-in REINFORCE updates after SFT; defaults to configs/experiment.json")
     parser.add_argument("--promote-best", action="store_true", help="promote the highest-ranked successful elite checkpoint when available; otherwise use best reward")
     parser.add_argument("--include-approved-teachers", action="store_true", help="include explicitly approved, provenance-tracked teacher artifacts in training rows")
+    parser.add_argument("--include-tool-demos", action="store_true", help="include the verified tool-demo-v3 train/valid candidate split in this run")
+    parser.add_argument("--tool-demo-dir", default="data/curriculum/tool_demos_v3", help="candidate corpus directory used with --include-tool-demos")
     parser.add_argument("--evidence-weighting", action="store_true", help="weight SFT samples from externally verified teacher reliability and independent evidence")
     parser.add_argument("--external-feedback-weighting", action="store_true", help="apply explicit external evaluation priority labels; does not alter validation scores")
     parser.add_argument("--checkpoint-dir", default=None, help="isolated output directory for candidate checkpoints")
@@ -575,6 +1116,16 @@ def main():
 
     config_path = Path(args.config)
     config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
+    transfer_config = config.get("checkpoint_transfer", {})
+    if not isinstance(transfer_config, dict):
+        raise TypeError("checkpoint_transfer must be a JSON object")
+    unknown_transfer_options = set(transfer_config) - {"allow_width_expansion", "allow_attention_disable"}
+    if unknown_transfer_options:
+        raise ValueError(f"unsupported checkpoint_transfer options: {sorted(unknown_transfer_options)}")
+    allow_width_expansion = transfer_config.get("allow_width_expansion", False)
+    allow_attention_disable = transfer_config.get("allow_attention_disable", False)
+    if not isinstance(allow_width_expansion, bool) or not isinstance(allow_attention_disable, bool):
+        raise TypeError("checkpoint_transfer opt-in flags must be booleans")
     run_id = uuid.uuid4().hex[:12]
     init_checkpoint = Path(args.init_checkpoint).expanduser() if args.init_checkpoint else None
     if init_checkpoint is not None and not init_checkpoint.is_absolute():
@@ -586,8 +1137,35 @@ def main():
         initial_checkpoint = torch.load(init_checkpoint, map_location="cpu", weights_only=False)
         if not isinstance(initial_checkpoint, dict) or initial_checkpoint.get("model_type") != "tiny_char_gru":
             raise ValueError("--init-checkpoint must point to a TinyCharGRU checkpoint")
-    train_rows = read_jsonl(ROOT / config.get("train_data", "data/train.jsonl"))
-    valid_rows = read_jsonl(ROOT / config.get("valid_data", "data/valid.jsonl"))
+    train_data_path = Path(config.get("train_data", "data/train.jsonl")).expanduser()
+    valid_data_path = Path(config.get("valid_data", "data/valid.jsonl")).expanduser()
+    if not train_data_path.is_absolute():
+        train_data_path = ROOT / train_data_path
+    if not valid_data_path.is_absolute():
+        valid_data_path = ROOT / valid_data_path
+    train_rows = read_jsonl(train_data_path)
+    valid_rows = read_jsonl(valid_data_path)
+    dataset_provenance_config = config.get("dataset_provenance", {})
+    if not isinstance(dataset_provenance_config, dict):
+        raise ValueError("dataset_provenance must be a JSON object")  # noqa: TRY004 -- preserve the established config-validation API.
+    manifest_value = dataset_provenance_config.get("manifest")
+    if manifest_value is None:
+        dataset_manifest_validation = {"status": "not_configured"}
+    else:
+        if not isinstance(manifest_value, str) or not manifest_value.strip():
+            raise ValueError("dataset_provenance.manifest must be a non-empty path")
+        manifest_path = Path(manifest_value).expanduser()
+        if not manifest_path.is_absolute():
+            manifest_path = ROOT / manifest_path
+        dataset_manifest_validation = validate_dataset_manifest(
+            manifest_path, train_data_path, valid_data_path,
+        )
+        print(
+            f"Dataset manifest: {dataset_manifest_validation['status']} "
+            f"(hashes={dataset_manifest_validation.get('hashes_checked', 0)}, "
+            f"counts={dataset_manifest_validation.get('counts_checked', 0)})",
+            flush=True,
+        )
     teacher_dataset = None
     if args.include_approved_teachers:
         from src.ai.native.teacher_data import (
@@ -598,6 +1176,28 @@ def main():
         teacher_rows = teacher_dataset.approved_training_pairs()
         train_rows, appended = merge_approved_teacher_rows(train_rows, teacher_rows)
         print(f"Approved teacher rows included: {appended} / {len(teacher_rows)} (duplicates omitted)", flush=True)
+
+    tool_demo_summary: dict[str, Any] = {
+        "enabled": bool(args.include_tool_demos),
+        "generator": None,
+        "train_added": 0,
+        "valid_added": 0,
+        "test_split_used": False,
+        "promotion_status": "candidate_only",
+    }
+    if args.include_tool_demos:
+        demo_train, demo_valid, loaded_demo_summary = load_tool_demo_candidate_splits(
+            args.tool_demo_dir, repository_root=ROOT,
+        )
+        train_rows, train_added = merge_candidate_rows(train_rows, demo_train)
+        valid_rows, valid_added = merge_candidate_rows(valid_rows, demo_valid)
+        tool_demo_summary.update(loaded_demo_summary)
+        tool_demo_summary.update({"train_added": train_added, "valid_added": valid_added})
+        print(
+            f"Tool demos included: train={train_added}, valid={valid_added}; "
+            "test split held out; no candidate promotion performed",
+            flush=True,
+        )
 
     # Load externally verified corrections before tokenizer construction and
     # budget validation, so corrected targets are represented end-to-end.
@@ -653,11 +1253,29 @@ def main():
     torch.manual_seed(seed)
     torch.set_num_threads(1)
 
+    from src.ai.native.token_candidates import TokenCandidateStore
+    approved_token_candidates = TokenCandidateStore(ROOT / "data" / "token_candidates.jsonl").approved_tokens()
     retained_vocab = initial_checkpoint.get("tokenizer_vocab") if initial_checkpoint is not None else None
     tokenizer = build_tokenizer(
         train_rows,
         retained_vocab=retained_vocab,
         tokenizer_kind=config.get("tokenizer_kind"),
+        hybrid_char_min_frequency=config.get("hybrid_char_min_frequency", 0),
+        hybrid_char_max_tokens=config.get("hybrid_char_max_tokens", 0),
+        manual_tokens=approved_token_candidates,
+        tokenizer_vocab_size=config.get("tokenizer_vocab_size", 512),
+    )
+    used_manual_tokens = list(getattr(tokenizer, "manual_tokens_used", []))
+    manual_token_summary = {
+        "approved_count": len(approved_token_candidates),
+        "used": used_manual_tokens,
+        "unused": [token for token in approved_token_candidates if token not in used_manual_tokens],
+        "policy": "approved_only_and_must_occur_in_training_split",
+    }
+    print(
+        f"Manual token candidates: approved={len(approved_token_candidates)}, "
+        f"used={len(used_manual_tokens)}, unused={len(manual_token_summary['unused'])}",
+        flush=True,
     )
     initial_model_config = initial_checkpoint.get("model_config", {}) if initial_checkpoint is not None else {}
     embedding_dim = int(config.get("embedding_dim", initial_model_config.get("embedding_dim", 32)))
@@ -708,13 +1326,111 @@ def main():
             f"{first_violation['maximum']}); tokenizer={budget_validation['tokenizer']}"
         )
     if initial_checkpoint is not None:
-        if embedding_dim != int(initial_model_config.get("embedding_dim", -1)) or hidden_dim != int(initial_model_config.get("hidden_dim", -1)):
-            raise ValueError("training config embedding_dim/hidden_dim must match --init-checkpoint")
-        if attention_io_mode != bool(initial_model_config.get("attention_io_mode", False)):
-            raise ValueError("training config attention_io_mode must match --init-checkpoint")
+        source_embedding = int(initial_model_config.get("embedding_dim", -1))
+        source_hidden = int(initial_model_config.get("hidden_dim", -1))
+        if (embedding_dim, hidden_dim) != (source_embedding, source_hidden):
+            if not allow_width_expansion:
+                raise ValueError("training config embedding_dim/hidden_dim require checkpoint_transfer.allow_width_expansion")
+            if embedding_dim < source_embedding or hidden_dim < source_hidden:
+                raise ValueError("checkpoint transfer cannot shrink embedding_dim or hidden_dim")
+        source_attention = bool(initial_model_config.get("attention_io_mode", False))
+        if attention_io_mode != source_attention and not (
+            source_attention and not attention_io_mode and allow_attention_disable
+        ):
+            raise ValueError("training config attention_io_mode requires checkpoint_transfer.allow_attention_disable")
     batch_size = max(1, int(args.batch_size if args.batch_size is not None else config.get("batch_size", 2)))
+    length_bucket_multiplier = config.get("length_bucket_multiplier", 1)
+    if isinstance(length_bucket_multiplier, bool) or not isinstance(length_bucket_multiplier, int) or not 1 <= length_bucket_multiplier <= 128:
+        raise ValueError("length_bucket_multiplier must be an integer in [1, 128]")
     epochs = max(1, args.epochs or int(config.get("epochs", 120)))
     learning_rate = float(args.learning_rate if args.learning_rate is not None else config.get("learning_rate", 0.003))
+
+    adaptive_width_selection = None
+    adaptive_width_config = config.get("adaptive_width", {})
+    if not isinstance(adaptive_width_config, dict):
+        raise TypeError("adaptive_width must be a JSON object")
+    adaptive_width_enabled = adaptive_width_config.get("enabled", False)
+    if not isinstance(adaptive_width_enabled, bool):
+        raise TypeError("adaptive_width.enabled must be a boolean")
+    if adaptive_width_enabled:
+        allowed_width_options = {
+            "enabled", "candidate_widths", "max_latency_ms", "max_memory_bytes",
+            "repeats", "warmup_steps", "calibration_max_tokens",
+        }
+        unknown_width_options = set(adaptive_width_config) - allowed_width_options
+        if unknown_width_options:
+            raise ValueError(f"unsupported adaptive_width options: {sorted(unknown_width_options)}")
+        candidate_widths = adaptive_width_config.get("candidate_widths")
+        if (not isinstance(candidate_widths, list) or not candidate_widths
+                or len(candidate_widths) > 12
+                or any(isinstance(value, bool) or not isinstance(value, int) or value < 1
+                       for value in candidate_widths)
+                or len(set(candidate_widths)) != len(candidate_widths)):
+            raise ValueError("adaptive_width.candidate_widths must be 1..12 unique positive integers")
+        if latent_moe_enabled:
+            raise ValueError("adaptive_width currently excludes latent_moe because its memory cost is not yet modeled")
+        if initial_checkpoint is not None and not allow_width_expansion:
+            raise ValueError("adaptive_width with an active checkpoint requires explicit checkpoint_transfer.allow_width_expansion")
+        if initial_checkpoint is not None:
+            source_hidden = int(initial_model_config.get("hidden_dim", -1))
+            candidate_widths = [width for width in candidate_widths if width >= source_hidden]
+            if not candidate_widths:
+                raise ValueError("adaptive_width candidates cannot shrink an active checkpoint")
+        calibration_max_tokens = adaptive_width_config.get("calibration_max_tokens", 64)
+        if (isinstance(calibration_max_tokens, bool) or not isinstance(calibration_max_tokens, int)
+                or not 1 <= calibration_max_tokens <= context_budget.context_tokens):
+            raise ValueError("adaptive_width.calibration_max_tokens must be within the context budget")
+        calibration_batch_size = min(batch_size, len(train_rows))
+        calibration_inputs, calibration_targets, calibration_mask = batch_examples(
+            train_rows, tokenizer, list(range(calibration_batch_size)),
+        )
+        calibration_inputs = calibration_inputs[:, :calibration_max_tokens]
+        calibration_targets = calibration_targets[:, :calibration_max_tokens]
+        calibration_mask = calibration_mask[:, :calibration_max_tokens]
+        from src.foundations.compute.adaptive_width import (
+            benchmark_gru_width_candidates,
+        )
+        def width_model_factory(candidate_width: int):
+            return TinyCharGRU(
+                tokenizer.vocab_size, embedding_dim, candidate_width,
+                attention_io_mode=attention_io_mode,
+                latent_moe_enabled=False,
+            )
+        adaptive_width_selection = benchmark_gru_width_candidates(
+            model_factory=width_model_factory,
+            widths=candidate_widths,
+            inputs=calibration_inputs,
+            targets=calibration_targets,
+            mask=calibration_mask,
+            vocab_size=tokenizer.vocab_size,
+            embedding_dim=embedding_dim,
+            batch_size=calibration_batch_size,
+            max_latency_ms=adaptive_width_config.get("max_latency_ms"),
+            max_memory_bytes=adaptive_width_config.get("max_memory_bytes"),
+            repeats=adaptive_width_config.get("repeats", 3),
+            warmup_steps=adaptive_width_config.get("warmup_steps", 1),
+        )
+        hidden_dim = int(adaptive_width_selection["selected_hidden_dim"])
+        print(
+            "Adaptive width selected: "
+            f"hidden={hidden_dim}; latency_p50={adaptive_width_selection['selected_latency_ms']:.2f}ms; "
+            f"memory={adaptive_width_selection['selected_peak_memory_bytes']}B",
+            flush=True,
+        )
+
+    generation_eval_samples = config.get("generation_eval_samples")
+    if generation_eval_samples is not None and (
+        isinstance(generation_eval_samples, bool)
+        or not isinstance(generation_eval_samples, int)
+        or generation_eval_samples < 1
+    ):
+        raise ValueError("generation_eval_samples must be a positive integer or null")
+    full_exact_interval = config.get("full_exact_evaluation_interval", 0)
+    if isinstance(full_exact_interval, bool) or not isinstance(full_exact_interval, int) or full_exact_interval < 0:
+        raise ValueError("full_exact_evaluation_interval must be a non-negative integer")
+    target_exact_matches = config.get("target_valid_exact_matches", 0)
+    if isinstance(target_exact_matches, bool) or not isinstance(target_exact_matches, int) or target_exact_matches < 0:
+        raise ValueError("target_valid_exact_matches must be a non-negative integer")
     elite_capacity = max(1, int(config.get("elite_snapshot_capacity", 5)))
     qat_config = config.get("qat", {})
     qat_stage = args.qat_stage if args.qat_stage is not None else (
@@ -741,7 +1457,12 @@ def main():
     if init_checkpoint is not None:
         from src.ai.native.checkpoint_transfer import transfer_checkpoint
         initialization_report = transfer_checkpoint(
-            model, tokenizer, init_checkpoint, expected_attention_io_mode=attention_io_mode
+            model,
+            tokenizer,
+            init_checkpoint,
+            expected_attention_io_mode=None if allow_attention_disable else attention_io_mode,
+            allow_width_expansion=allow_width_expansion,
+            allow_attention_disable=allow_attention_disable,
         )
         print(
             f"Initialized from active checkpoint: retained={initialization_report['shared_token_count']} "
@@ -823,10 +1544,12 @@ def main():
         dataset_external_weights,
         dataset_evidence_weighting["weights"] if dataset_evidence_weighting is not None else None,
     )
-    context_memory_estimate = estimate_memory_usage(
+    context_memory_estimate, train_sequence_lengths = estimate_training_context_memory(
         model,
-        context_tokens=context_budget.context_tokens,
+        train_rows,
+        tokenizer,
         batch_size=batch_size,
+        configured_context_capacity=context_budget.context_tokens,
         total_memory_bytes=_total_memory_bytes(),
     )
     reward_control_config = config.get("reward_control", {})
@@ -909,7 +1632,20 @@ def main():
             model.train()
             order = list(range(len(train_rows)))
             random.shuffle(order)
-            epoch_loss_sum, epoch_tokens = 0.0, 0
+            if length_bucket_multiplier > 1:
+                epoch_batches = build_length_bucket_batches(
+                    order, train_sequence_lengths, batch_size=batch_size,
+                    bucket_multiplier=length_bucket_multiplier,
+                )
+            else:
+                epoch_batches = [order[start:start + batch_size] for start in range(0, len(order), batch_size)]
+            epoch_completion_loss_sum = 0.0
+            epoch_total_loss_sum = 0.0
+            epoch_auxiliary_loss_sum = 0.0
+            epoch_tokens = 0
+            gradient_norm_sum = 0.0
+            gradient_norm_max = 0.0
+            gradient_steps = 0
             evidence_weighted_batches = 0
             evidence_weighted_examples = 0
             evidence_weight_spread_total = 0.0
@@ -921,8 +1657,7 @@ def main():
             }
             last_expert_stats = None
             expert_stats_batches: list[dict[str, Any]] = []
-            for start in range(0, len(order), batch_size):
-                indices = order[start:start + batch_size]
+            for indices in epoch_batches:
                 inputs, targets, mask = batch_examples(train_rows, tokenizer, indices)
                 max_length = int((inputs != PAD_ID).sum(dim=1).max().item())
                 if max_length > context_budget.context_tokens:
@@ -956,7 +1691,7 @@ def main():
                 if not mask.any():
                     continue
                 if dataset_sample_weights is None and phase_token_weights is None:
-                    loss = F.cross_entropy(logits[mask], targets[mask])
+                    completion_loss = F.cross_entropy(logits[mask], targets[mask])
                 elif dataset_sample_weights is None:
                     token_losses = F.cross_entropy(
                         logits.reshape(-1, logits.shape[-1]),
@@ -964,7 +1699,7 @@ def main():
                         reduction="none",
                     ).reshape_as(targets)
                     mask_values = mask.to(dtype=token_losses.dtype)
-                    loss = (
+                    completion_loss = (
                         token_losses
                         * mask_values
                         * phase_token_weights.to(dtype=token_losses.dtype)
@@ -974,7 +1709,7 @@ def main():
                         dataset_sample_weights[index]
                         for index in indices
                     ]
-                    loss = weighted_completion_loss(
+                    completion_loss = weighted_completion_loss(
                         logits, targets, mask, batch_weights,
                         token_weights=phase_token_weights,
                     )
@@ -983,21 +1718,58 @@ def main():
                     evidence_weight_spread_total += (
                         max(batch_weights) - min(batch_weights)
                     )
+                auxiliary_loss_value = 0.0
+                total_loss = completion_loss
                 if model.last_auxiliary_loss is not None:
                     last_expert_stats = model.last_expert_stats
                     if last_expert_stats is not None:
                         expert_stats_batches.append(last_expert_stats)
-                    loss = loss + auxiliary_loss_coefficient * model.last_auxiliary_loss
-                loss.backward()
-                torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+                    auxiliary_loss_value = float(model.last_auxiliary_loss.detach().item())
+                    total_loss = completion_loss + auxiliary_loss_coefficient * model.last_auxiliary_loss
+                total_loss.backward()
+                gradient_norm = clip_gradients_safely(model.parameters(), max_norm=1.0)
                 optimizer.step()
                 token_count = int(mask.sum().item())
-                epoch_loss_sum += float(loss.item()) * token_count
+                epoch_completion_loss_sum += float(completion_loss.detach().item()) * token_count
+                epoch_total_loss_sum += float(total_loss.detach().item()) * token_count
+                epoch_auxiliary_loss_sum += auxiliary_loss_value * auxiliary_loss_coefficient * token_count
                 epoch_tokens += token_count
+                gradient_norm_sum += gradient_norm
+                gradient_norm_max = max(gradient_norm_max, gradient_norm)
+                gradient_steps += 1
 
-            train_loss = epoch_loss_sum / max(epoch_tokens, 1)
+            loss_summary = summarize_epoch_losses(
+                completion_loss_sum=epoch_completion_loss_sum,
+                total_loss_sum=epoch_total_loss_sum,
+                auxiliary_loss_sum=epoch_auxiliary_loss_sum,
+                token_count=epoch_tokens,
+            )
+            train_loss = loss_summary["train_loss"]
             valid_loss = evaluate_loss(model, valid_rows, tokenizer, batch_size)
-            scores = score_validation(model, valid_rows, tokenizer)
+            sampled_scores = score_validation(
+                model, valid_rows, tokenizer, max_examples=generation_eval_samples,
+                diagnostics_path=logs_dir / "generation_diagnostics.jsonl",
+                diagnostic_metadata={"epoch": epoch, "phase": "stratified_sample"},
+            )
+            run_full_exact_check = (
+                full_exact_interval > 0
+                and (epoch % full_exact_interval == 0 or epoch == epochs)
+            )
+            full_scores = (
+                score_validation(
+                    model, valid_rows, tokenizer,
+                    diagnostics_path=logs_dir / "generation_diagnostics.jsonl",
+                    diagnostic_metadata={"epoch": epoch, "phase": "full_exact"},
+                )
+                if run_full_exact_check and not sampled_scores["full_evaluation"]
+                else (sampled_scores if sampled_scores["full_evaluation"] else None)
+            )
+            scores = full_scores if full_scores is not None else sampled_scores
+            target_exact_reached = bool(
+                full_scores is not None
+                and target_exact_matches > 0
+                and full_scores["exact"] >= target_exact_matches
+            )
             curve_state = curve_controller.observe(scores["total"], epoch=epoch, sample_count=scores["count"])
             progress_state = curve_controller.observe_progress(
                 1.0 / (1.0 + max(0.0, valid_loss)),
@@ -1021,15 +1793,33 @@ def main():
             record: dict[str, Any] = {
                 "run_id": run_id,
                 "epoch": epoch, "dataset_fingerprint": dataset_fingerprint,
-                "train_loss": train_loss, "valid_loss": valid_loss,
+                "adaptive_width_selection": adaptive_width_selection,
+                **loss_summary,
+                "valid_loss": valid_loss,
+                "gradient_norm_mean": gradient_norm_sum / max(gradient_steps, 1),
+                "gradient_norm_max": gradient_norm_max,
+                "gradient_steps": gradient_steps,
+                "training_tokens": epoch_tokens,
                 "valid_micro_reward": scores["micro"], "valid_correct_reward": scores["correct"],
                 "valid_total_reward": scores["total"],
                 "valid_smoothed_reward": curve_state["smoothed_reward"],
                 "valid_far_error_penalty": scores["far_penalty"],
                 "valid_repeat_penalty": scores["repeat_penalty"], "valid_exact_matches": scores["exact"],
                 "valid_examples": scores["count"],
+                "valid_generation_evaluation": {
+                    "scope": "full" if scores["full_evaluation"] else "stratified_sample",
+                    "examples_evaluated": scores["count"],
+                    "examples_total": len(valid_rows),
+                    "full_exact_check_performed": full_scores is not None,
+                    "full_exact_matches": full_scores["exact"] if full_scores is not None else None,
+                    "target_exact_matches": target_exact_matches,
+                    "target_reached": target_exact_reached,
+                },
                 "dataset_provenance": dataset_provenance,
+                "dataset_manifest_validation": dataset_manifest_validation,
                 "dataset_provenance_status": "provided" if dataset_provenance else "not_provided",
+                "tool_demo_data": tool_demo_summary,
+                "manual_token_candidates": manual_token_summary,
                 "reward_curve": curve_state,
                 "progress_reward": progress_state["progress_reward"],
                 "progress_reward_delta": progress_state["progress_reward_delta"],
@@ -1077,6 +1867,7 @@ def main():
             checkpoint = {
                 "format_version": 1, "model_type": "tiny_char_gru",
                 "run_id": run_id,
+                "adaptive_width_selection": adaptive_width_selection,
                 "model_config": {
                     "vocab_size": tokenizer.vocab_size,
                     "embedding_dim": embedding_dim,
@@ -1086,8 +1877,14 @@ def main():
                     "expert_count": expert_count if latent_moe_enabled else 4,
                     "expert_top_k": expert_top_k if latent_moe_enabled else 2,
                 },
-                "tokenizer_vocab": tokenizer.id_to_char, "dataset_fingerprint": dataset_fingerprint,
+                "tokenizer_vocab": tokenizer.id_to_char,
+                "tokenizer_algorithm": getattr(tokenizer, "algorithm", "hybrid_byte" if isinstance(tokenizer, HybridByteTokenizer) else "byte" if isinstance(tokenizer, ByteTokenizer) else "char"),
+                "tokenizer_vocab_sha256": hashlib.sha256(json.dumps(tokenizer.id_to_char, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest(),
+                "dataset_fingerprint": dataset_fingerprint,
                 "dataset_provenance": dataset_provenance,
+                "dataset_manifest_validation": dataset_manifest_validation,
+                "tool_demo_data": tool_demo_summary,
+                "manual_token_candidates": manual_token_summary,
                 "evidence_weighting": record["evidence_weighting"],
                 "external_evaluation": record["external_evaluation"],
                 "context_budget": record["context_budget"],
@@ -1161,6 +1958,13 @@ def main():
                         f"active_chunks={qat_controller.summary()['active_quantized_chunks']}/"
                         f"{qat_controller.summary()['total_chunks']}"
                     )
+            if target_exact_reached:
+                print(
+                    f"Early stop: full validation reached {full_scores['exact']}/"
+                    f"{full_scores['count']} exact matches (target={target_exact_matches}).",
+                    flush=True,
+                )
+                break
 
     rl_steps = max(0, int(args.rl_steps if args.rl_steps is not None else config.get("rl_steps", 0)))
     if rl_steps > 0:
@@ -1210,6 +2014,12 @@ def main():
             # each sample. The persistent high-water reserve emits only the new
             # non-negative increment; rows without it receive exactly 0.00.
             progress_rewards = build_progress_rewards(sample_rows, curve_controller, reward_control_config)
+            # Validation token-loss improvement is a separate success bonus.
+            # It is gated by exact-match status inside compute_reward_advantages,
+            # so it can strengthen successful rollouts but never relabel failures.
+            progress_reward_scale = float(reward_control_config.get("progress_reward_scale", 0.05))
+            loss_progress_reward = min(progress_reward_scale, max(0.0, float(progress_state["progress_reward_delta"])))
+            progress_rewards = [min(progress_reward_scale, value + loss_progress_reward) for value in progress_rewards]
             rl_result = reinforce_step(
                 model,
                 optimizer,
@@ -1221,7 +2031,7 @@ def main():
                 max_new_tokens=max_new_tokens,
                 repeat_history=repeat_history,
                 progress_rewards=progress_rewards,
-                progress_reward_scale=float(reward_control_config.get("progress_reward_scale", 0.05)),
+                progress_reward_scale=progress_reward_scale,
             )
             reward_baseline = curve_controller.update_rollout_baseline(
                 float(rl_result.get("mean_base_reward", rl_result["mean_reward"])),
@@ -1286,6 +2096,7 @@ def main():
             record: dict[str, Any] = {
                 "run_id": run_id,
                 "epoch": epoch_id,
+                "adaptive_width_selection": adaptive_width_selection,
                 "dataset_fingerprint": dataset_fingerprint,
                 "phase": "reinforce",
                 "policy_loss": rl_result["policy_loss"],
@@ -1296,12 +2107,16 @@ def main():
                 "rollout_max_reward": rl_result["max_reward"],
                 "reward_baseline": reward_baseline,
                 "mean_progress_reward": rl_result.get("mean_progress_reward", 0.0),
+                "validation_loss_progress_reward": loss_progress_reward,
                 "conservative_update": update_decision,
                 "reward_curve": curve_state,
                 "progress_reward": progress_state["progress_reward"],
                 "progress_reward_delta": progress_state["progress_reward_delta"],
                 "dataset_provenance": dataset_provenance,
+                "dataset_manifest_validation": dataset_manifest_validation,
                 "dataset_provenance_status": "provided" if dataset_provenance else "not_provided",
+                "tool_demo_data": tool_demo_summary,
+                "manual_token_candidates": manual_token_summary,
                 "effective_learning_rate": effective_learning_rate,
                 "valid_loss": valid_loss,
                 "valid_micro_reward": scores["micro"],
@@ -1324,6 +2139,7 @@ def main():
                 "format_version": 1,
                 "model_type": "tiny_char_gru",
                 "run_id": run_id,
+                "adaptive_width_selection": adaptive_width_selection,
                 "model_config": {
                     "vocab_size": tokenizer.vocab_size,
                     "embedding_dim": embedding_dim,
@@ -1338,8 +2154,13 @@ def main():
                 "external_evaluation": external_feedback_summary,
                 "latent_moe": record.get("latent_moe"),
                 "tokenizer_vocab": tokenizer.id_to_char,
+                "tokenizer_algorithm": getattr(tokenizer, "algorithm", "hybrid_byte" if isinstance(tokenizer, HybridByteTokenizer) else "byte" if isinstance(tokenizer, ByteTokenizer) else "char"),
+                "tokenizer_vocab_sha256": hashlib.sha256(json.dumps(tokenizer.id_to_char, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest(),
                 "dataset_fingerprint": dataset_fingerprint,
                 "dataset_provenance": dataset_provenance,
+                "dataset_manifest_validation": dataset_manifest_validation,
+                "tool_demo_data": tool_demo_summary,
+                "manual_token_candidates": manual_token_summary,
                 "initialization": initialization_report,
                 "model_state_dict": model.state_dict(),
                 "optimizer_state_dict": optimizer.state_dict(),
@@ -1427,6 +2248,8 @@ def main():
     else:
         print(f"Selected elite: {elite_summary['files']}")
     print(f"Training history: {history_path}")
+    print(f"Tokenization cache: {tokenization_cache_stats(tokenizer)}")
+    print(f"Length bucketing multiplier: {length_bucket_multiplier}")
     if rl_steps > 0:
         print("Training method: supervised cross-entropy + optional REINFORCE policy-gradient updates; reward also guides validation and elite selection.")
     else:

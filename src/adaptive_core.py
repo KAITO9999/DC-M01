@@ -1,4 +1,4 @@
-"""Adaptive self-state, bounded memory, expert routing and reward timing primitives.
+"""Adaptive self-state, bounded memory, expert routing and utility-based retention.
 
 This is a controlled software-level prototype. It does not relocate OS physical
 RAM pages or magically add reasoning abilities to TinyCharGRU. Model tensors and
@@ -16,18 +16,6 @@ from copy import deepcopy
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
-
-
-def decay_positive_reward(reward: float, *, elapsed_ms: float, half_life_ms: float = 60_000.0) -> float:
-    """Decay positive reward smoothly over elapsed output time; zero/negative stay unchanged."""
-    value = float(reward)
-    elapsed = max(0.0, float(elapsed_ms))
-    half_life = float(half_life_ms)
-    if value <= 0.0 or elapsed <= 0.0:
-        return value
-    if half_life <= 0.0:
-        raise ValueError("half_life_ms must be positive")
-    return value * math.exp(-math.log(2.0) * elapsed / half_life)
 
 
 @dataclass
@@ -62,7 +50,7 @@ class AdaptiveMemory:
     def archive_size(self) -> int:
         return len(self._archive)
 
-    def reconfigure_capacity(self, *, capacity: int, archive_capacity: int, now: float = 0.0) -> None:
+    def reconfigure_capacity(self, *, capacity: int, archive_capacity: int, now: float | None = None) -> None:
         """Change bounded memory capacities and immediately enforce the new limits."""
         if not 1 <= int(capacity) <= 4096 or not 1 <= int(archive_capacity) <= 16384:
             raise ValueError("memory capacities are outside supported bounds")
@@ -71,7 +59,9 @@ class AdaptiveMemory:
         self.capacity = int(capacity)
         self.archive_capacity = int(archive_capacity)
         try:
-            self._evict_if_needed(float(now))
+            if now is not None and (not math.isfinite(float(now)) or float(now) < 0.0):
+                raise ValueError("now must be finite and non-negative")
+            self._evict_if_needed()
             self._trim_archive()
         except Exception:
             self.capacity, self.archive_capacity = old_capacity, old_archive_capacity
@@ -141,7 +131,7 @@ class AdaptiveMemory:
             else:
                 raise TypeError("archive must be a mapping or legacy record list")
 
-            memory._evict_if_needed(0.0)
+            memory._evict_if_needed()
             memory._trim_archive()
         except (OSError, ValueError, TypeError, KeyError) as exc:
             raise ValueError(f"failed to load adaptive memory from {target}: {exc}") from exc
@@ -179,7 +169,7 @@ class AdaptiveMemory:
         self._records.move_to_end(key)
         self._archive.pop(key, None)
         try:
-            self._evict_if_needed(now)
+            self._evict_if_needed()
         except Exception:
             self._records, self._archive = old_records, old_archive
             raise
@@ -232,19 +222,23 @@ class AdaptiveMemory:
     def _trim_archive(self) -> None:
         while len(self._archive) > self.archive_capacity:
             candidates = []
-            for key, packed in self._archive.items():
+            for archive_order, (key, packed) in enumerate(self._archive.items()):
                 record = self._decode_archived_record(key, packed)
                 if record.retention_class != "core":
-                    candidates.append((self._record_utility(record), record.timestamp, key))
+                    candidates.append((self._record_utility(record), archive_order, key))
             if not candidates:
                 raise MemoryError("archive capacity is exhausted by core memories")
             _, _, key = min(candidates, key=lambda item: (item[0], item[1]))
             self._archive.pop(key)
 
-    def retrieve(self, *, now: float, top_k: int = 5,
+    def retrieve(self, *, now: float | None = None, top_k: int = 5,
                  include_archive: bool = True) -> list[dict[str, Any]]:
-        """Rank active and archived memories by utility; age alone is not a value proxy."""
-        float(now)
+        """Rank active and archived memories by utility, reuse and stable insertion order."""
+        if now is not None and (
+            isinstance(now, bool) or not isinstance(now, (int, float))
+            or not math.isfinite(float(now)) or now < 0.0
+        ):
+            raise ValueError("now must be finite and non-negative")
         if isinstance(top_k, bool) or not isinstance(top_k, int) or top_k < 0:
             raise ValueError("top_k must be a non-negative integer")
         ranked = [(self._record_utility(record), record, False)
@@ -257,7 +251,7 @@ class AdaptiveMemory:
                     continue
                 ranked.append((self._record_utility(record), record, True))
         ranked.sort(key=lambda item: (
-            item[0], item[1].importance, item[1].accesses, item[1].timestamp
+            item[0], item[1].importance, item[1].accesses
         ), reverse=True)
         return [
             {**asdict(record), "retrieval_score": score, "archived": archived}
@@ -283,7 +277,7 @@ class AdaptiveMemory:
         del self._records[key]
         return True
 
-    def consolidate(self, *, stage: str, now: float, max_actions: int = 32,
+    def consolidate(self, *, stage: str, now: float | None = None, max_actions: int = 32,
                     early_age_seconds: float = 0.0, middle_score_threshold: float = 0.25,
                     late_score_threshold: float = 0.55, min_savings_bytes: int = 64) -> dict[str, Any]:
         """Reduce context by utility, not chronological age; preserve recoverable archives.
@@ -293,8 +287,14 @@ class AdaptiveMemory:
             raise ValueError("stage must be initial, middle, or late")
         if isinstance(max_actions, bool) or not isinstance(max_actions, int) or max_actions < 1:
             raise ValueError("max_actions must be a positive integer")
-        if not math.isfinite(float(now)) or early_age_seconds < 0 or min_savings_bytes < 0:
-            raise ValueError("time and compression thresholds must be non-negative and finite")
+        if now is not None and (
+            isinstance(now, bool) or not isinstance(now, (int, float))
+            or not math.isfinite(float(now)) or now < 0.0
+        ):
+            raise ValueError("now must be finite and non-negative")
+        if (isinstance(early_age_seconds, bool) or not math.isfinite(float(early_age_seconds))
+                or early_age_seconds < 0 or min_savings_bytes < 0):
+            raise ValueError("legacy age and compression thresholds must be non-negative and finite")
         threshold = 0.0 if stage == "initial" else (middle_score_threshold if stage == "middle" else late_score_threshold)
         actions = []
         for key, record in list(self._records.items()):
@@ -336,13 +336,13 @@ class AdaptiveMemory:
         self._records.move_to_end(key)
         self._archive.pop(key, None)
         try:
-            self._evict_if_needed(record.last_access)
+            self._evict_if_needed()
         except Exception:
             self._records, self._archive = old_records, old_archive
             raise
         return key in self._records
 
-    def _evict_if_needed(self, now: float) -> None:
+    def _evict_if_needed(self) -> None:
         while len(self._records) > self.capacity:
             candidates = [
                 key for key, record in self._records.items()
@@ -504,7 +504,7 @@ class ModelSelfAccess:
         else:
             self.memory.mutate(key, value, timestamp=timestamp)
 
-    def retrieve_past(self, *, now: float, top_k: int = 5) -> list[dict[str, Any]]:
+    def retrieve_past(self, *, now: float | None = None, top_k: int = 5) -> list[dict[str, Any]]:
         return self.memory.retrieve(now=now, top_k=top_k)
 
     def decide_reasoning(self, *, uncertainty: float, recent_failures: int,

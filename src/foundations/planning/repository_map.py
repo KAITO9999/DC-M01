@@ -41,7 +41,7 @@ def _signature(node: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
     try:
         args = ast.unparse(node.args)
         returns = f" -> {ast.unparse(node.returns)}" if node.returns is not None else ""
-    except Exception:
+    except (AttributeError, RecursionError, TypeError, ValueError):
         args, returns = "...", ""
     prefix = "async " if isinstance(node, ast.AsyncFunctionDef) else ""
     return f"{prefix}{node.name}({args}){returns}"
@@ -84,7 +84,7 @@ class RepositoryMap:
             raise ValueError("repository map revision is invalid")
         for path, row in records.items():
             if not isinstance(path, str) or not isinstance(row, dict):
-                raise ValueError("repository map file record is invalid")
+                raise TypeError("repository map file record is invalid")
             if row.get("path") != path or not isinstance(row.get("symbols"), list) or not isinstance(row.get("imports"), list):
                 raise ValueError(f"repository map record fields are invalid: {path}")
         self._records = copy.deepcopy(records)

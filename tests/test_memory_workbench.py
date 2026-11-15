@@ -427,8 +427,14 @@ class MemoryWorkbenchTests(unittest.TestCase):
 
 
     def test_execution_exclusivity_drives_positive_reward_towards_zero(self):
-        base = dict(usefulness=1.0, work_product_units=32, resource_units=0.1,
-                    progress_units=1.0, state_changes=1, elapsed_seconds=0.1)
+        base = {
+            "usefulness": 1.0,
+            "work_product_units": 32,
+            "resource_units": 0.1,
+            "progress_units": 1.0,
+            "state_changes": 1,
+            "elapsed_seconds": 0.1,
+        }
         unrestricted = WorkspaceEconomics.score(**base, execution_occupancy=0.0)
         crowded = WorkspaceEconomics.score(**base, execution_occupancy=0.9)
         exclusive = WorkspaceEconomics.score(**base, execution_occupancy=1.0)
@@ -443,6 +449,141 @@ class MemoryWorkbenchTests(unittest.TestCase):
             WorkspaceEconomics.score(usefulness=0.5, work_product_units=1, resource_units=1,
                                      progress_units=0, state_changes=0, elapsed_seconds=1,
                                      execution_occupancy=1.01)
+
+
+    def test_edit_requires_current_fingerprint_and_invalidates_prior_verification(self):
+        workbench = MemoryWorkbench()
+        first = workbench.put(
+            {"value": "old"}, kind="FACT", reality="FACT", interpretation="ORIGINAL",
+            verification="CONFIRMED", source={"kind": "sensor", "id": "s1"},
+            confidence=0.99, reusable=True,
+        )
+        duplicate = workbench.put(
+            {"value": "old"}, kind="FACT", reality="FACT", interpretation="ORIGINAL",
+            verification="CONFIRMED", source={"kind": "sensor", "id": "s2"},
+        )
+        old_fingerprint = workbench.fingerprint(first["id"])
+
+        edited = workbench.edit(
+            first["id"], {"value": "corrected"},
+            source={"kind": "user_correction", "id": "correction-1"},
+            expected_sha256=old_fingerprint,
+        )
+
+        self.assertEqual(edited["id"], first["id"])
+        self.assertEqual(edited["payload"], {"value": "corrected"})
+        self.assertEqual(edited["source"]["kind"], "user_correction")
+        self.assertEqual(edited["verification"], "UNVERIFIED")
+        self.assertIsNone(edited["confidence"])
+        self.assertFalse(edited["reusable"])
+        self.assertNotEqual(workbench.fingerprint(first["id"]), old_fingerprint)
+        self.assertEqual(workbench.read(duplicate["id"])["payload"], {"value": "old"})
+
+        before = workbench.list_placements()
+        with self.assertRaisesRegex(RuntimeError, "memory_conflict"):
+            workbench.edit(
+                first["id"], {"value": "stale overwrite"},
+                source={"kind": "user_correction", "id": "correction-stale"},
+                expected_sha256=old_fingerprint,
+            )
+        self.assertEqual(workbench.list_placements(), before)
+
+    def test_forget_uses_exact_target_identity_and_rejects_stale_fingerprint(self):
+        workbench = MemoryWorkbench()
+        first = workbench.put({"value": "same"}, kind="FACT")
+        second = workbench.put({"value": "same"}, kind="FACT")
+        first_hash = workbench.fingerprint(first["id"])
+
+        with self.assertRaisesRegex(RuntimeError, "memory_conflict"):
+            workbench.forget(first["id"], expected_sha256="0" * 64)
+        self.assertEqual(len(workbench.list_placements()), 2)
+
+        result = workbench.forget(first["id"], expected_sha256=first_hash)
+        self.assertTrue(result["forgotten"])
+        self.assertEqual(result["placement_id"], first["id"])
+        self.assertEqual([row["id"] for row in workbench.list_placements()], [second["id"]])
+        with self.assertRaises(KeyError):
+            workbench.read(first["id"])
+
+    def test_forget_rejects_incoming_links_and_requires_static_opt_in(self):
+        workbench = MemoryWorkbench()
+        target = workbench.put("target", kind="FACT")
+        workbench.put("dependent", kind="FACT", links=[
+            {"relation": "derived_from", "target": target["id"]},
+        ])
+        with self.assertRaisesRegex(PermissionError, "referenced"):
+            workbench.forget(target["id"], expected_sha256=workbench.fingerprint(target["id"]))
+
+        static = workbench.put(
+            "persistent", kind="REFERENCE", desk="STATIC", reality="FACT",
+            interpretation="ORIGINAL", verification="CONFIRMED",
+        )
+        with self.assertRaises(PermissionError):
+            workbench.forget(static["id"], expected_sha256=workbench.fingerprint(static["id"]))
+        forgotten = workbench.forget(
+            static["id"], expected_sha256=workbench.fingerprint(static["id"]), allow_static=True,
+        )
+        self.assertTrue(forgotten["forgotten"])
+
+    def test_static_edit_and_forget_are_persisted(self):
+        with tempfile.TemporaryDirectory() as temp:
+            store = MemoryStore(Path(temp) / "memory")
+            workbench = MemoryWorkbench(store=store)
+            record = workbench.put(
+                {"value": "before"}, kind="REFERENCE", desk="STATIC",
+                reality="FACT", interpretation="ORIGINAL", verification="CONFIRMED",
+            )
+            workbench.save_static()
+            edited = workbench.edit(
+                record["id"], {"value": "after"},
+                source={"kind": "correction", "id": "c-1"},
+                expected_sha256=workbench.fingerprint(record["id"]),
+            )
+            self.assertEqual(edited["verification"], "UNVERIFIED")
+            restored = MemoryWorkbench(store=store)
+            self.assertEqual(restored.read(record["id"])["payload"], {"value": "after"})
+
+            restored.forget(
+                record["id"], expected_sha256=restored.fingerprint(record["id"]), allow_static=True,
+            )
+            after_forget = MemoryWorkbench(store=store)
+            self.assertEqual(after_forget.list_placements(), [])
+
+
+    def test_static_edit_and_forget_roll_back_when_snapshot_persistence_fails(self):
+        class FailingMemoryStore(MemoryStore):
+            fail_save = False
+
+            def save_snapshot(self, name, state):
+                if self.fail_save:
+                    raise OSError("synthetic snapshot failure")
+                return super().save_snapshot(name, state)
+
+        with tempfile.TemporaryDirectory() as temp:
+            store = FailingMemoryStore(Path(temp) / "memory")
+            workbench = MemoryWorkbench(store=store)
+            record = workbench.put(
+                {"value": "before"}, kind="REFERENCE", desk="STATIC",
+                reality="FACT", interpretation="ORIGINAL", verification="CONFIRMED",
+            )
+            workbench.save_static()
+            original_hash = workbench.fingerprint(record["id"])
+            store.fail_save = True
+
+            with self.assertRaisesRegex(OSError, "synthetic snapshot failure"):
+                workbench.edit(
+                    record["id"], {"value": "after"}, source={"kind": "correction", "id": "c-2"},
+                    expected_sha256=original_hash,
+                )
+            self.assertEqual(workbench.fingerprint(record["id"]), original_hash)
+            self.assertEqual(workbench.read(record["id"])["payload"], {"value": "before"})
+
+            with self.assertRaisesRegex(OSError, "synthetic snapshot failure"):
+                workbench.forget(
+                    record["id"], expected_sha256=original_hash, allow_static=True,
+                )
+            self.assertEqual(workbench.fingerprint(record["id"]), original_hash)
+            self.assertEqual(workbench.read(record["id"])["payload"], {"value": "before"})
 
 
 if __name__ == "__main__":

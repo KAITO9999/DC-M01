@@ -24,16 +24,21 @@ Adopt Shizuku-Duplex-style asynchronous interaction without loading a second lan
 - Medium request: coarse -> structure -> detail.
 - Complex request: coarse -> structure -> detail -> verification.
 
-The plan adjusts retrieved-context count and context budget, and adds a compact inference-path instruction to the model system policy. This is an inference-time routing policy, not a claim that the learned multiscale residual-VQ codebooks or Next-Concept Generator from the NCM paper have been reproduced.
+The current external Qwen runtime executes the selected stages as separate calls to the same model: coarse draft -> structural revision -> evidence/detail revision -> optional final verification. Each pass receives the previous user-facing draft as untrusted working context. The tool interface remains bounded and available at every stage; image payloads are sent on the first pass and subsequent passes operate on the resulting draft. Only the last pass is committed. Easy prompts remain single-pass. The plan also adjusts retrieved-context limits and context budget.
+
+This is an adaptive iterative-refinement adapter inspired by coarse-to-fine methods, not a reproduction of the learned Next-Concept Modeling algorithm. The published NCM method (arXiv:2610.14162; https://arxiv.org/abs/2610.14162; https://github.com/HazyResearch/ncm) trains a multiscale residual VQ-VAE tokenizer and a transformer that predicts one hierarchical code level at a time, with positions within a level generated in parallel. It needs a compatible learned tokenizer and generator; those are not present in the current DC-M01 checkpoints. MAgICoRe (EMNLP 2025; https://aclanthology.org/2025.emnlp-main.1660/) is a closer reference for iterative refinement, but its multi-agent and step-wise reward-model localization are not implemented here.
+
+The complexity heuristic counts distinct task-intent signals and clause structure. Retrieved-memory volume no longer increases task difficulty; it only constrains context selection. Routing-context construction excludes the already-present original prompt and distributes its byte budget across the selected structural/detail/verification sections so an early long item cannot erase every later section.
 
 ## Dynamic MoE input
 
-The native `TinyCharGRU` path can now accept a separate `routing_context_ids` stream. The same embedding and GRU weights encode that stream; the resulting state is added to the current token state only for the existing `LatentExpertPool` router input. Expert execution still consumes the current token state.
+The native `TinyCharGRU` path can now accept a separate `routing_context_ids` stream. The same embedding and GRU weights encode that stream. It is now prepended to the autoregressive input sequence as conditioning text, and is also supplied as the separate `LatentExpertPool` routing input when MoE is enabled. Thus the conditioning information affects the generated hidden states even when the expert pool is disabled.
 
 - No additional model or learned parameters are created.
 - Existing checkpoints retain their parameter layout.
-- `generate_cached` now routes through `LatentExpertPool` when enabled; its cache key includes the routing context.
-- `generate_ncm` builds the multiscale routing context and feeds it to the same MoE router.
+- `generate_cached` uses incremental GRU updates and retains mixed historical states for causal attention. The attention+MoE path no longer falls back to full-prefix recomputation; the expert pool is applied per prefix/token in evaluation mode.
+- The cached-prefix key includes both conditioning and routing contexts.
+- `generate_ncm` executes the selected coarse-to-fine stages as separate cached calls to the same GRU. Each stage receives the original prompt, its stage instruction, the structural/detail context, and the previous draft. Its result metadata records planned and actually executed stages.
 
 ## Important model-identity constraint
 
@@ -67,9 +72,10 @@ The profile validator rejects `duplex.enabled=true` when fewer than two server s
 New tests cover:
 
 - bounded asynchronous task submission, completion, collection, and one shared model callable;
-- NCM single-pass and coarse-to-fine route selection, including Japanese reasoning requests;
-- dynamic routing context through `LatentExpertPool` and `TinyCharGRU`;
-- `generate_ncm` routing context;
+- NCM-inspired single-pass and coarse-to-fine route selection, including Japanese reasoning requests and context-volume invariance;
+- true multi-call coarse-to-fine execution, draft handoff, final verification, and bounded tool use at each stage;
+- dynamic conditioning context through `TinyCharGRU`, with or without `LatentExpertPool`;
+- cached Attention+MoE token generation parity against full generation without repeated-prefix GRU calls;
 - foreground delegation, background completion, status retrieval, and next-turn result injection;
 - two-slot llama-server command construction and per-slot context sizing;
 - profile validation for shared-model duplex.
@@ -77,12 +83,32 @@ New tests cover:
 ## Runtime caveats
 
 - The two-slot setting takes effect when the provider starts/restarts its llama-server process. The currently running process was not restarted during this implementation.
-- Full active-profile startup could not be validated because the configured Qwen multimodal projector file is absent at `/storage/emulated/0/Download/AI_models/Qwen3.5-0.8B-weight-space-programming.mmproj-F16.gguf`. The existing vision configuration was left intact rather than silently disabling vision or changing the artifact path.
+- The configured Qwen F16 multimodal projector is now present and SHA-verified at `/storage/emulated/0/Download/AI_models/Qwen3.5-0.8B-weight-space-programming.mmproj-F16.gguf`. A live synthetic image passed with MTP enabled; one image produced 6 recurrent non-consecutive-position warnings, so multi-image/long-session stability remains unverified.
 - No Git repository metadata was present in `~/DC-M01`; pre-change copies were saved under `backups/20261111-pre-duplex-ncm/`.
 
 ## Validation outcome
 
 - `python -m compileall -q src tests`: passed.
 - `ruff check` on all changed Python source and test files: passed.
-- `python -m unittest discover -s tests -q`: 1017 tests passed, 7 skipped.
+- `python -m unittest discover -s tests -q`: 1275 tests passed, 7 skipped (2026-11-14).
 - Existing non-fatal Android linker warnings for unavailable `libSNPE.so` and the Python 3.14 multiprocessing-fork deprecation warning appeared during the full suite.
+
+
+## 2026-11-14 implementation audit and corrections
+
+- The earlier implementation selected `coarse`, `structure`, `detail`, and `verification` labels but made only one main Qwen generation call. The external runtime now invokes the selected stages sequentially and records `executed_stages`/`generation_passes` separately from the plan.
+- Memory/background counts no longer inflate the complexity score. The planner counts distinct intent signals rather than repeated occurrences of the same keyword.
+- `build_routing_context` no longer duplicates the original prompt and allocates byte budget across the available sections.
+- In the native path, the multiscale context is part of the GRU input prefix, rather than an unused routing side-channel when MoE is disabled. Native `generate_ncm` now performs the same difficulty-gated iterative stage handoff as the external runtime.
+- Attention+MoE generation now uses the same incremental GRU/cache path as attention without MoE. The expert output is included in the retained attention history. Regression tests compare cached and full-sequence output exactly.
+- External refinement is iterative inference-time compute and adds latency proportional to the selected number of passes. It is not parallel NCM code-level generation, and no quality gain is claimed without benchmark evaluation on representative DC-M01 tasks.
+
+
+## 2026-11-14 follow-up validation
+
+- The model-facing workbench context/output switches are profile-controlled. The Qwen3.5-0.8B profile disables both because this model repeatedly serialized internal workbench state or refused multi-step prompts; host-side memory, task state, and persistence remain enabled.
+- A malformed internal workbench block is now stripped before presentation. If it is the entire answer, the runtime makes one bounded plain-answer repair attempt; it never commits raw malformed metadata.
+- The Qwen model's explicit “cannot remember” response is corrected only when the user explicitly asks to save a supplied fact and the runtime commits that turn.
+- NCM structure/detail stage prompts no longer contradict the runtime tool policy: bounded tools may be used when their results materially help. Verification remains model self-check, not an independent verifier.
+- The Qwen profile's image content order is image-first, followed by text, matching an upstream-reported workaround for long-text-before-image position-offset failures. A one-image MTP smoke test passed; recurrent-position warnings still appeared.
+- The normal TinyCharGRU CLI training path now creates detached candidate jobs. Worker training no longer requests `--promote-best`; promotion is a separate gated action after candidate evaluation.

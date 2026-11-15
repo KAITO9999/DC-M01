@@ -40,6 +40,34 @@
 - PIM/CAM/専用neuromorphicは実機または再現可能なsimulatorがあるまで研究候補。現行Termuxで動く前提を置かない。
 - sandbox profileの要求値保存と、OSが強制する隔離・CPU/RAM/ストレージquotaは別物。PRootや設定ファイルをセキュリティ境界と表現しない。
 
+### 1.4 Resource-driven runtime policy
+
+- 通常の保守・整理・再配置・キャッシュ圧縮・学習キュー制御は、経過時間ではなく実測された占有量、増分データ量、待ち行列、RAM/ストレージ余裕、CPU/GPU/NPU負荷、I/O圧迫、温度/電力余裕、品質劣化を主な判断材料にする。
+- 時刻・経過時間は履歴順、計測値、外部期限、明示的に設定されたTTL、最小再試行間隔、ハング検出、ホストが強制する上限など、意味上必要な箇所に限定する。時間だけを理由に価値ある記憶を失効・削除・昇格させない。
+- 負荷の高いときは保守処理を延期または小分けにし、メモリ/ストレージの危機時だけCPU負荷を考慮した小さな緊急整理を許す。未知の計測値は0扱いせず`unavailable`として扱う。
+- 自動整理は可逆な圧縮/アーカイブを優先し、不可逆削除は別の明示的ポリシーと検証を必要とする。
+- 閾値は端末/実行経路/実測履歴に応じて調整可能にし、固定値は安全上限・初期fallbackとしてのみ使う。
+
+### 1.5 Internal representation / output projection
+
+- DC-Mの共有基盤は、内部状態と外部表示を分離する。事実・意図・仮説・観測・予測・検証・証拠・依存関係・状態遷移は、型付きcanonical stateと参照関係として保持する。
+- H-Netは可変解像度の系列表現・階層圧縮の参考とする。細部→局所チャンク→意味/作業フレーム→全体状態の抽象度を扱うが、H-Netのtoken/byte chunkingをTaskTree・証拠グラフ・ツール権限へそのまま適用しない。
+- Markdown / JSON / tool-call schema / CLI / dashboardはcanonical stateから生成するprojectionとする。projectionや要約は元情報を上書きせず、source / evidence / uncertainty / verification / versionを追跡可能にする。
+- 画像・音声・幾何等のpayloadは各modality adapterで保持し、すべてをtext/byte列へ変換することを目的化しない。Native H-Netの潜在系列圧縮と、外部provider向けのprompt/context圧縮は別レイヤーとする。
+- Tool permission、host approval、quota、TaskTreeの状態遷移、integrity、restore/rollbackは明示的なhost contractとして残す。学習済みの抽象表現・表示層で安全境界を代替しない。
+- MemoryWorkbench / TaskTree / model-contract等の既存typed stateを再利用し、同じ状態を持つ並行の第二メモリ/第二workflowを増やさない。
+
+### 1.6 Learning Signal IR / reward-control semantics
+
+- 報酬・罰・進捗・効率・資源コストを単一の累積スカラーへ早期統合せず、typed Learning Signal IRとして記録し、目的別consumerで適用する。
+- Signal種別はユーザー指定の7区分を保持する: PENALTY（検証済み純粋失敗/非想定動作）、PENALTY_AMPLIFIER（同一原因の反復失敗）、REWARD_DECAY（効率/負荷/占有率に応じた局所的な報酬・保持優先度の減衰）、NEUTRAL_DEMO（明示的なデモ/教師学習区間のみ無報酬・無罰）、PENALTY_DECAY（理想動作の反復による局所的な罰の影響軽減）、REWARD_AMPLIFIER（基準を超える検証済み効率改善）、REWARD（純粋成功/重要節目/大規模作業完了）。
+- すべてのsignalにsource/evaluator、verification/evidence、task-family/task-id/error-signature、target、strength、floor/cap、lifecycle/decay、recovery/reset条件、適用先を持たせる。記録された評価事実と、consumerへ適用した制御量を区別する。
+- 不明・未検証・計測不能は中立とし、失敗として罰しない。同一原因の連続失敗のみを罰増強し、新しい仮説や異なる探索失敗を同一エラーにまとめない。
+- 罰減衰はscope-localに適用し、記録を消さず将来の影響だけを弱める。報酬減衰/占有コストは該当する効率・保持・追加処理に限定し、正確性/成功の価値を消さない。各制御にfloor/capと回復条件を設け、実行不能化を防ぐ。
+- 経過時間だけで罰を増やさない。長時間でも実行中・進捗中の作業は継続可能にする。アイドル/停滞は資源消費と観測可能な進捗・状態変化を組み合わせて判定する。明示的deadlineやhost timeoutは別のhard limit。
+- 報酬履歴で将来の資源費用を値引きしない。success/milestone reward、progress shaping、efficiency bonus、resource/occupancy cost、policy penaltyを別軸で保持する。
+- Evaluatorとhard limitはhost-ownedとし、モデル自己申告で正解/成功を発行したり、評価器・上限を書き換えたりできない。既存reward ledger/WorkspaceEconomics等をこの契約に対応付け、二重台帳を作らない。
+
 ## 2. 計画を整理した際の置換・保留判断
 
 | 旧案・重複 | 統合判断 | 理由 |
@@ -170,6 +198,8 @@
 3. 一次情報と二次情報、複数独立ソース、矛盾、古い情報、誘導文・prompt injectionを含む未見資料で汎化を評価。Web本文はuntrusted dataとして扱う。
 4. 課題取得→反復解答→外部評価→誤り分類→少し難しい課題、の順に進める。学習素材とblind holdoutのsource/claimを分離する。
 
+Learning Signal IRはP4横断契約として、host-evaluated outcome / evidence / task scopeを保持し、SFT・RL・memory/workspace・resource policyで共有する。現行reward/economy実装の責務表を作り、同一信号の二重加算・異なるscopeの相殺・未検証成功の混入をテストで防ぐ。
+
 Demo learning / process snapshot:
 
 1. 最初はhost/teacherが与える一回の検証済みデモtrace（P0のread-only searchまたはP6の隔離runner内の行動）を提示し、goal / action / observation / result / evidence / state deltaを記録する。隠れたchain-of-thoughtを保存するのではなく、観測可能な操作列・状態変化・根拠を記録する。
@@ -203,8 +233,9 @@ Demo learning / process snapshot:
 
 P3 / P4 / P5の本格実装が完了した後、P6の実装を始める前に一度全体を完成候補として固定し、以下を行う。
 
+- **Architecture / ownership map:** package・moduleのcanonical owner、compatibility facade、CLI/subprocess entry、benchmark、experimentalを分類し、import fan-in/outと実際のruntime call pathを照合する。既存RepositoryMapを再利用し、別の重複indexを作らない。
 1. **Active Path固定:** 主provider・単一GRU・memory state bridge・tool/trace・training/evaluationの必須経路を短く文書化する。開発/実験入口はexperimentalと明記し、本番経路と混同しない。
-2. **構造整備:** 実際の差し替え・保守・検証を妨げている重複、古い実験、責務の曖昧さだけを整理する。巨大ファイルや多数依存hubの分割・大規模再配置は影響範囲を監査し、仕様を崩す変更は実施しない。
+2. **構造整備:** 実際の差し替え・保守・検証を妨げている重複、古い実験、責務の曖昧さだけを整理する。巨大ファイルや多数依存hubの分割・大規模再配置は影響範囲を監査し、仕様を崩す変更は実施しない。公開symbol、CLI/config、dynamic import、外部呼出、persisted schema、checkpoint lineage、Android配布、testsを含むimpact planとrollbackを先に作り、巨大hubの分割は個別承認後に行う。
 3. **状態/lineage固定:** model / tokenizer / dataset / curriculum stage / tool traces / Effective Neuron topology+state / Workbench+TaskTree / config / code revisionを一意に追跡できるmanifestを用意。rollback・restore順序を実証する。
 4. **比較baseline固定:** Dense・Effective Neuron・MoE・併用、SFT・補助目的・demo snapshotの採用構成を記録し、P6前の既知baselineとする。
 5. **最終回帰:** full test・Ruff・compile・seed固定benchmark・言語別/視覚/意味/行動評価・復元/rollback・resource profileをまとめて実施。未達・未測定を残課題として明記する。
@@ -214,7 +245,9 @@ P3 / P4 / P5の本格実装が完了した後、P6の実装を始める前に一
 
 ### P6進入準備 — 学習方法比較資料
 
-P3〜P5の実装と並行して、docs/2026-11-13_p6-learning-method-review.mdを更新し、現行SFT/curriculumが既存手法より優れているかを比較する。現時点は研究根拠と実験候補を集めた段階で、置換方式は未決定。比較する候補はraw-code next-token warmup、CodeT5型span/identifier objectives、hybrid/adaptive difficulty、過去言語replay、unit-test execution feedback、language-ID auxiliary objective、tokenizer variant。P6前のv1 baselineを同条件で測定し、改善が実証された方式だけをactive pathへ採用する。
+P3〜P5の実装と並行して、docs/2026-11-13_p6-learning-method-review.mdを更新し、現行SFT/curriculumが既存手法より優れているかを比較する。候補はraw-code next-token warmup、CodeT5型span/identifier objectives、hybrid/adaptive difficulty、過去言語replay、unit-test execution feedback、language-ID auxiliary objective、tokenizer variant。P6前のv1 baselineを同条件で測定し、改善が実証された方式だけをactive pathへ採用する。
+
+同じ横断研究にcontext retrieval/compressionも含め、現行lexical overlap/paragraph trim/token budgetとSQLite FTS5/BM25、MMR、sentence-level extractive selection、token-cost-aware selection、LLMLingua-2/LongLLMLingua/RECOMPを比較する。検索・圧縮の前処理時間を含むend-to-end quality/latency/resource評価を必須とし、改善が立証されるまでは現行の保護条件とfallbackを維持する。詳細はdocs/2026-11-15_architecture-and-context-replacement-audit.md。
 
 ### P6 — Placement / backend execution / OS-enforced isolation
 
@@ -280,7 +313,7 @@ P2のSceneGraph・synthetic curriculumはP0/P1の完了を待たず並行開発�
 - P3: Effective NeuronとNative GRU hidden stateの接続、full checkpoint manifest。
 - P4: Natural language understanding/utterance/semantic decomposition、Web truth/suspicion benchmark、demo process snapshot learning。
 - P5: MoE対Effective Neuronの同条件ablation。
-- P6: placement ledger、実GPU/NPU dispatch、OS-enforced sandbox/virtual Linux execution。
+- P6: workload-local placement / multidimensional measurement / placement ledger primitivesを実装し、単体・全体テストで検証。WorkloadAwareSchedulerはComputePlacementPlannerの任意host経路へ統合済みだが、active provider/model action経路へは未接続。実ハードウェアGPU/NPU dispatch、OS-enforced sandbox/virtual Linux execution、P0 >=90% blind code gate、P5/DC-M v1.0 prerequisitesは未完了。AndroidではRLIMIT_ASによるPython 3.14再exec hangを再現したため、同制限を無効化しmemory_rlimit=falseを返す。
 - P7: integrated evaluation/release.
 
 ### 2026-11-13今回の主な変更ファイル
@@ -342,7 +375,7 @@ P3〜P5を完了する前に大規模な構造再配置を先行させない。P
 
 ### Completion gate status
 
-P3–P5の決定論的実装基盤と単体テストは追加されたが、各phaseの完了条件（full checkpoint restore、trained semantic/demo performance、実モデル4-way ablation）は未達。したがってDC-M v1.0 whole-project gate、P6、P7へは進まない。P6のplacement/OS sandbox実装は未開始。
+P3–P5の決定論的実装基盤と単体テストは追加されたが、各phaseの完了条件（full checkpoint restore、trained semantic/demo performance、実モデル4-way ablation）は未達。DC-M v1.0 whole-project gateは未達。ユーザー指示によりP6のcompute-side primitivesを先行実装したが、P6全体・P7の完了判定には進まない。
 
 ### 2026-11-13 P3 restore transaction follow-up
 
@@ -379,3 +412,27 @@ A reduced Stage-A smoke (30 train / 15 valid; 10/5 per Python, Java, Rust) compl
 ### 2026-11-13 tokenizer comparison smoke
 
 On the same 30/15 Stage-A subset, one epoch, batch 4 and seed, extended CharTokenizer (vocab139; 26 retained + 113 new) reduced train/valid loss 13.3903→11.5003 / 13.6294→9.2970, exact 0/15. ByteTokenizer (vocab260; 15 retained + 245 new) reduced 13.2993→10.9008 / 13.5813→8.7119, exact 0/15. Neither candidate achieved an exact validation completion; no tokenizer winner or model competence is claimed. Report: `reports/experiments/p1_stage_a_training_smoke_20261113.json`.
+
+
+### 2026-11-13 P6 compute-side placement implementation (early slice)
+
+- `src/foundations/compute/workload.py`: typed workload descriptors and execution measurements. Complexity/volume/type/dtype/shape/layout/sparsity/subgraph are kept in each local workload profile. Device-only counters remain unknown unless a backend telemetry callback supplies them; output equivalence must be explicitly checked. Completion, thrown-execution failure, and parity-verified success are tracked separately.
+- `src/foundations/compute/adaptive_scheduler.py`: workload-local scheduler, persistent multidimensional measurement ledger, five objective policies, hard resource limits, minimum three parity-verified samples and 80% completion, model-proposed backend validation, capability/feature-freeze checks, dispatch and CPU fallback. It can choose different backends for different subgraphs. The TinyCharGRU action output is not yet connected to produce `model_choice`; this is a host-facing interface, not autonomous model behavior.
+- `src/foundations/compute/placement_ledger.py`: canonical owner, generation, mirror version, dirty ranges, sync transaction, stale completion and transfer accounting. `ResidentMemoryStore` optionally records successful host-to-device uploads with explicit element width.
+- Tests cover local choice, capability/freeze enforcement, parity rejection, resource limits, execution failure fallback, ledger generations and resident upload synchronization.
+- Environment probe: wgpu selected llvmpipe (software CPU adapter), not hardware GPU. `bwrap`/`nsjail` absent. User/network/PID namespace creation and Landlock ABI 6 are individually available, but a combined Landlock/seccomp child prototype failed target exec with `EACCES`; no OS-enforced sandbox proof. A Termux/Android Python 3.14 re-exec hang was traced to `RLIMIT_AS`, so the child bootstrap now skips that limit on Android and reports it as unenforced. NPU dispatch remains unavailable.
+- This early slice does not satisfy P6 completion: P5/DC-M v1.0 prerequisite gates, real hardware GPU/NPU dispatch, real adapter scratch/commit/rollback integration and device fault injection, OS isolation/quota/adversarial tests, and P0 >=90% blind code benchmark remain open. See `docs/2026-11-13_p6-local-placement-runtime.md`.
+
+### P3追加 — SFT前処理・padding wasteの削減
+
+- build_exampleのCPU tokenization/tensor化をtokenizer単位のLRU cacheへ移行。row内容が変わればinvalidateし、64 MiB上限を設ける。
+- 新experimentではlength_bucket_multiplier=8を使用。サンプルの重複/欠落なし。
+- 800-row実測: tokenization 0.5967s → cached 0.0034s (このsub-operationのみ173.21x)、padding-only positions 11,280 → 1,940。total recurrent positionsは1.397%減、batch-max attention proxyは2.763%減。
+- これはmicrobenchmarkであり、epoch全体の高速化率ではない。end-to-end training benchmarkは学習jobで測定する。
+
+### Trimming監査結果 (2026-11-15)
+
+- 静的import未参照候補10件はCLI entry / subprocess entry / dynamic route / compatibility alias / benchmark / experimental catalogに該当するため削除しない。
+- 1,086 Python source filesをAST parseし、parse error 0。最大ファイルと責務分割候補は別紙に記録。
+- 未使用import 2件を削除し、4箇所に重複していたstreaming SHA-256実装を共通integrity helperへ統合。workbench/search/repository-mapの小さな型安全問題も修正。
+- 詳細: docs/2026-11-15_trim-audit.md

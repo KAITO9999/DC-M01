@@ -328,3 +328,33 @@ Rust list FFIはlist変換・結果allocation込みであり、in-place APIと�
 2026-11-04の再開時にPython unittest全体を実行し、453 tests passed、1 skippedを確認した。Rust wgpu実機テストでは異なるvector sizesの演算とCPU parityを確認した。これは現行テスト群の合格であり、未実装のKotlin/WebGPU、QNN/HTP、PC provider、Qwen3.5 state executorの動作保証ではない。
 
 測定は温度・電力・長時間thermal throttlingを統制していない。今後の性能値は、cold/warm、持続負荷、入力サイズ、演算形状、精度、データ転送込み/なしを別profileにして追加する。
+
+
+## 12. Workload-local adaptive placement update (2026-11-13)
+
+The compute-side implementation is documented in `docs/2026-11-13_p6-local-placement-runtime.md`. It adds `WorkloadDescriptor`, `ExecutionMeasurement`, `WorkloadPerformanceLedger`, `WorkloadAwareScheduler`, and `PlacementLedger`; `ResidentMemoryStore` can optionally commit mirror versions after successful uploads.
+
+Placement is local to a workload/subgraph profile rather than a whole-model switch. Profiles distinguish operation type, complexity, volume, arithmetic intensity, dtype, shape, layout, sparsity, magnitude buckets for operations/FLOPs/bytes/dependency depth/parallelism, statefulness, and subgraph ID. The scheduler requires at least three parity-verified samples and an 80% default completion rate, scores all commonly measured dimensions, and accepts a model proposal only inside capability/freeze/resource constraints. Unmeasured telemetry stays unknown; it is not replaced with zero.
+
+This is an API/runtime primitive, not proof of current autonomous TinyCharGRU routing. The model action path is not yet wired to emit the structured `model_choice`. The dispatch tests use injected executor callables and verify commit/rollback callback ordering; actual device adapters are not yet wired to scratch-state transactions. The current environment probe selected llvmpipe rather than a hardware GPU, and no integrated NPU was available. OS-enforced isolation remains unverified. Therefore P6 remains incomplete.
+
+## 13. 2026-11-14 AUTO placement implementation update
+
+`AutoMemoryExecutor` now covers verified CPU/GPU/NPU vector binary operators. It probes only host-authorized candidates, requires reference parity and an end-to-end median speedup of at least 15% over CPU across three repeats, caches routes per operation and vector size, and audits every 64 calls. It is not a general neural layer placement engine. Current device probes reported no OpenCL platform, llvmpipe software Vulkan adapter, no llama.cpp devices and no NNAPI accelerator. Thus current AUTO routes remain CPU.
+
+`LlamaServerRunner` model inference AUTO chooses llama.cpp GPU offload only after a physical GPU appears in `--list-devices`; software renderers are rejected, and failed AUTO GPU startup retries CPU. NPU is not claimed for llama.cpp. `Qwen3.5` and TinyCharGRU model-level GPU/NPU operators, state transfer and mixed-device execution remain incomplete.
+
+Android runtime direction: NNAPI was deprecated in Android 15. Keep any NNAPI adapter as guarded compatibility only; evaluate LiteRT `CompiledModel` and vendor delegates for future Kotlin/native integration. LiteRT's available GPU/NPU providers vary by vendor and API; API selection alone does not prove actual NPU execution. Require driver/runtime confirmation, operator support, compile success, execution, output parity, end-to-end transfer-inclusive performance and CPU fallback on each supported device. References: Android NNAPI migration https://developer.android.com/ndk/guides/neuralnetworks/migration-guide ; LiteRT CompiledModel https://developers.google.com/edge/litert/overview ; LiteRT NPU delegates https://developers.google.com/edge/litert/android/npu/overview .
+
+## 14. TinyCharGRU model inference AUTO
+
+`RuntimeSettings.configured_backend` now supports `AUTO`. The host uses `detect_backends()` and `resolve_backend()`; a GPU route requires the active TinyCharGRU checkpoint to be compatible with the existing Vulkan GRU kernel, exact CPU/GPU output parity, and a 3-repeat median end-to-end speed advantage of at least 15% including Vulkan process/device overhead. FeatureFreeze blocks probing. NPU is excluded until a real NPU inference provider is integrated. The current checkpoint has `attention_io_mode=true`, which the existing Vulkan kernel rejects, so current AUTO resolves to CPU. This is distinct from the memory-graph vector AUTO and the external Qwen llama.cpp AUTO route.
+
+## 15. Galaxy S26+ SCG38 NPU integration direction
+
+SCG38 is the Qualcomm SM8850 Snapdragon 8 Elite Gen 5 for Galaxy variant, which contains a Hexagon NPU. Termux currently cannot load the vendor QNN/HTP runtime, so the current Python process does not have an NPU executor. Google documents Qualcomm AI Engine Direct (QNN) as an available standalone LiteRT NPU delegate; the Android Kotlin `CompiledModel` route is a better fit than trying to force Termux to load vendor libraries. Samsung System LSI delegate notes do not apply to this Qualcomm carrier variant. A local Android service bridge with constrained IPC can expose compiled supported ops to DC-M01. Require actual NPU identity, compilation/execution, output parity, transfer-inclusive latency/energy, and CPU fallback before adding a QNN candidate to AUTO.
+
+### 2026-11-15 actual probe snapshot
+
+- OpenCLExecutor: platform_count=0, device_count=0; vendor driver exists at /vendor/lib64/libOpenCL.so but dlopen fails because the Termux process default linker namespace cannot access it. Reason: vendor_driver_present_but_android_namespace_blocked.
+- NNAPI: one nnapi-reference CPU device (driver SCG38KDU1BZI9, feature level 1000008), accelerator_count=0, execution_verified=false.

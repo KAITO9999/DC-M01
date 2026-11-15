@@ -9,39 +9,41 @@ _CJK_RE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]+")
 _FENCED_BLOCK_RE = re.compile(r"(?ms)^[ \t]*([\x60]{3,}|~{3,})[^\n]*\n.*?^[ \t]*\1[ \t]*$")
 _FENCE_RE = re.compile(r"^\s*([\x60]{3,}|~{3,})")
 
-def lexical_terms(text: str) -> set[str]:
-    """Extract lightweight English tokens and Japanese/CJK character bigrams.
+def lexical_term_stream(text: str) -> list[str]:
+    """Extract frequency-preserving English tokens and Japanese/CJK bigrams.
 
-    This avoids treating an entire unsegmented Japanese sentence as one token,
-    which made Japanese intent-aware trimming almost exact-string-only.
+    Unlike lexical_terms(), this stream retains repeated occurrences and is
+    suitable for BM25 indexing. Tokens are deterministic and space-separable.
     """
-    terms: set[str] = set()
+    terms: list[str] = []
 
     def add_cjk(run: str) -> None:
         if len(run) == 1:
-            terms.add(run)
+            terms.append(run)
         else:
-            terms.update(run[index:index + 2] for index in range(len(run) - 1))
+            terms.extend(run[index:index + 2] for index in range(len(run) - 1))
 
     for token in _TOKEN_RE.findall(text.casefold()):
         matches = list(_CJK_RE.finditer(token))
         if not matches:
-            terms.add(token)
+            terms.append(token)
             continue
-        # Split mixed alphanumeric/CJK tokens (e.g. ``731に関する``) so
-        # the identifier and Japanese character n-grams remain independently
-        # searchable instead of becoming one unmatchable giant token.
         cursor = 0
         for match in matches:
             prefix = token[cursor:match.start()]
             if prefix:
-                terms.add(prefix)
+                terms.append(prefix)
             add_cjk(match.group())
             cursor = match.end()
         suffix = token[cursor:]
         if suffix:
-            terms.add(suffix)
+            terms.append(suffix)
     return terms
+
+
+def lexical_terms(text: str) -> set[str]:
+    """Extract unique terms for overlap/set-based retrieval."""
+    return set(lexical_term_stream(text))
 
 
 def query_overlap(text: str, query: str) -> float:
@@ -358,20 +360,43 @@ def prepare_intake_context(
     *,
     tokenizer: Any,
     budget_settings: Any,
+    selection_strategy: str = "paragraph",
 ) -> dict[str, Any]:
     """Read a larger source window, then condense it to the model input budget.
 
-    This implements a deterministic lexical/structure-preserving intake path.
-    It is not a learned embedding quantizer or an LLM-generated semantic summary.
+    The paragraph selector remains the compatibility default. Sentence-level
+    extractive selection is an opt-in candidate until paired downstream tests
+    establish a consistent quality and latency advantage.
     """
+    if selection_strategy not in {"paragraph", "sentence"}:
+        raise ValueError("selection_strategy must be paragraph or sentence")
     raw_budget = int(budget_settings.raw_intake_tokens)
     model_budget = int(budget_settings.input_tokens)
-    intake = token_budget_trim(
-        text, query, tokenizer=tokenizer, max_tokens=raw_budget
-    )
-    handoff = token_budget_trim(
-        intake["text"], query, tokenizer=tokenizer, max_tokens=model_budget
-    )
+
+    def trim(value: str, budget: int) -> dict[str, Any]:
+        if selection_strategy == "paragraph":
+            return token_budget_trim(
+                value, query, tokenizer=tokenizer, max_tokens=budget
+            )
+        from src.foundations.memory.context_selection import sentence_budget_trim
+
+        selected = sentence_budget_trim(
+            value, query, tokenizer=tokenizer, max_tokens=budget,
+        )
+        return {
+            "text": selected["text"],
+            "token_count": {
+                "token_count": selected["token_count"],
+                "exact": True,
+                "tokenizer": type(tokenizer).__name__,
+            },
+            "budget_exceeded_by_protected": selected["protected_content_exceeds_budget"],
+            "trimmed": selected["trimmed"],
+            "selection_diagnostics": selected,
+        }
+
+    intake = trim(text, raw_budget)
+    handoff = trim(intake["text"], model_budget)
     return {
         "source_text": text,
         "intake_text": intake["text"],
@@ -387,7 +412,14 @@ def prepare_intake_context(
             handoff["token_count"]["token_count"]
             / max(1, intake["token_count"]["token_count"])
         ),
-        "method": "two_stage_token_budget_lexical_structure_preserving",
+        "selection_strategy": selection_strategy,
+        "intake_selection_diagnostics": intake.get("selection_diagnostics"),
+        "handoff_selection_diagnostics": handoff.get("selection_diagnostics"),
+        "method": (
+            "two_stage_token_budget_lexical_structure_preserving"
+            if selection_strategy == "paragraph"
+            else "two_stage_token_budget_sentence_mmr_extractive"
+        ),
         "semantic_blur_applied": False,
     }
 

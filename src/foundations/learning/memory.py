@@ -268,7 +268,7 @@ class ContextMemoryRegion:
         selected_precision = precision_selection["precision"]
         payload = pack_float_payload(representation, selected_precision) if representation is not None else None
         records = self._load()
-        def retention_score(row: dict[str, Any], at_time: float) -> float:
+        def retention_score(row: dict[str, Any]) -> float:
             metadata = row.get("metadata", {})
             metadata = metadata if isinstance(metadata, dict) else {}
             if metadata.get("pinned") is True or metadata.get("retention_class") == "core":
@@ -277,9 +277,7 @@ class ContextMemoryRegion:
             outcome = min(1.0, max(-1.0, float(metadata.get("outcome_score", 0.0))))
             outcome_utility = 0.5 * (outcome + 1.0)
             reuse = min(1.0, math.log1p(max(0, int(row.get("access_count", 0)))) / 5.0)
-            age = max(0.0, at_time - float(row.get("timestamp", at_time)))
-            recency = math.exp(-math.log(2.0) * age / (30.0 * 86400.0))
-            return 0.40 * importance + 0.25 * outcome_utility + 0.15 * reuse + 0.20 * recency
+            return 0.50 * importance + 0.30 * outcome_utility + 0.20 * reuse
 
         def estimate_record_bytes(row: dict[str, Any]) -> int:
             raw_size = len(row.get("raw_text", "").encode("utf-8"))
@@ -316,7 +314,6 @@ class ContextMemoryRegion:
         }
         records.append(record)
         if len(records) > capacity:
-            at_time = max(float(row.get("timestamp", 0.0)) for row in records)
             pinned = [
                 row for row in records
                 if row.get("metadata", {}).get("pinned") is True
@@ -327,8 +324,7 @@ class ContextMemoryRegion:
             ranked = sorted(
                 records,
                 key=lambda row: (
-                    retention_score(row, at_time),
-                    float(row.get("timestamp", 0.0)),
+                    retention_score(row),
                     row.get("id") == record["id"],
                 ),
                 reverse=True,
@@ -424,7 +420,7 @@ class ContextMemoryRegion:
         limit: int | None = None,
         query: str | None = None,
     ) -> list[dict[str, Any]]:
-        """Retrieve by task-family, query relevance, observed value and recency.
+        """Retrieve by task-family, query relevance, observed value and reuse.
 
         Reads still pass through the cost-accounted path; the cost is recorded
         separately from task quality so useful retrieval is not self-punishing.
@@ -451,17 +447,14 @@ class ContextMemoryRegion:
             rows.append((row, relevance, importance, outcome_utility, reuse))
         if not rows or limit == 0:
             return []
-        newest = max(float(row.get("timestamp", 0.0)) for row, *_ in rows)
         ranked = []
         for row, relevance, importance, outcome, reuse in rows:
-            age = max(0.0, newest - float(row.get("timestamp", newest)))
-            recency = math.exp(-math.log(2.0) * age / (30.0 * 86400.0))
             score = (
-                0.55 * relevance + 0.15 * importance
-                + 0.15 * outcome + 0.05 * reuse + 0.10 * recency
+                0.60 * relevance + 0.15 * importance
+                + 0.15 * outcome + 0.10 * reuse
             )
             ranked.append((score, row))
-        ranked.sort(key=lambda item: (item[0], float(item[1].get("timestamp", 0.0))), reverse=True)
+        ranked.sort(key=lambda item: item[0], reverse=True)
         selected = ranked[:limit] if limit is not None else ranked
         result = []
         for score, row in selected:

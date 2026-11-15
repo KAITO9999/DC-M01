@@ -30,6 +30,37 @@ class NativeActionDecoderTests(unittest.TestCase):
             "evidence": ["user_request"],
         }
 
+    def test_diagnose_reports_missing_protocol_without_generation_or_trace(self):
+        with tempfile.TemporaryDirectory() as temp:
+            model = FakeModel(json.dumps(self._proposal()))
+            trace_path = Path(temp) / "traces.jsonl"
+            decoder = NativeActionDecoder(
+                model, CharTokenizer.from_texts(["only letters"]),
+                VerifiedToolTraceStore(trace_path),
+            )
+            result = decoder.diagnose()
+            self.assertEqual(result["status"], "decoder_unavailable")
+            self.assertEqual(result["reason_code"], "TOKENIZER_PROTOCOL_UNSUPPORTED")
+            self.assertTrue(result["missing_protocol_characters"])
+            self.assertFalse(result["execution_performed"])
+            self.assertEqual(model.calls, 0)
+            self.assertFalse(trace_path.exists())
+
+    def test_diagnose_checks_full_prompt_and_does_not_generate(self):
+        with tempfile.TemporaryDirectory() as temp:
+            model = FakeModel(json.dumps(self._proposal()))
+            trace_path = Path(temp) / "traces.jsonl"
+            decoder = NativeActionDecoder(
+                model, ByteTokenizer(), VerifiedToolTraceStore(trace_path)
+            )
+            result = decoder.diagnose()
+            self.assertEqual(result["status"], "ready")
+            self.assertTrue(result["protocol_supported"])
+            self.assertTrue(result["prompt_supported"])
+            self.assertFalse(result["execution_performed"])
+            self.assertEqual(model.calls, 0)
+            self.assertFalse(trace_path.exists())
+
     def test_unsupported_tokenizer_fails_closed_without_generation(self):
         with tempfile.TemporaryDirectory() as temp:
             model = FakeModel(json.dumps(self._proposal()))

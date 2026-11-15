@@ -109,7 +109,7 @@ See reward_learning_research_2026-10-29.md for papers on reward shaping, reward 
 ### Reward time decay
 
 - After each health-test session, the final answer's bounded reward is decayed against that answer's own inference latency (not the entire benchmark loop duration).
-- The default half-life is 60 seconds: `R_after = R_before * exp(-ln(2) * latency_ms / 60000)`.
+- Historical prototype used a 60-second half-life. The active runtime schedule was superseded on 2026-11-15 by the user-specified piecewise-linear, success-only multiplier (10s/30s/1m/10m/20m/40m/60m anchors); see `2026-11-15_tool-help-and-manual-token-candidates.md`.
 - Reward values at or below zero remain unchanged. This prevents a zero/negative reward from being artificially reduced further. The current smoke prompt still produces `75` for expected `7`, giving -0.133333, so the observed negative reward correctly remains unchanged.
 - This is reward bookkeeping. With `rl_steps=0`, it does not directly update model weights.
 

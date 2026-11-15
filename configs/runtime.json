@@ -1,5 +1,5 @@
 {
-  "configured_backend": "CPU",
+  "configured_backend": "AUTO",
   "context_budget": {
     "budget_ratio": 2,
     "context_display": "4K",
@@ -22,6 +22,7 @@
   "gpu_batch_size": 80,
   "memory_executor": "AUTO",
   "memory_first": true,
+  "model_memory_actions_enabled": true,
   "model_id": "tiny-char-gru",
   "provider_id": "qwen35-memory",
   "reasoning_mode": "adaptive",
@@ -29,5 +30,5 @@
   "suppress_gpu_warning": false,
   "test_model_id": "standard",
   "ui_language": "ja",
-  "user_selected_backend": true
+  "user_selected_backend": false
 }

@@ -38,6 +38,20 @@ class NNAPIExecutorTests(unittest.TestCase):
         finally:
             executor.close()
 
+    def test_nnapi_probe_marks_the_adapter_as_legacy_only(self):
+        try:
+            executor = NNAPIExecutor(device_type="cpu")
+        except NNAPIUnavailable as exc:
+            self.skipTest(str(exc))
+        try:
+            report = executor.probe()
+            self.assertTrue(report["deprecated"])
+            self.assertEqual(report["deprecated_since_android"], 15)
+            self.assertFalse(report["recommended_for_new_projects"])
+            self.assertEqual(report["role"], "explicit_legacy_compatibility_only")
+        finally:
+            executor.close()
+
     def test_division_by_zero_and_nonfinite_inputs_are_rejected_before_dispatch(self):
         try:
             executor = NNAPIExecutor(device_type="cpu")

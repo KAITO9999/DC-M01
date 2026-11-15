@@ -5,7 +5,12 @@ import unittest
 from pathlib import Path
 
 from src.capability_routing import BackendCapabilityRegistry, BackendRewardRouter
+from src.foundations.compute.adaptive_scheduler import (
+    WorkloadAwareScheduler,
+    WorkloadPerformanceLedger,
+)
 from src.foundations.compute.placement import ComputePlacementPlanner
+from src.foundations.compute.workload import ExecutionMeasurement, WorkloadDescriptor
 
 
 class ComputePlacementTests(unittest.TestCase):
@@ -36,6 +41,54 @@ class ComputePlacementTests(unittest.TestCase):
                                 backend_status={"Termux_CPU": "OK", "Vulkan_GPU": "OK"})
         self.assertEqual(plan["status"], "unavailable")
         self.assertEqual(plan["selected_backend"], None)
+
+
+    def _workload_scheduler(self, temp):
+        workload = WorkloadDescriptor(
+            operation="gru_step", task_family="model_inference", operation_type="matrix",
+            operation_count=512, estimated_flops=2_000_000, input_bytes=4096,
+            output_bytes=2048, temporary_bytes=1024, parallelism=8,
+            dtype="fp32", shape=(32, 64), layout="contiguous",
+        )
+        ledger = WorkloadPerformanceLedger(Path(temp) / "workloads.json")
+        for _ in range(3):
+            ledger.observe(workload, ExecutionMeasurement(
+                backend="CPU", completed=True, output_equivalent=True,
+                end_to_end_ms=4.0, compute_ms=3.0, transfer_ms=0.0, sync_ms=0.0,
+                cpu_time_ms=3.5, peak_host_memory_bytes=4096,
+                peak_device_memory_bytes=None, bytes_transferred=0,
+            ))
+        registry = BackendCapabilityRegistry()
+        return workload, WorkloadAwareScheduler(ledger, registry), registry
+
+    def test_workload_planning_uses_the_verified_workload_scheduler(self):
+        with tempfile.TemporaryDirectory() as temp:
+            router = BackendRewardRouter(Path(temp) / "routes.json", Path(temp) / "audit.jsonl")
+            workload, scheduler, registry = self._workload_scheduler(temp)
+            planner = ComputePlacementPlanner(
+                registry, router, workload_scheduler=scheduler,
+            )
+            plan = planner.plan_workload(
+                workload, backend_status={"Termux_CPU": "OK", "Vulkan_GPU": "404_error"},
+            )
+        self.assertEqual(plan["status"], "available")
+        self.assertEqual(plan["selected_backend"], "CPU")
+        self.assertEqual(plan["selection_source"], "evidence_policy")
+
+    def test_workload_dispatch_uses_planner_scheduler_bridge(self):
+        with tempfile.TemporaryDirectory() as temp:
+            router = BackendRewardRouter(Path(temp) / "routes.json", Path(temp) / "audit.jsonl")
+            workload, scheduler, registry = self._workload_scheduler(temp)
+            planner = ComputePlacementPlanner(
+                registry, router, workload_scheduler=scheduler,
+            )
+            result = planner.dispatch_workload(
+                workload, {"CPU": lambda: 42},
+                backend_status={"Termux_CPU": "OK", "Vulkan_GPU": "404_error"},
+            )
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["output"], 42)
+        self.assertEqual(result["decision"]["selected_backend"], "CPU")
 
 
 if __name__ == "__main__":

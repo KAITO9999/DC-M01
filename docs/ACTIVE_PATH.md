@@ -13,16 +13,16 @@ Status: runtime-path inventory refreshed 2026-11-10; architecture priority clari
 - **User-facing / primary entry:** capability-oriented `npx DC-M <command>` via `cli/dc-m.js`; discover routes with `npx DC-M capabilities list`; see `docs/COMMANDS.md`.
 - **Resident inference service:** npx DC-M core start → python -m src.agent_runtime --service → trusted ProviderRegistry.resolve() → ProviderSupervisor → provider session. The selected provider is `qwen35-memory`; `tinychargru` remains available as the native fallback, and `smollm2-memory` remains a separate legacy experiment. Third-party packages are discovered from providers.d/ but require package-hash trust before import.
 - **Development/compatibility entry:** `python -m src.runtime_cli <command>` for lower-level controls and inspection.
-- **Training/development entry:** `npx DC-M train ...` → `python -m src.train_sft`; direct `python src/ai/native/train_sft.py` is a developer compatibility path, not the normal user entry.
+- **Training/development entry:** `npx DC-M ai native train [--epochs=N] [--config=FILE]` → persistent `learning-jobs` record → detached worker → isolated candidate checkpoint → baseline/candidate evaluation → explicit promotion. `--direct` opts into the legacy synchronous trainer; advanced legacy flags require this mode.
 
 
 ## Configured external provider route: Qwen3.5 + DC-M01 memory (optional / low priority)
 
 The selected qwen35-memory provider is an external llama.cpp CPU session. Its profile is configs/model_profiles/qwen35-memory.json; the active IQ4_NL GGUF, separate F16 mmproj, and BF16 source master are SHA-verified. The provider is registered in src/core_runtime/providers.py and enters through the trusted provider factory/session boundary.
 
-- Configured inference artifact: Qwen3.5-0.8B weight-space-programming IQ4_NL GGUF. The profile also points to a separate F16 mmproj, but that projector file is currently absent from the configured Download/AI_models path, so a fresh full-profile startup cannot presently be revalidated. The BF16 Safetensors file remains the immutable precision/source master. The previous IQ4_XS artifact is preserved as rollback, not the active profile target.
-- The active profile enables direct image input and MTP speculative decoding (draft-mtp, max draft 3). A live synthetic-image request passed through DC-M01 and described the green square on the red background. This is a functional smoke test, not broad vision-quality evidence.
-- DC-M01 owns system policy, bounded memory retrieval, interaction-history persistence, safe arithmetic/tool context, answer commit, and model-metadata quarantine. Actual IQ4_NL runtime recall was verified after correcting the English direct-past-fact recall-intent detector.
+- Configured inference artifact: Qwen3.5-0.8B weight-space-programming IQ4_NL GGUF; its separate F16 mmproj is present and SHA-verified. IQ4_NL is the only retained 0.8B inference artifact; the former IQ4_XS rollback copy has been removed. The BF16 Safetensors master remains immutable.
+- The active profile enables direct image input and MTP speculative decoding (draft-mtp, max draft 3) with `image_min_tokens=1024`. A live synthetic-image request passed through DC-M01 and returned `green`; MTP+vision completed, with 6 non-consecutive recurrent-position warnings on the single image. This is a functional smoke test, not multi-image/long-session stability or broad vision-quality evidence. Image payload is ordered before the user text to avoid a known long-text-before-image position-offset failure mode.
+- DC-M01 owns system policy, bounded memory retrieval, interaction-history persistence, safe arithmetic/tool context, answer commit, and model-metadata quarantine. Actual IQ4_NL runtime recall was verified. For this 0.8B profile only, model-facing workbench context/output are disabled; host-side memory and workbench persistence remain active.
 - Model identity/architecture metadata is stored separately from interaction history. Its history, latent-MoE routing, adaptive transformation, and weight-mutation flags are disabled.
 - llama-server executes model text/vision/MTP. This is not a native DC-M01 rewrite of Qwen's learned forward computation.
 - llama.cpp still owns live Qwen hybrid-attention recurrent/KV state and opaque slot snapshots. src/qwen35_state.py remains a CPU state-layout/reference module and is not wired into llama.cpp internal state transitions.
@@ -36,6 +36,18 @@ Select or revert the route with npx DC-M core providers select qwen35-memory or 
 `src/ai/model_contract.py` defines a host/model boundary and reports shared DC-M capabilities separately from model-owned state, training, and inference backends. Both TinyCharGRU and Qwen can declare the same host policy, logical-memory, interaction-history, verified-tool-context, and answer-commit services; that shared host route does **not** imply equal model-internal state, training, or accelerator support. The provider session status reports the integration contract. Qwen currently declares `qwen_finetune_unconnected`, opaque llama.cpp recurrent/KV state, and CPU-only inference. TinyCharGRU declares native SFT/online correction and its CPU/Vulkan-specific state path.
 
 The verified BF16 source master is now included in DC-M's immutable model identity as a distinct source artifact. This is provenance/precision tracking, not active BF16 execution or a conversion into DC-M-native weights. A direct Qwen-native training/representation route remains unimplemented; no GRU weight/state mapping is asserted.
+
+## Qwen3.5 design references applied to the Native route
+
+Qwen3.5 is a reference for disciplined architecture/state boundaries, not a target to copy layer-for-layer. Its model profile keeps architecture facts immutable and separate from episodic memory. Its state tooling distinguishes linear-attention recurrent/convolution state from full-attention KV state, uses explicit layer types from model configuration, and binds snapshots to a model fingerprint. The Native path should follow those principles without claiming the Qwen forward pass has been ported.
+
+- Keep model identity/configuration (tokenizer, dimensions, modality adapters, attention mode, expert layout, checkpoint hash) as immutable checkpoint metadata, separate from user memory and task history.
+- Keep GRU recurrent state, Effective Neuron/logical memory, and workbench/task state as distinct typed domains. An observed hidden tensor is not automatically semantic memory.
+- Bind persisted Native hidden-state snapshots to a model/checkpoint fingerprint and exact shape/dtype; reject restores after architecture or weight identity changes.
+- Prefer explicit state contracts and config-defined execution paths over deriving layer/state semantics from positional heuristics.
+- For the current code-generation experiment, the primary path is a single GRU with explicit cached state. Full-sequence attention remains a separately measured ablation because it adds sequence-quadratic work and prevents the current `forward_step` state interface.
+
+The current Stage-A target is an experimental 64-dimension embedding / 128-dimension hidden GRU with attention disabled. A matching attention-enabled config is retained for a controlled comparison. This is a first scale-up from the active 32/64 checkpoint, not a claim of Qwen-equivalent capacity or proven task quality. Warm transfer preserves the old GRU subspace and mapped token rows while leaving added dimensions initialized for learning. Existing active weights are not mutated by creating this candidate.
 
 ## Native fallback path: resident inference + memory-first route
 
@@ -105,7 +117,7 @@ See FOUNDATION_ARCHITECTURE.md for ownership boundaries, the external-model memo
 - Main chat UI lives at `dashboard/index.html`; the prior experiment/test dashboard is separated at `dashboard/admin.html` and `/admin`. The chat API sends bounded requests to the resident provider socket, queues user messages and stores bounded uploads. Text files can be excerpted; binary image/video/audio is stored but not decoded by the current text-only model. External search preview is disabled while HTTP is frozen.
 - The chat UI can request context sizes 512/1024/2048/4096/8192. Qwen runner restarts with rollback and persists the selected size in its profile; opaque saved slot states remain context-size-bound. Live reconfiguration under actual model memory pressure is still unverified.
 - External HTTP is frozen by the 2026-11-09 policy. The older DuckDuckGo smoke test used an injected test transport and is not evidence of current runtime Internet access. Local dashboard and local llama-server loopback RPC remain enabled.
-- BF16 remains the immutable precision master, not the active llama.cpp inference file. The active model is now the direct-BF16-derived IQ4_NL GGUF; the prior IQ4_XS file is retained as rollback.
+- BF16 remains the immutable precision master, not the active llama.cpp inference file. The active model is now the direct-BF16-derived IQ4_NL GGUF; the former IQ4_XS rollback file has been removed; historical paired measurements remain in the quantization assessment.
 - Current train/valid JSONL remains a single numeric-string task family (80 train / 20 valid); `docs/LEARNING_DATA_CANDIDATES.md` lists prioritized, unapproved data families and a split/provenance plan. No candidate examples were promoted into active training data.
 
 
@@ -280,3 +292,108 @@ The selected research-to-implementation path, paper comparison, architecture bou
 
 - Repeated the same 30/15, one-epoch Stage-A smoke with an extended CharTokenizer initialized from the same active checkpoint. CharTokenizer: vocab 139, 26 rows retained + 113 new, train loss 13.3903→11.5003, validation loss 13.6294→9.2970, exact 0/15. ByteTokenizer: vocab 260, 15 rows retained + 245 new, validation loss 13.5813→8.7119, exact 0/15.
 - Both paths execute and reduce loss, but neither produces an exact continuation. This does not establish a tokenizer winner; sample size/training duration are too small. Both candidates remain isolated and unpromoted.
+
+
+### P1 persistent TinyCharGRU job-path smoke (2026-11-14)
+
+- Completed a real detached job through `npx DC-M ai native train` → persistent job record → isolated worker → candidate checkpoint → baseline/candidate validation → gated `evaluated` state.
+- Job `train-20261114-044448-3d0b64b1`; config `configs/experiments/stage_a_code_smoke.json`; 1 epoch, 30 train / 15 validation rows.
+- Validation loss improved 15.8965 → 8.7119, but exact completion stayed 0/15. The non-regression gate passed; this is pipeline validation only, not learned coding competence or a Stage-A generalization pass.
+- Candidate remains at `learning/jobs/train-20261114-044448-3d0b64b1/checkpoints/dc_m01_tiny.pt` and was not promoted. The active checkpoint was not replaced. Training controls are isolated from the resident runtime; promotion/rollback require the runtime to be stopped and their separate gates to pass.
+- This verifies the default persistent training/operation path at smoke scale. Larger on-device training remains inappropriate given the earlier thermal/CPU-limit results; use reduced smokes locally or a separate host for larger runs.
+
+## 24. 2026-11-14 host-driven AUTO placement and Stage-A exact-match run
+
+- Added `AutoMemoryExecutor` to `src/foundations/compute/executor.py`. The host filters real GPU/NPU candidates through FeatureFreeze, backend/operator capability, execution and CPU-reference parity. For each `(operation, vector_size)` profile it compares end-to-end median latency including transfer/readback (3 repeats) and only selects an accelerator with at least 15% measured advantage. Small vectors remain CPU; a cached route is periodically audited and quarantined to CPU on mismatch. This is vector-operation scope, not a general Qwen/TinyCharGRU subgraph dispatcher.
+- `LlamaServerRunner` supports profile backend `AUTO`: it enumerates llama.cpp physical devices, rejects llvmpipe/lavapipe/SwiftShader/software CPU, uses `-ngl all` only for a reported hardware GPU, and returns to CPU if not found or startup fails. Inference/chat results report requested and actual backend. NPU remains unintegrated for this llama.cpp route.
+- Host unfroze only `compute.gpu.execute` and `compute.npu.execute` in `configs/feature_freeze.json`; AUTO still refuses unavailable, parity-failing or slower devices. Other feature gates are unchanged.
+- Current Termux/Android probe: PyTorch CPU-only; OpenCL platform 0; wgpu selected llvmpipe; llama.cpp no devices; NNAPI accelerator unavailable. Actual Qwen inference and vector AUTO therefore resolve to CPU. No GPU/NPU speedup is claimed. Training/GRU backward remains CPU.
+- Training fixes: byte-token-aware exact-generation budget; baseline checkpoint evaluated after the same Char→Byte migration as candidate; sampled 6-example per-epoch generation check with full 284-example exact evaluation every 20 epochs and target stop >=1; exact prompt+completion deduplication inside both splits and train-side cross-split overlap removal. Original 600/300 source files are unchanged; derived corpus is 595/284 with no exact-pair split overlap.
+- Detached job `train-20261114-222807-adfc9ee3` uses `configs/experiments/stage_a_code_target.json`, up to 250 epochs, candidate-only output, no promotion. At the ~17m check epoch 2 had completed (epoch1 train/valid loss 4.4415/3.6531, epoch2 3.6244/3.5745; sampled exact 0/6 both epochs). The full 284-row exact check is scheduled at epoch 20, so no full exact result is claimed yet. Worker was ~98% CPU. CPU zones peaked around 44°C and battery around 32°C in the earlier snapshot; long-duration thermal stability remains unverified.
+- Full verification after this change: 1,294 tests passed, 7 skipped, zero failures; Ruff, compileall, Node syntax, JSON validation and diff check passed. Detailed research, implementation boundaries, data manifest and references: `docs/2026-11-14_auto-placement-and-training-review.md`.
+- TinyCharGRU settings now accept `configured_backend=AUTO`; `detect_backends` respects `compute.gpu.execute` freeze, and Vulkan must pass active-model compatibility, exact output parity, and 3-repeat end-to-end speed test (>=15% faster) before AUTO selects GPU. NPU stays excluded until a true provider inference executor is wired. Current checkpoint's `attention_io_mode=true` blocks the existing Vulkan GRU kernel, so actual resolution is CPU. `configs/runtime.json` was switched to AUTO for the TinyCharGRU path; active provider remains `qwen35-memory`, governed separately by its Qwen profile.
+
+## Experimental P0 tool-demonstration path (2026-11-15)
+
+- Candidate builder: `python -m src.ai.native.tool_demo_dataset --output-dir data/curriculum/tool_demos_v1`.
+- Uses real host implementations: `safe_calculate`, read-only `WorkbenchReadOnlyTools` over `MemoryWorkbench`, and `WorkbenchReadOnlyCompute` over verified relation placements. The Qwen runtime exposes `workbench.search`, `workbench.read`, and `memory.compute` as bounded read-only tools.
+- The dataset separates model tool-selection proposals from later result-interpretation prompts. Proposals use the existing terminal `<dcm_tool_call>` schema and runtime allowlist; tool results are host-produced observations and are not part of proposal completions.
+- Current output is 32 synthetic samples / 18 scenarios (train 23, valid 6, test 3), manifest-hashed and marked `candidate_only`.
+- This is not on the resident inference Active Path and is not included in active SFT data. The native model still does not autonomously execute these tools; host approval and feature-freeze boundaries remain unchanged.
+- External Japanese corpora and broader memory lifecycle/web-trust examples remain unacquired/unapproved. See `docs/LEARNING_DATA_CANDIDATES.md` and `docs/2026-11-09_memory-first-implementation-roadmap.md`.
+
+## 2026-11-15 additions
+
+- Native generation safety: TinyCharGRU.generate / generate_cached -> bounded GenerationCycleGuard. It only stops a long exact non-newline token cycle; it does not apply repetition penalties.
+- Model-selected generation policy: PersistentAgentRuntime -> bounded dcm_memory_actions parser -> ModelMemoryActionGateway -> GenerationPolicyController. Modes affect subsequent-turn prompt conditioning only; the emergency guard remains host-controlled.
+- SFT preprocessing: train_sft.build_example -> tokenizer-scoped 64 MiB LRU tensor cache -> optional length-bucketed batch assembly. New controlled experiments use length_bucket_multiplier=8.
+- Android acceleration: Termux OpenCL direct load is blocked by Android linker namespace; the planned Android app/native sidecar is not yet implemented. NNAPI remains explicit legacy compatibility only.
+
+## Current candidate milestone (2026-11-15)
+
+- Current implementation entry: `src/ai/native/tool_demo_dataset.py` (`tool-demo-v3`).
+- Candidate output: `data/curriculum/tool_demos_v3/`; 126 synthetic samples, train 50 / valid 52 / test 24, including three real stdlib-help lookup demos (each split into tool-selection and result interpretation); template-family holdout; candidate-only.
+- `python.help` is a read-only allowlisted stdlib/builtin reference tool. It imports the requested installed stdlib module, reads public pydoc output, does not execute examples or user code, and returns untrusted bounded documentation.
+- Demo rows are not active training data. The synchronous direct trainer can opt in with `--include-tool-demos`; it verifies generator/source hashes, imports only train/valid, and keeps test held out.
+- Manual subword pieces are held in `data/token_candidates.jsonl` as pending records. Explicit approval is required; approved pieces enter a run's tokenizer only when present in that run's training split. No weights are changed by add/approve.
+- Host memory lifecycle APIs live in `src/foundations/memory/workbench.py`; independent checks live in `src/foundations/memory/lifecycle_verifier.py`.
+- Model-facing tools remain `workbench.search`, `workbench.read`, and read-only `memory.compute`; edit/forget remain host-only.
+- External source review is in `docs/LEARNING_DATA_CANDIDATES.md`. No external dataset was imported and active splits remain untouched.
+- Full project suite passed 1,382 tests with 7 skipped after the v2 changes. Ruff is not installed in Termux.
+
+## 2026-11-15 NCM semantic-learning and byte-subword tokenizer integration
+
+- Design/status root: `docs/2026-11-15_ncm-semantic-tokenizer-integration.md`; learning-data and memory navigation: `learning/README.md`.
+- Added experimental byte-fallback BPE and unigram tokenizers with stable 0..259 byte/special IDs, vocabulary-embedded restore metadata, explicit tokenizer kind/vocabulary size, and checkpoint vocabulary hash/algorithm metadata. Byte checkpoints can transfer their base rows into either subword tokenizer; Character/Hybrid vocabularies are not silently reinterpreted.
+- Approved manual token candidates are now integrated into BPE and Unigram construction as longest-match additions / forced unigram candidates, only when present in the training split. The existing candidate approval store remains authoritative.
+- Added Stage-A BPE and Unigram comparison configs at 512 vocabulary entries. They are candidate configurations only; no model training was launched and no active checkpoint or training split was changed.
+- Added semantic-learning candidate generation with three separate tasks: whole-text meaning prediction from a strict prefix, observed-semantic extraction with exact source spans, and prediction revision after the full source arrives. Records remain `candidate_only`; no automatic ingestion into active SFT occurs.
+- The current semantic generator is a data-contract primitive, not a trained dual-head model. The current NCM inference path remains prompt-refinement-based; learned multiscale residual-VQ and variable-depth hierarchy integration remain future gates.
+- Validation at this implementation slice: `python -m compileall` passed; `python -m unittest discover -s tests -q` passed 1,474 tests with 7 skipped. Termux Ruff is unavailable. No trainer process was active; no model training was launched, and active checkpoints retained their prior timestamps.
+
+- Pre-training audit: `docs/2026-11-15_training-pipeline-audit.md` (training gaps, verification and approval gates).
+
+## CPU execution / thread budget (2026-11-15)
+
+`configs/sandbox_profile.json` の `profile.cpu_cores` は、Virtual Linux子プロセスのCPU affinityに加え、同じProviderプロセス内の協調worker pool共有枠、Native PyTorch intra-op、Qwen llama.cpp `--threads` の上限に利用する。Virtual Linux子プロセスにはOpenMP/MKL/OpenBLAS/NumExpr/BLIS/VECLIB/TBB向けthread環境上限も渡す。詳細と限界は `docs/2026-11-15_cpu-thread-budget.md`。これはCPU時間割合のcgroup quotaではなく、任意の非協調プロセスや別アプリを含む端末全体のCPU専有率を保証しない。
+
+
+## 2026-11-15 runtime additions and experimental boundaries
+
+This section extends the operational map without changing the selected resident provider. The configured Qwen route remains the primary external inference path; HNetLite is an isolated native-model experiment and is not promoted into the resident path.
+
+### Current media-analysis path
+
+- Primary CLI: npx DC-M media analyze PATH [--prompt TEXT].
+- Compatibility entry: python -m src.runtime_cli media analyze PATH [--prompt TEXT].
+- Dispatch: runtime_cli -> runtime_extensions.media_command -> benchmark_dashboard.chat_request.
+- Normalization/temporal sampling: media_vision.MediaVisionAdapter -> adaptive_scene_sampler / FFmpeg.
+- Model handoff: bounded image payloads and timestamped sparse keyframes -> existing Qwen Vision provider.
+- Boundaries: local regular files only; sparse keyframes rather than continuous video; no direct external media provider is implied. FFmpeg/ffprobe use non-interactive, file/pipe-only protocol settings.
+
+### Context and demonstration paths
+
+- History retrieval: canonical Markdown records -> SQLite FTS5/BM25 candidate ranking -> MMR second-stage reranking. The index is rebuildable; canonical Markdown remains source of truth.
+- Context reduction: prepare_intake_context -> paragraph token-budget selection by default; sentence-level MMR selection is opt-in through context_selection_strategy="sentence" pending paired end-to-end quality/latency evaluation.
+- Demonstrations: host-observed action/observation/result records -> DemonstrationStore -> read-only retrieval for reference. Learning capture defaults on; an explicit no-learning demonstration mode remains available. Retrieval does not depend on whether a demonstration was admitted to training.
+- UI/model boundary: typed records and provenance are canonical; dashboard summaries and model-facing prompt context are bounded projections. Display strings must not become the only stored representation or override host-observed state.
+
+### HNetLite experimental path
+
+- Training entry: scripts/train_hnet_lite.py with configs/experiments/hnet_lite_code_warmup.json.
+- Model: src/ai/native/hnet_lite.py; byte-native HNet-inspired sequence experiment, separate from TinyCharGRU and from the configured Qwen resident provider.
+- Data: Stage-A code-only next-token JSONL; candidate checkpoint is isolated and never auto-promoted.
+- Recovery: --resume is same-stage/data-fingerprint-bound recovery; --initialize-from is a fresh-optimizer warm start for a later curriculum stage.
+- Later code-intent candidate: scripts/prepare_code_intent_dataset.py; local CodeXGLUE code-to-text source, separate train/valid/test, weak docstring supervision, at most three total training occurrences per unique sample. Dataset is not downloaded or generated yet and C-UDA computational-use restrictions apply.
+- RECOMP-style abstractive prompting is a final instruction layer only; it is not a trained RECOMP compressor.
+
+### Representation boundary: what H-Net should and should not replace
+
+H-Net's learned hierarchical chunking is a sequence representation/computation mechanism. It is a candidate for replacing fixed tokenization and some repeated text-context serialization, but it is not a direct replacement for:
+- typed event/memory schemas and provenance;
+- SQLite/FTS5 lexical retrieval indexes;
+- host-side action validation, permissions, or audit records;
+- optimizer/reward accounting and resource governors;
+- modality-specific image/video decoding.
+
+The preferred cross-system contract is therefore: canonical typed internal state -> bounded task-specific projection -> optional learned hierarchical sequence encoding at the model boundary. Keep the human/dashboard view as a projection of the same canonical state, not as a separate source of truth. This contract is a design boundary; broader migration is still gated on paired tests and per-hub impact review.

@@ -285,3 +285,26 @@ The current implementation checklist is closed with the evidence above. Native Q
 ## 2026-11-13 Effective Neuron implementation branch
 
 The initial research comparison and P0 CPU reference runtime are documented in `docs/2026-11-13_effective-neuron-research-plan.md`. The runtime provides SoA/CSR state and event/dense/auto schedulers, but remains a standalone CPU prototype rather than a Native GRU/physical-device integration. Do not treat it as proof of autonomous reasoning or PIM.
+
+## 2026-11-15 P0 tool-demonstration batch — implementation progress
+
+- Added the read-only `WorkbenchReadOnlyTools` adapter for bounded lexical `search` and exact-ID `read`, then connected `workbench.search`, `workbench.read`, and `memory.compute` to the existing `DCM01MemoryRuntime` tool loop. It exposes typed reality/interpretation/verification labels and does not provide write, promotion, delete, or workflow mutation operations.
+- Added `WorkbenchReadOnlyCompute`, which snapshots typed placements into bounded read-only `MemoryComputeSpace` regions. Only `RELATION_FACT` placements with `reality=FACT`, `interpretation=ORIGINAL`, and `verification=SUPPORTED|CONFIRMED` enter the graph-search region. `write`, `copy`, `allocate`, `calculate`, and other mutation/compute operations are not allowlisted.
+- Generated `data/curriculum/tool_demos_v1/`: 32 samples / 18 scenarios, split train=23, valid=6, test=3. Seventeen samples teach tool selection; fifteen teach interpretation of returned observations. Paired samples from each scenario remain in one split.
+- The first batch covers calculator success/failure, typed memory retrieval with confirmed and unverified records, bounded graph path success/incomplete evidence, an untrusted-memory instruction case, and a no-tool-needed case. It does not yet cover memory edit/forget or web-result trust.
+- Tool proposals use the live runtime contract `<dcm_tool_call>{"name":"...","arguments":{...}}</dcm_tool_call>` and exact allowlisted names (`compute.arithmetic`, `workbench.search`, `workbench.read`, `memory.compute`). Tool results are not included in action-proposal completions; they appear as separate observations for interpretation samples, avoiding direct training to fabricate tool outputs.
+- Manifest records generator version, source SHA-256 values, dataset SHA-256, split counts, and `promotion_status=candidate_only`. Active `data/train.jsonl` and `data/valid.jsonl` remain unchanged. No checkpoint was trained or promoted.
+- Focused validation: `tests/test_tool_demo_dataset.py` — 7/7 passed. The read-only adapter and dataset builder remain an experimental training-data path, not a live model-autonomous tool route.
+
+Next: extend the local batch with memory lifecycle (edit/forget and conflict handling), add independent verifier negative cases, then review external Japanese corpus candidates before any acquisition. Only after dataset review should the action-proposal contract be expanded and connected to the native chat loop; existing feature-freeze and host-approval boundaries remain in force.
+
+## 2026-11-15 resume update — memory lifecycle and tool-demo v2
+
+- Added host-only `MemoryWorkbench.fingerprint`, `edit`, and `forget` operations. Edit requires exact ID, current fingerprint and provenance, and invalidates prior verification/confidence/reuse. Forget requires exact ID/current fingerprint, explicit static-memory permission, and no incoming references. Static persistence failures roll back the in-memory mutation.
+- Added independent lifecycle verification for exact identity, explicit expiry, conflicting verified original facts and correction pairs. Missing expiry is unknown; conflicting records do not select a winner.
+- Generated `data/curriculum/tool_demos_v2` with 120 candidate-only rows: 41 tool-selection, 39 result-interpretation, 40 memory-lifecycle interpretation. The split policy holds out complete template families. SHA-256: `91a1d42ccf35cb61590bea0295503b4eb7b36a7a488a703b7f1bdbc4c00f7e77`.
+- Model-facing mutation tools remain disabled; lifecycle examples interpret host-produced traces only. No active train/valid/test file was changed and no candidate was promoted.
+- External dataset candidates were reviewed in `docs/LEARNING_DATA_CANDIDATES.md`; none were acquired or merged.
+- Current focused tests: workbench 37/37, lifecycle verifier 7/7, tool-demo 9/9. The full project suite passed 1,382 tests with 7 skipped after this update.
+
+- Full-suite resume check: `python -m unittest discover -s tests -q` passed **1,382 tests, 7 skipped, 0 failures**. The only initial import error came from an untracked, unsupported attention-generation test and was removed after confirming it was not part of the approved architecture/history.

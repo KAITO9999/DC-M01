@@ -15,7 +15,6 @@ from src.adaptive_core import (
     AdaptiveMemory,
     KVStateCache,
     ModelSelfAccess,
-    decay_positive_reward,
 )
 from src.canonical_weights import CanonicalWeightStore
 from src.capability_routing import (
@@ -32,6 +31,7 @@ from src.learning_runtime import (
     sanitize_legacy_result_memory,
 )
 from src.memory_reallocation import MemoryReallocationController
+from src.reward import apply_success_latency_decay
 from src.runtime_backends import RuntimeSettings, detect_backends, resolve_backend
 from src.runtime_extensions import (
     agent_action_command,
@@ -290,7 +290,9 @@ def health(backend: str, seconds: int = 5) -> None:
     route = "DC_MEMORY" if workspace is not None else "MODEL_NATIVE"
     compute_name = inference_details.get("compute", "unknown")
     exact_answer = last_answer.strip() == expected_answer
-    raw_reward = float(evaluate_model_candidate(last_answer, expected_answer)["total_reward"])
+    quality_reward = float(evaluate_model_candidate(last_answer, expected_answer)["total_reward"])
+    latency_reward = apply_success_latency_decay(quality_reward, elapsed_ms=last_inference_ms)
+    raw_reward = float(latency_reward["adjusted_reward"])
     normalized_outcome = max(-1.0, min(1.0, raw_reward / 1.1))
     feedback_result = learning_session.finish(
         task_score=normalized_outcome,
@@ -307,7 +309,7 @@ def health(backend: str, seconds: int = 5) -> None:
         # confounded with a different compute backend.
         baseline_answer = model.generate_cached(prompt, tokenizer, max_new_tokens=24, state_cache=state_cache)
         baseline_score = max(-1.0, min(1.0, float(evaluate_model_candidate(baseline_answer, expected_answer)["total_reward"]) / 1.1))
-        context_score = max(-1.0, min(1.0, raw_reward / 1.1))
+        context_score = max(-1.0, min(1.0, quality_reward / 1.1))
         context_comparison = ContextValuePolicy(ROOT / "memory" / "private_learning").observe_comparison(
             "numeric_answer", score_without_context=baseline_score,
             score_with_context=context_score, difficulty=uncertainty,
@@ -320,7 +322,6 @@ def health(backend: str, seconds: int = 5) -> None:
             tokenizer=tokenizer,
             metadata={"source": "verified_runtime_result", "task_family": "numeric_answer", "exact_match": True},
         )
-    reward_after_latency = decay_positive_reward(raw_reward, elapsed_ms=last_inference_ms, half_life_ms=60_000.0)
     previous_failures = int(adaptive_memory.read("runtime:consecutive_failures") or 0)
     consecutive_failures = 0 if exact_answer else min(1000, previous_failures + 1)
     visible_level = float(feedback_result["display_level"])
@@ -378,9 +379,9 @@ def health(backend: str, seconds: int = 5) -> None:
     context_summary = learning_session.summary()
     print(f"context_memory=records:{context_summary['records']},capacity:{context_summary['capacity']},precision:{context_summary.get('memory_precision')},context_bytes:{context_summary['context_bytes']},access_penalty:{context_summary['access_penalty']:.6f},feedback_level:{feedback_result['display_level']:+.1f}")
     print(f"model_self_access=available,parameter_tensors:{body_summary['parameter_count']},bounded_parameter_edit_api=available")
-    print(f"reward_latency_decay=raw:{raw_reward:.6f},after:{reward_after_latency:.6f},last_output_ms:{last_inference_ms:.3f},session_elapsed_ms:{elapsed * 1000.0:.3f},half_life_ms:60000")
+    print(f"reward_latency_efficiency=quality_reward:{quality_reward:.6f},adjusted_reward:{raw_reward:.6f},latency_multiplier:{latency_reward['latency_multiplier']:.6f},output_latency_ms:{last_inference_ms:.3f},curve:piecewise_linear_10s_30s_1m_10m_20m_40m_60m,floor_at_1h:0.2,failures_unchanged:true")
     import json as _json
-    working_bytes = len(_json.dumps({"adaptive": adaptive_memory.retrieve(now=time.time(), top_k=tuning["memory_active_capacity"]),
+    working_bytes = len(_json.dumps({"adaptive": adaptive_memory.retrieve(top_k=tuning["memory_active_capacity"]),
                                       "context": learning_session.region.list_summary()}, ensure_ascii=False).encode("utf-8"))
     resource_snapshot = resource_status(memory_used_bytes=working_bytes, memory_budget_bytes=65_536)
     print(f"adaptive_reasoning_switch=decision:{'ON' if reasoning_decision['reasoning_on'] else 'OFF'},mode:{reasoning_decision.get('mode', 'direct_inference')},reason:{reasoning_decision['reason']},uncertainty:{reasoning_decision['uncertainty']:.4f},failures:{reasoning_decision['recent_failures']},executor={reasoning_decision['executor']},health_executor={reasoning_decision['current_health_task_executor']}")
@@ -449,7 +450,7 @@ def memory_command(action: str, args: list[str]) -> None:
             print(json.dumps(memory.inspect(args[0]), ensure_ascii=False))
     elif action == "retrieve":
         top_k = max(1, min(20, int(args[0]) if args else 5))
-        print(json.dumps(memory.retrieve(now=time.time(), top_k=top_k), ensure_ascii=False))
+        print(json.dumps(memory.retrieve(top_k=top_k), ensure_ascii=False))
     elif action == "write" and len(args) >= 2:
         value = json.loads(" ".join(args[1:]))
         if memory.inspect(args[0]) is None:
@@ -467,7 +468,7 @@ def memory_command(action: str, args: list[str]) -> None:
         memory.save(path)
         print(json.dumps({"restored": args[0], "changed": changed}, ensure_ascii=False))
     elif action == "consolidate" and len(args) == 1:
-        result = memory.consolidate(stage=args[0], now=time.time())
+        result = memory.consolidate(stage=args[0])
         memory.save(path)
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
@@ -786,7 +787,7 @@ def learning_jobs_command(action: str, args: list[str]) -> None:
     elif action == "start":
         import argparse
         parser = argparse.ArgumentParser(prog="dc-m ai native jobs start")
-        parser.add_argument("--epochs", type=int, default=120)
+        parser.add_argument("--epochs", type=int, default=20)
         parser.add_argument("--config", default=str(ROOT / "configs" / "experiment.json"))
         parser.add_argument("--without-teachers", action="store_true")
         parser.add_argument("--auto-promote", action="store_true")
@@ -800,12 +801,14 @@ def learning_jobs_command(action: str, args: list[str]) -> None:
         print(json.dumps(manager.start_job(job["id"]), ensure_ascii=False, indent=2))
     elif action == "show" and len(args) == 1:
         print(json.dumps(manager.get(args[0]), ensure_ascii=False, indent=2))
+    elif action == "cancel" and len(args) == 1:
+        print(json.dumps(manager.cancel_job(args[0]), ensure_ascii=False, indent=2))
     elif action == "promote" and len(args) == 1:
         print(json.dumps(manager.promote(args[0]), ensure_ascii=False, indent=2))
     elif action == "rollback" and len(args) == 1:
         print(json.dumps(manager.rollback(args[0]), ensure_ascii=False, indent=2))
     else:
-        raise SystemExit("usage: learning-jobs list|start [--epochs N] [--config FILE] [--without-teachers] [--auto-promote]|show ID|promote ID|rollback ID")
+        raise SystemExit("usage: learning-jobs list|start [--epochs N] [--config FILE] [--without-teachers] [--auto-promote]|show ID|cancel ID|promote ID|rollback ID")
 
 
 def model_tests_command(action: str, args: list[str]) -> None:
@@ -889,9 +892,46 @@ def feature_freeze_command(args: list[str]) -> None:
     )
 
 
+def token_candidates_command(action: str, args: list[str]) -> None:
+    """Manage user-curated tokenizer pieces; approval never mutates model weights."""
+    from src.ai.native.token_candidates import TokenCandidateStore
+
+    store = TokenCandidateStore(ROOT / "data" / "token_candidates.jsonl")
+    if action == "list":
+        status = args[0] if args else None
+        if len(args) > 1:
+            raise SystemExit("usage: token-candidates list [candidate|approved|rejected]")
+        print(json.dumps(store.list(status=status), ensure_ascii=False, indent=2))
+    elif action == "add" and args:
+        result = store.add(args)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    elif action == "approve" and len(args) == 1:
+        print(json.dumps(store.approve(args[0]), ensure_ascii=False, indent=2))
+    elif action == "reject" and len(args) >= 2:
+        print(json.dumps(store.reject(args[0], reason=" ".join(args[1:])), ensure_ascii=False, indent=2))
+    elif action == "training-tokens" and not args:
+        rows = store.list(status="approved")
+        print(json.dumps({
+            "approved_count": len(rows),
+            "tokens": [row["token"] for row in rows],
+            "note": "Training includes only approved pieces that also occur in the selected training split.",
+        }, ensure_ascii=False, indent=2))
+    else:
+        raise SystemExit(
+            "usage: token-candidates list [status]|add TOKEN...|approve ID|reject ID REASON|training-tokens"
+        )
+
+
+
+def demonstration_command(action: str, args: list[str]) -> None:
+    from src.foundations.execution.demonstration_store import demonstration_cli_command
+
+    demonstration_cli_command(action, args, ROOT)
+
+
 def main() -> None:
     if len(sys.argv) < 2:
-        raise SystemExit("usage: runtime_cli.py freeze status|global on|off REASON|set FEATURE on|off REASON|provider-registry list|show ID|trust ID|teacher-data ...|model-tests ...|external-memory-benchmark TASKS.json|detect|session BACKEND|health BACKEND [SECONDS]|memory-compute status|run JSON_PROGRAM|solve JSON_TASK|benchmark [REPEATS]|state-response [--snapshot-count 12..120]|media inspect PATH [--snapshot-limit 12..120] [--sample-fps 1..120] [--scene-threshold 0.05..0.95]|forecast --scenario JSON_OR_@FILE [--svg OUT.svg] [--compact]|route status|choose|benchmark|auto|agent-action ACTION [JSON]|memory ...|md-cache list|retention|put|consolidate|recent|context list|append [--family FAMILY] TEXT|read ID|feedback show [LIMIT]|context-policy summary|decide ...|observe ...|self-tuning show|set KEY INTEGER|self-reflection status|solve EXPRESSION [MODEL_ANSWER]|benchmark")
+        raise SystemExit("usage: runtime_cli.py freeze status|global on|off REASON|set FEATURE on|off REASON|provider-registry list|show ID|trust ID|teacher-data ...|demo start|step|finish|list|search|show|export|token-candidates list|add TOKEN...|approve ID|reject ID REASON|training-tokens|model-tests ...|external-memory-benchmark TASKS.json|detect|session BACKEND|health BACKEND [SECONDS]|memory-compute status|run JSON_PROGRAM|solve JSON_TASK|benchmark [REPEATS]|state-response [--snapshot-count 12..120]|media inspect PATH [--snapshot-limit 12..120] [--sample-fps 1..120] [--scene-threshold 0.05..0.95]|forecast --scenario JSON_OR_@FILE [--svg OUT.svg] [--compact]|route status|choose|benchmark|auto|agent-action ACTION [JSON]|memory ...|md-cache list|retention|put|consolidate|recent|context list|append [--family FAMILY] TEXT|read ID|feedback show [LIMIT]|context-policy summary|decide ...|observe ...|self-tuning show|set KEY INTEGER|self-reflection status|solve EXPRESSION [MODEL_ANSWER]|benchmark")
     command = sys.argv[1]
     if command == "freeze":
         feature_freeze_command(sys.argv[2:])
@@ -936,6 +976,10 @@ def main() -> None:
         model_tests_command(sys.argv[2] if len(sys.argv) > 2 else "list", sys.argv[3:])
     elif command == "teacher-data":
         teacher_data_command(sys.argv[2] if len(sys.argv) > 2 else "", sys.argv[3:])
+    elif command == "token-candidates":
+        token_candidates_command(sys.argv[2] if len(sys.argv) > 2 else "list", sys.argv[3:])
+    elif command == "demo":
+        demonstration_command(sys.argv[2] if len(sys.argv) > 2 else "list", sys.argv[3:])
     elif command == "media":
         media_command(sys.argv[2:])
     elif command == "forecast":

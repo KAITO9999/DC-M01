@@ -8,18 +8,18 @@
       "updated_by": "host_cli"
     },
     "compute.gpu.execute": {
-      "frozen": true,
+      "frozen": false,
       "hard": false,
-      "reason": "default frozen until explicitly enabled by the host",
-      "updated_at": 1794165964.4775565,
-      "updated_by": "system_default"
+      "reason": "Host-authorized local automatic placement; hardware capability, output parity and measured end-to-end efficiency remain required.",
+      "updated_at": 1794663000.0,
+      "updated_by": "host"
     },
     "compute.npu.execute": {
-      "frozen": true,
+      "frozen": false,
       "hard": false,
-      "reason": "default frozen until explicitly enabled by the host",
-      "updated_at": 1794165964.4775565,
-      "updated_by": "system_default"
+      "reason": "Host-authorized local automatic placement; hardware capability, output parity and measured end-to-end efficiency remain required.",
+      "updated_at": 1794663000.0,
+      "updated_by": "host"
     },
     "expertise.remote_ingest": {
       "frozen": true,

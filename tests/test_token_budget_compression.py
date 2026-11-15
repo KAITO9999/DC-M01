@@ -4,7 +4,6 @@ from src.ai.native.model import CharTokenizer
 from src.context_compression import (
     lexical_terms,
     prepare_intake_context,
-    deduplicate_exact_paragraphs,
     token_budget_trim,
     workbench_compress_output,
 )
@@ -55,6 +54,42 @@ class TokenBudgetCompressionTests(unittest.TestCase):
         self.assertLessEqual(result["handoff_tokens"]["token_count"], 1536)
         self.assertFalse(result["semantic_blur_applied"])
         self.assertIn("Database retry", result["handoff_text"])
+
+    def test_sentence_selection_is_opt_in_and_preserves_default_paragraph_path(self):
+        tokenizer = CharTokenizer.from_texts([
+            "Database retry policy should use three attempts.",
+            "Unrelated weather details.",
+            "Never retry a payment after a confirmed charge.",
+            "def retry(): return 3",
+        ])
+        settings = ContextBudgetSettings()
+        fence = chr(96) * 3
+        source = (
+            "Database retry policy should use three attempts. "
+            "The retry window is 30 seconds. "
+            "Unrelated weather details. "
+            "Never retry a payment after a confirmed charge. "
+            + fence + "python" + chr(10)
+            + "def retry():" + chr(10) + "    return 3" + chr(10)
+            + fence
+        )
+        default = prepare_intake_context(
+            source, "database retry", tokenizer=tokenizer, budget_settings=settings,
+        )
+        sentence = prepare_intake_context(
+            source, "database retry", tokenizer=tokenizer,
+            budget_settings=settings, selection_strategy="sentence",
+        )
+        self.assertEqual(default["selection_strategy"], "paragraph")
+        self.assertEqual(sentence["selection_strategy"], "sentence")
+        self.assertIn("Never retry a payment", sentence["handoff_text"])
+        self.assertIn(fence + "python", sentence["handoff_text"])
+        self.assertTrue(sentence["handoff_selection_diagnostics"])
+        with self.assertRaises(ValueError):
+            prepare_intake_context(
+                source, "database retry", tokenizer=tokenizer,
+                budget_settings=settings, selection_strategy="unknown",
+            )
 
     def test_output_workbench_reports_only_diagnostic_integrity(self):
         tokenizer = CharTokenizer.from_texts(["database retry preserve attempts 3"])

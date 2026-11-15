@@ -1,0 +1,37 @@
+{
+  "dataset": "structured_code_answer_v1",
+  "license_id": "CC0-1.0",
+  "promotion_status": "candidate_data_only",
+  "rows": {
+    "test": 6,
+    "train": 18,
+    "valid": 6
+  },
+  "schema_version": 1,
+  "split_sha256": {
+    "test": "6c2fe6ada90be43bd84df4d9ff18456166dd7cc0051658067e912fe893d61cc5",
+    "train": "1be1b1c97e21c0ffc8904f84789ee3c600bd3312faa94d7c2782f2a14b24e8ad",
+    "valid": "0be7e00b9bd7182c17076d51183295a26aee064a26af4b8cc2f7d6ab3b6b8bb8"
+  },
+  "synthetic": true,
+  "task_family": "code_answer_comparison",
+  "template_families": {
+    "test": [
+      "chunk_list_boundary",
+      "first_nonempty_branch"
+    ],
+    "train": [
+      "clamp_upper_bound",
+      "count_frequency",
+      "merge_sorted_tail",
+      "safe_divide_zero",
+      "stable_deduplicate",
+      "sum_even_filter"
+    ],
+    "valid": [
+      "binary_search_progress",
+      "factorial_boundary"
+    ]
+  },
+  "template_family_isolation": true
+}

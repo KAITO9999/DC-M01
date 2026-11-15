@@ -45,6 +45,49 @@ class NativeActionDecoder:
                 unsupported.append(character)
         return sorted(unsupported)
 
+    def _build_prompt(self, request: str) -> str:
+        return (
+            "Return exactly one JSON object matching this schema. Do not use markdown. "
+            "This is a proposal only; the host must separately approve it.\n"
+            + json.dumps(SafeAgentActionGateway.proposal_schema(), ensure_ascii=False, separators=(",", ":"))
+            + "\nAllowed actions:\n"
+            + json.dumps(SafeAgentActionGateway.action_catalog(), ensure_ascii=False, separators=(",", ":"))
+            + "\nUser request:\n"
+            + request
+        )
+
+    def diagnose(self, request: str = "Inspect current state") -> dict[str, Any]:
+        """Check protocol and full prompt token coverage without model inference or writes."""
+        if not isinstance(request, str) or not request.strip() or len(request) > self.MAX_REQUEST_CHARS:
+            raise ValueError("request must be non-empty text up to 4096 characters")
+        if not self.protocol_supported:
+            return {
+                "status": "decoder_unavailable",
+                "reason_code": "TOKENIZER_PROTOCOL_UNSUPPORTED",
+                "protocol_supported": False,
+                "prompt_supported": False,
+                "missing_protocol_characters": self.missing_protocol_characters,
+                "execution_performed": False,
+            }
+        missing_prompt_characters = self._unsupported_characters(self._build_prompt(request))
+        if missing_prompt_characters:
+            return {
+                "status": "decoder_unavailable",
+                "reason_code": "TOKENIZER_PROMPT_UNSUPPORTED",
+                "protocol_supported": True,
+                "prompt_supported": False,
+                "missing_prompt_characters": missing_prompt_characters,
+                "execution_performed": False,
+            }
+        return {
+            "status": "ready",
+            "protocol_supported": True,
+            "prompt_supported": True,
+            "missing_protocol_characters": [],
+            "missing_prompt_characters": [],
+            "execution_performed": False,
+        }
+
     def propose(self, request: str, *, max_new_tokens: int = 256) -> dict[str, Any]:
         if not isinstance(request, str) or not request.strip() or len(request) > self.MAX_REQUEST_CHARS:
             raise ValueError("request must be non-empty text up to 4096 characters")
@@ -54,47 +97,17 @@ class NativeActionDecoder:
             or not 1 <= max_new_tokens <= self.MAX_NEW_TOKENS
         ):
             raise ValueError("max_new_tokens is outside the permitted range")
-        if not self.protocol_supported:
-            return {
-                "status": "decoder_unavailable",
-                "reason_code": "TOKENIZER_PROTOCOL_UNSUPPORTED",
-                "missing_protocol_characters": self.missing_protocol_characters,
-                "execution_performed": False,
-            }
+        diagnostic = self.diagnose(request)
+        if diagnostic["status"] != "ready":
+            return diagnostic
 
-        prompt = (
-            "Return exactly one JSON object matching this schema. Do not use markdown. "
-            "This is a proposal only; the host must separately approve it.\n"
-            + json.dumps(SafeAgentActionGateway.proposal_schema(), ensure_ascii=False, separators=(",", ":"))
-            + "\nAllowed actions:\n"
-            + json.dumps(SafeAgentActionGateway.action_catalog(), ensure_ascii=False, separators=(",", ":"))
-            + "\nUser request:\n"
-            + request
-        )
-        missing_prompt_characters = self._unsupported_characters(prompt)
-        if missing_prompt_characters:
-            return {
-                "status": "decoder_unavailable",
-                "reason_code": "TOKENIZER_PROMPT_UNSUPPORTED",
-                "missing_prompt_characters": missing_prompt_characters,
-                "execution_performed": False,
-            }
-
-        raw = self.model.generate(prompt, self.tokenizer, max_new_tokens=max_new_tokens)
+        raw = self.model.generate(self._build_prompt(request), self.tokenizer, max_new_tokens=max_new_tokens)
         if not isinstance(raw, str) or len(raw) > 16 * 1024:
-            return {
-                "status": "rejected",
-                "reason_code": "MODEL_OUTPUT_INVALID",
-                "execution_performed": False,
-            }
+            return {"status": "rejected", "reason_code": "MODEL_OUTPUT_INVALID", "execution_performed": False}
         try:
             proposal = SafeAgentActionGateway.validate_proposal(json.loads(raw))
         except (json.JSONDecodeError, TypeError, ValueError, KeyError):
-            return {
-                "status": "rejected",
-                "reason_code": "PROPOSAL_SCHEMA_REJECTED",
-                "execution_performed": False,
-            }
+            return {"status": "rejected", "reason_code": "PROPOSAL_SCHEMA_REJECTED", "execution_performed": False}
 
         trace = self.trace_store.record(
             request=request,

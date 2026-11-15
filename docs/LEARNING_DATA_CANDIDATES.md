@@ -41,3 +41,83 @@ Do not merge synthetic candidates into the active train/valid files yet. Curate 
 5. 30 numerical verification/correction examples.
 
 This is a proposal for the next curated dataset, not a claim that those records already exist or have been approved.
+
+## External Japanese corpus candidates (recorded 2026-11-12)
+
+These are source candidates, not acquired or approved training data. Before any download or promotion, inspect the exact repository/revision, license or usage terms, format, duplicate rate, contamination risk, and whether expected answers can be independently checked.
+
+| Candidate | Intended use | Current status | Required screening |
+|---|---|---|---|
+| SFT-General-Japanese-60K | Broad Japanese instruction-following and response-format foundation | Candidate only; not downloaded | Source/revision and license; language quality; prompt/answer duplication; prompt-family split leakage; filter low-quality and unsafe rows |
+| JaMathCoT | Japanese mathematical reasoning and worked problem examples | Candidate only; not downloaded | License; independently verify final answers; separate solution text from tool traces; prevent near-duplicate problem leakage |
+| Japanese Function Calling Trial | Japanese tool-selection and structured-argument examples | Candidate only; not downloaded | Confirm exact schema and provenance; inspect unsafe/unavailable tool calls; map only compatible actions into the DC-M01 allowlist; keep tool observations separate from model-generated proposals |
+
+No external candidate above is a substitute for DC-M01-specific calculator, typed-memory, MemoryComputeSpace, or verification traces. Those must be generated from the actual local tool contracts and independently checked.
+
+## First local implementation batch (2026-11-15)
+
+- Generator: `python -m src.ai.native.tool_demo_dataset --output-dir data/curriculum/tool_demos_v1`.
+- Output: 32 synthetic samples across 18 scenarios; train/valid/test = 23/6/3.
+- Task families: 17 tool-selection samples and 15 result-interpretation samples.
+- Actual host functions used: `safe_calculate`, read-only `WorkbenchReadOnlyTools` over `MemoryWorkbench`, and `MemoryComputeSpace.path_search/verify_path`.
+- Includes calculator success and division-by-zero failure, confirmed and unverified typed memory, bounded graph path success/incomplete evidence, an untrusted-memory instruction case, and a no-tool-needed example.
+- Tool selection and result interpretation are separate samples. Tool outputs are metadata/observations, not part of the model's action proposal target.
+- Manifest records source hashes and dataset SHA-256. The candidate is not promoted and active `data/train.jsonl` / `data/valid.jsonl` are unchanged.
+- This first batch does not yet cover memory edit/forget, external web-result trust, or the full recommended 180-example candidate batch.
+
+## Current local candidate v2 (2026-11-15)
+
+- Generator: `python -m src.ai.native.tool_demo_dataset --output-dir data/curriculum/tool_demos_v2`.
+- 120 synthetic candidate rows: 41 tool-selection, 39 tool-result interpretation, and 40 typed-memory lifecycle interpretation.
+- Split: train 83 / valid 22 / test 15; complete `template_family` groups are held out, so a template cannot cross splits.
+- SHA-256: `91a1d42ccf35cb61590bea0295503b4eb7b36a7a488a703b7f1bdbc4c00f7e77` (hash includes split names and each split's exact bytes, as recorded by the manifest).
+- The 40 lifecycle examples use actual host-side Workbench store/retrieve/edit/forget behavior and independent checks for exact identity, freshness, conflicts, stale writes, reference guards and corrections. The model sees host observations only; mutation tools remain unexposed.
+- `data/train.jsonl` and `data/valid.jsonl` remain unchanged; v2 is `candidate_only` and has not been trained or promoted.
+- The next recommended local batch remains outstanding: 40 synthetic web-result evaluation examples, 30 structured-output examples, and 30 explicit numerical wrong-draft/correction examples. No external web data is needed for the synthetic web-result tests.
+- Full suite after v2: 1,382 tests passed, 7 skipped, 0 failures. Ruff is unavailable in the current Termux Python environment.
+
+## External candidate source review — 2026-11-15
+
+No external dataset rows were downloaded or merged during this review. These remain candidates until an immutable source revision, license chain, sample audit, deduplication and independent answer checks are completed.
+
+### `OysterCoreAI/SFT-General-Japanese-60K`
+
+- Repository: https://huggingface.co/datasets/OysterCoreAI/SFT-General-Japanese-60K
+- Card reports 60,000 Japanese two-turn `user`/`assistant` rows, a single `train` split, 12 UTF-8 JSONL shards (5,000 each) and an equivalent Parquet file.
+- Published license: Apache-2.0. The card asks downstream users to retain `LICENSE`, `ATTRIBUTION.md` and row-level provenance.
+- It is a filtered derivative of `llm-jp/magpie-sft-v1.0`; the card records upstream revision `main`, a source SHA-256, and per-row upstream IDs/license. The repository page showed seven commits, but the current branch revision was not pinned to an immutable commit in this review.
+- Quality controls listed include exact/near-duplicate filtering, prompt SimHash, template repetition and safety/recency checks. The card also exposes quality scores, but this is not equivalent to independent human fact verification. There is no published validation/test split.
+- Decision: promising for broad Japanese language/style coverage only after pinning a commit, auditing the attribution files, checking source overlap, and creating our own template-family holdout. Do not use it as a source of verified facts.
+
+### `ao1neko/JaMathCoT`
+
+- Repository: https://huggingface.co/datasets/ao1neko/JaMathCoT
+- Card reports 24,460 Japanese mathematical word problems with step-by-step solutions; Arrow format, one `train` split.
+- Published license: CC BY 4.0. The card states that source documents came from FineWeb-2 Edu Japanese and LLM-jp Corpus v4 (Japanese Wikipedia). Those upstream sources retain their own third-party rights and require a separate license/provenance review.
+- Construction uses LLM-jp-4.1-33B-thinking; records were kept when the generated Japanese CoT final answer matched a generated Python result. Only integer final answers are included.
+- The card explicitly says the data is automatically filtered and not fully human-verified. Agreement between two generated paths does not prove every intermediate reasoning step is correct.
+- Decision: useful as a small, independently re-solved math candidate, not a verified reasoning source. Audit source licenses and answer accuracy before acquisition; exclude long CoT from the TinyCharGRU action-policy corpus unless a separate objective justifies it.
+
+### `springofwindslabs/function-calling-ja-trial`
+
+- Repository: https://huggingface.co/datasets/springofwindslabs/function-calling-ja-trial
+- Card reports 50 rows in JSONL, Apache-2.0, with a public trial file. The repository page showed 18 commits and a visible latest short commit `4c9dac2`; obtain the full immutable revision before any reproducible import.
+- Each row contains tool definitions plus a two-message user/assistant trajectory whose assistant message is strict JSON. The README describes schema validation and a seven-point rubric, but the published example shape is single-shot; it does not itself establish that external tool results are correct.
+- Tool names and schemas are not DC-M01's allowlist (the displayed example uses Stripe). Any reuse would require schema conversion, tool-name filtering, action-safety review and a fresh validator pass.
+- The README advertises paid 1,000-row and 2,300+ row packages. No paid material was acquired or authorized.
+- Decision: use the public trial as a schema/reference candidate only. Do not train directly on its tool names or treat its validation claims as proof of execution correctness.
+
+### Secondary math candidate: `elyza/JaMARD`
+
+- Repository: https://huggingface.co/datasets/elyza/JaMARD
+- Card reports a Japanese math dataset with 46,167 train, 6,582 validation and 6,971 test rows, under MIT. It describes Japanese solutions generated from translated PRM800K/GSM8K seed questions and automatically filtered by matching final answers against original gold answers.
+- The card's usage example requires `trust_remote_code=True`; inspect that code before loading. Translation quality and upstream source rights still need review, and the final-answer check does not prove every reasoning step.
+- Decision: retain as a comparison candidate against JaMathCoT; do not silently substitute it or import it yet.
+
+### Acquisition gate
+
+1. Pin an immutable commit and retain the source license/attribution files.
+2. Inspect the complete data schema and a stratified sample, including malformed, duplicate and adversarial rows.
+3. Check overlap against current train/valid/test and synthetic demonstrations before splitting.
+4. Independently verify numerical answers and tool-call schema/action compatibility.
+5. Keep external data in a separate candidate corpus; never merge it into active splits automatically.

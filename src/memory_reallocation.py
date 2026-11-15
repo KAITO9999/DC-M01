@@ -21,8 +21,8 @@ class MemoryReallocationController:
     actions must be labelled as ``policy`` rather than misrepresented as model-led.
     """
 
-    ALLOWED_ACTIONS: ClassVar[set[str]] = {"inspect_state", "reconfigure_layout", "write_slot", "clear_scratch"}
-    WRITABLE_SLOTS: ClassVar[set[str]] = {"context", "plan", "scratch", "metadata", "history"}
+    ALLOWED_ACTIONS: ClassVar[set[str]] = {"inspect_state", "reconfigure_layout", "write_slot", "clear_scratch", "clear_model_scratch"}
+    WRITABLE_SLOTS: ClassVar[set[str]] = {"context", "plan", "scratch", "model_scratch", "metadata", "history"}
     MAX_VALUE_BYTES = 16_384
 
     def __init__(self, workspace: MemoryWorkspace, audit_path: str | Path):
@@ -120,14 +120,17 @@ class MemoryReallocationController:
                 raise ValueError("slot value exceeds the 16 KiB limit")
             self.workspace.write(key, value)
             result = {"status": "ok", "key": key, "value_bytes": len(encoded.encode("utf-8"))}
+        elif kind == "clear_model_scratch":
+            result = {
+                "status": "ok",
+                "scratch_cleared": self.workspace.clear_slot("model_scratch"),
+                "slot": "model_scratch",
+            }
         else:  # clear_scratch: preserve prompt, answer, context, and all other slots.
-            self.workspace.slots = [
-                None if item is not None and item.get("key") == "scratch" else item
-                for item in self.workspace.slots
-            ]
+            cleared = self.workspace.clear_slot("scratch")
             self.workspace.reset_count += 1
             result = {"status": "ok", "reset_count": self.workspace.reset_count,
-                      "scratch_cleared": True}
+                      "scratch_cleared": cleared}
         self._audit({
             "actor": actor, "action": kind, "before": before, "result": result,
             "justification": action.get("justification"),

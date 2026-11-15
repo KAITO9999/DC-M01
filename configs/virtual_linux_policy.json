@@ -1,6 +1,4 @@
 {
-  "schema_version": 1,
-  "mode": "allowlist",
   "allowlist": [
     "pwd",
     "ls",
@@ -15,13 +13,16 @@
   ],
   "denylist": [
     "ash",
+    "awk",
     "bash",
     "busybox",
     "chmod",
     "chown",
     "chroot",
     "cmd",
+    "cp",
     "curl",
+    "cut",
     "dash",
     "dd",
     "doas",
@@ -39,6 +40,7 @@
     "mv",
     "nc",
     "netcat",
+    "npm",
     "passwd",
     "pgrep",
     "pidof",
@@ -53,17 +55,34 @@
     "rmdir",
     "runuser",
     "scp",
+    "sed",
     "settings",
     "sftp",
     "sh",
+    "sort",
     "ssh",
     "su",
     "sudo",
     "telnet",
     "top",
+    "tr",
     "umount",
+    "uniq",
     "wget",
     "zsh"
+  ],
+  "execution_enabled": true,
+  "input_languages": [
+    "C",
+    "C++",
+    "Rust",
+    "Shell",
+    "Python",
+    "Java",
+    "JavaScript",
+    "TypeScript",
+    "WebGPU/WGSL",
+    "mcaddon"
   ],
   "known_commands": [
     "awk",
@@ -98,20 +117,27 @@
     "uniq",
     "wc"
   ],
-  "input_languages": [
-    "C",
-    "C++",
-    "Rust",
-    "Shell",
-    "Python",
-    "Java",
-    "JavaScript",
-    "TypeScript",
-    "WebGPU/WGSL",
-    "mcaddon"
-  ],
-  "execution_enabled": false,
-  "os_sandbox_status": "unverified",
+  "mode": "allowlist",
   "network_mode": "readonly_search_only",
+  "os_sandbox_status": "not_used",
+  "permissions": {
+    "compiler.execute": false,
+    "device.inspect": true,
+    "filesystem.read": true,
+    "filesystem.write": true,
+    "memory.inspect": true,
+    "model.inspect": true,
+    "network.http": false,
+    "network.search": true,
+    "package.install": false,
+    "process.execute": false
+  },
+  "resource_limits": {
+    "max_file_size_mb": 64,
+    "max_open_files": 64,
+    "max_output_bytes": 32768,
+    "max_runtime_seconds": 15
+  },
+  "schema_version": 2,
   "workspace_root": "workspace/virtual_linux"
 }
