@@ -169,7 +169,7 @@ internal class LiteRTNpuSidecar(
                     .put("error", if (!deviceSupported) "device is not supported by the bundled NPU provider" else "NPU runtime libraries are not installed in this APK")
                     .toString()
             }
-            val accelerators = getEnvironment().availableAccelerators
+            val accelerators = getEnvironment().getAvailableAccelerators()
             JSONObject()
                 .put("backend", "LiteRT")
                 .put("requested_accelerator", "NPU")
@@ -251,7 +251,7 @@ internal class LiteRTNpuSidecar(
         }
 
         val runtime = getEnvironment()
-        if (!runtime.availableAccelerators.contains(Accelerator.NPU)) {
+        if (!runtime.getAvailableAccelerators().contains(Accelerator.NPU)) {
             throw IllegalStateException("LiteRT does not expose an NPU backend; vendor runtime libraries may be unavailable")
         }
 
