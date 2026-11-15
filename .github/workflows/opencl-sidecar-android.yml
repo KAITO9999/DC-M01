@@ -118,7 +118,7 @@ jobs:
           mkdir -p artifacts
           cp "$apk" artifacts/dcm01-local-accelerators-debug.apk
           python3 ../../scripts/create_litert_smoke_model.py --output artifacts/litert-smoke-add.tflite
-          sha256sum artifacts/dcm01-local-accelerators-debug.apk artifacts/litert-smoke-add.tflite > artifacts/SHA256SUMS
+          (cd artifacts && sha256sum dcm01-local-accelerators-debug.apk litert-smoke-add.tflite > SHA256SUMS)
           {
             echo "Build variant: debug"
             echo "Application ID: org.dcm01.openclsidecar"
