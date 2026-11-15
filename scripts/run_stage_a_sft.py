@@ -13,6 +13,8 @@ from collections.abc import Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 DEFAULT_CONFIG = ROOT / "configs/experiments/stage_a_code_only_v2.json"
 DEFAULT_INIT_CHECKPOINT = ROOT / "learning/jobs/train-20261115-020835-b737456c/checkpoints/dc_m01_tiny.pt"
 DEFAULT_RUN_DIR = ROOT / "learning/experiments/stage_a_code_only_v2_adaptive_20261116"
