@@ -8,9 +8,11 @@ on:
       - "src/foundations/compute/qualcomm_npu_runtime.py"
       - "scripts/accelerator_*.py"
       - "scripts/prepare_qualcomm_npu_runtime.py"
+      - "scripts/create_litert_smoke_model.py"
       - "tests/test_litert_npu_sidecar.py"
       - "tests/test_qualcomm_npu_runtime.py"
       - "tests/test_accelerator_benchmark.py"
+      - "tests/test_litert_smoke_model.py"
       - ".github/workflows/opencl-sidecar-android.yml"
   pull_request:
     paths:
@@ -19,6 +21,8 @@ on:
       - "src/foundations/compute/qualcomm_npu_runtime.py"
       - "scripts/accelerator_*.py"
       - "scripts/prepare_qualcomm_npu_runtime.py"
+      - "scripts/create_litert_smoke_model.py"
+      - "tests/test_litert_smoke_model.py"
       - "tests/test_litert_npu_sidecar.py"
       - "tests/test_qualcomm_npu_runtime.py"
       - "tests/test_accelerator_benchmark.py"
@@ -40,8 +44,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install pinned Python test dependency
-        run: python3 -m pip install --disable-pip-version-check "numpy==2.2.6"
+      - name: Install pinned Python test dependencies
+        run: python3 -m pip install --disable-pip-version-check "numpy==2.2.6" "flatbuffers==25.12.19" "tflite==2.18.0"
 
       - name: Run Python accelerator and QAIRT archive tests
         run: |
@@ -49,8 +53,10 @@ jobs:
           python3 -m unittest \
             tests.test_litert_npu_sidecar \
             tests.test_qualcomm_npu_runtime \
-            tests.test_accelerator_benchmark -v
+            tests.test_accelerator_benchmark \
+            tests.test_litert_smoke_model -v
           python3 -m compileall -q \
+            scripts/create_litert_smoke_model.py \
             src/foundations/compute/litert_npu_sidecar.py \
             src/foundations/compute/qualcomm_npu_runtime.py \
             scripts/accelerator_probe.py \
@@ -111,7 +117,8 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree "$apk" AndroidManifest.xml | grep -F "libOpenCL.so"
           mkdir -p artifacts
           cp "$apk" artifacts/dcm01-local-accelerators-debug.apk
-          sha256sum artifacts/dcm01-local-accelerators-debug.apk > artifacts/SHA256SUMS
+          python3 ../../scripts/create_litert_smoke_model.py --output artifacts/litert-smoke-add.tflite
+          sha256sum artifacts/dcm01-local-accelerators-debug.apk artifacts/litert-smoke-add.tflite > artifacts/SHA256SUMS
           {
             echo "Build variant: debug"
             echo "Application ID: org.dcm01.openclsidecar"
@@ -122,6 +129,7 @@ jobs:
             echo "LiteRT GPU plugin: 2.3.2"
             echo "LiteRT Qualcomm NPU plugin: 2.3.2"
             echo "Qualcomm QAIRT runtime: user-imported; not bundled in APK"
+            echo "TFLite smoke model: ADD, float32 input/output [1,2]"
             java --version 2>&1 | head -n 1
             gradle --version | grep -m 1 '^Gradle '
           } > artifacts/BUILD-METADATA.txt
@@ -129,7 +137,7 @@ jobs:
       - name: Upload installable debug APK
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
-          name: dcm01-local-accelerators-debug
+          name: dcm01-local-accelerators-debug-and-smoke-model
           path: android/opencl-sidecar/artifacts/*
           if-no-files-found: error
           retention-days: 14

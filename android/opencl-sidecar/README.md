@@ -22,7 +22,7 @@ The workflow runs:
 - `lintDebug`.
 - `assembleDebug`.
 
-The APK contains the LiteRT core, GPU plugin and Qualcomm NPU plugin. It does **not** contain the five QAIRT runtime libraries; those remain user-supplied and are not committed to Git.
+The APK contains the LiteRT core, GPU plugin and Qualcomm NPU plugin. It does **not** contain the five QAIRT runtime libraries; those remain user-supplied and are not committed to Git. The same CI artifact also contains `litert-smoke-add.tflite`, a synthetic one-input float32 ADD model (`output = input + input`) for checking explicit NPU/GPU/CPU execution without using trained weights.
 
 ## Qualcomm NPU runtime import
 
@@ -84,6 +84,17 @@ A packaged GPU plugin is a runtime candidate, not proof that every model is supp
 ## NPU / GPU / CPU inference
 
 The Python client accepts a TFLite model (maximum 8 MiB) and one flattened float32 input tensor (maximum 1,048,576 elements). The model must have exactly one float32 input; the sidecar returns the first output tensor.
+
+For the first physical smoke test, download `litert-smoke-add.tflite` from the GitHub Actions artifact alongside the APK. It has one `[1, 2]` float32 input/output and computes `output = input + input`. After importing QAIRT and starting the sidecar service, run:
+
+```bash
+python scripts/accelerator_probe.py
+python scripts/accelerator_benchmark.py \
+  --model "$HOME/storage/downloads/litert-smoke-add.tflite" \
+  --input-elements 2 --iterations 30 --warmup 5
+```
+
+The benchmark requests each backend explicitly and compares outputs; it does not fall back from NPU/GPU to CPU. This verifies the transport and one-op accelerator path, not DC-M01 model quality or sustained performance. Use `--profile-npu` for an additional Qualcomm OPTRACE run.
 
 ```python
 from src.foundations.compute.litert_npu_sidecar import LiteRTNpuSidecarClient
