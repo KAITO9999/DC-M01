@@ -19,6 +19,7 @@ class HNetLiteTests(unittest.TestCase):
             vocab_size=self.tokenizer.vocab_size,
             embedding_dim=16,
             hidden_dim=24,
+            boundary_threshold=0.27,
             boundary_target_density=0.18,
         )
         self.model.eval()
