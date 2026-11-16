@@ -823,7 +823,7 @@ def create_session(*, settings: dict[str, Any], root: str | Path = ROOT) -> Nati
         runtime,
         backend=backend,
         route=route,
-        model_id=str(settings.get("model_id", "tiny-char-gru")),
+        model_id=str(settings.get("model_id", "hnet-byte-gru" if is_hnet_model else "tiny-char-gru")),
         checkpoint_path=checkpoint_path,
         tokenizer=tokenizer,
         budget_settings=budget_settings,
@@ -838,11 +838,23 @@ def create_session(*, settings: dict[str, Any], root: str | Path = ROOT) -> Nati
     )
     session.integration_contract = ModelIntegrationContract(
         provider_id="tinychargru",
-        model_family="native_character_gru",
+        model_family="native_hnet_byte_gru" if is_hnet_model else "native_character_gru",
         memory_route="dc_m_native_memory_first_or_model_native",
-        state_ownership="dc_m_owned_gru_hidden_state_and_checkpoint",
-        training_route="native_sft_and_correction_driven_online_update",
-        inference_backends=("cpu", "vulkan_tinychargru"),
-        capabilities=(*DCM_SHARED_HOST_CAPABILITIES, "native_model_state", "native_checkpoint", "native_sft", "online_correction"),
+        state_ownership=(
+            "dc_m_owned_hierarchical_hnet_state_and_checkpoint"
+            if is_hnet_model else "dc_m_owned_gru_hidden_state_and_checkpoint"
+        ),
+        training_route=(
+            "hnet_byte_candidate_training_and_online_correction"
+            if is_hnet_model else "native_sft_and_correction_driven_online_update"
+        ),
+        inference_backends=("cpu",) if is_hnet_model else ("cpu", "vulkan_tinychargru"),
+        capabilities=(
+            *DCM_SHARED_HOST_CAPABILITIES,
+            "native_model_state",
+            "native_checkpoint",
+            "hnet_byte_training" if is_hnet_model else "native_sft",
+            "online_correction",
+        ),
     ).to_dict()
     return session
