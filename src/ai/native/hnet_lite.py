@@ -260,13 +260,19 @@ class HNetLite(nn.Module):
         decoded, _ = self.gru(decoded_input)
         logits = self.output(decoded)
 
-        valid_steps = mask[:, 1:].to(probabilities.dtype)
-        if valid_steps.numel() and bool(valid_steps.any().item()):
-            density = (probabilities[:, 1:] * valid_steps).sum() / valid_steps.sum()
-            auxiliary_loss = (density - self.boundary_target_density).square()
-        else:
-            auxiliary_loss = probabilities.sum() * 0.0
-        auxiliary_loss = auxiliary_loss * self.boundary_aux_coefficient
+        valid = mask.to(probabilities.dtype)
+        valid_count = valid.sum().clamp_min(1.0)
+        selected_fraction = (boundary_mask.to(probabilities.dtype) * valid).sum() / valid_count
+        mean_boundary_probability = (probabilities * valid).sum() / valid_count
+        downsampling_target = 1.0 / self.boundary_target_density
+        ratio_loss = (downsampling_target / (downsampling_target - 1.0)) * (
+            (downsampling_target - 1.0)
+            * selected_fraction
+            * mean_boundary_probability
+            + (1.0 - selected_fraction)
+            * (1.0 - mean_boundary_probability)
+        )
+        auxiliary_loss = ratio_loss * self.boundary_aux_coefficient
         total_tokens = int(mask.sum().item())
         total_chunks = int(chunk_lengths.sum().item())
         compression_ratio = total_tokens / max(total_chunks, 1)
