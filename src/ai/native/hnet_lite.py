@@ -33,10 +33,24 @@ class HNetLiteState:
     previous_local: torch.Tensor | None
     upper_hidden: torch.Tensor | None
     last_chunk_output: torch.Tensor | None
-    dechunk_hidden: torch.Tensor | None
+    dechunk_value: torch.Tensor | None
     decoder_hidden: torch.Tensor | None
     token_count: int = 0
     chunk_count: int = 0
+
+
+class _StraightThroughOne(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, value: torch.Tensor) -> torch.Tensor:
+        return torch.ones_like(value)
+
+    @staticmethod
+    def backward(ctx, gradient: torch.Tensor) -> tuple[torch.Tensor]:
+        return (gradient,)
+
+
+def _straight_through_one(value: torch.Tensor) -> torch.Tensor:
+    return _StraightThroughOne.apply(value)
 
 
 class DynamicBoundaryRouter(nn.Module):
@@ -89,7 +103,13 @@ class DynamicBoundaryRouter(nn.Module):
 
 
 class HNetLite(nn.Module):
-    """Compact hierarchical byte model with explicit streaming state."""
+    """Byte-level H-Net adaptation using one shared recurrent core.
+
+    The shared GRU is reused for the local encoder, compressed main sequence,
+    and full-resolution decoder. Chunk boundaries are content-dependent; the
+    dechunk path is the causal EMA used by upstream H-Net rather than a second
+    learned recurrent network. This keeps DC-M's single-GRU invariant.
+    """
 
     def __init__(
         self,
@@ -97,7 +117,7 @@ class HNetLite(nn.Module):
         embedding_dim: int = 48,
         hidden_dim: int = 64,
         *,
-        boundary_threshold: float = 0.27,
+        boundary_threshold: float = 0.5,
         boundary_target_density: float = 0.18,
         boundary_aux_coefficient: float = 0.05,
     ):
@@ -117,13 +137,15 @@ class HNetLite(nn.Module):
         self.boundary_aux_coefficient = float(boundary_aux_coefficient)
 
         self.embedding = nn.Embedding(vocab_size, embedding_dim, padding_idx=PAD_ID)
-        self.encoder_gru = nn.GRU(embedding_dim, hidden_dim, batch_first=True)
+        self.input_projection = (
+            nn.Identity() if embedding_dim == hidden_dim
+            else nn.Linear(embedding_dim, hidden_dim, bias=False)
+        )
+        # Exactly one recurrent parameter set is shared across all H-Net stages.
+        self.gru = nn.GRU(hidden_dim, hidden_dim, batch_first=True)
         self.router = DynamicBoundaryRouter(hidden_dim, threshold=boundary_threshold)
-        self.upper_gru = nn.GRU(hidden_dim, hidden_dim, batch_first=True)
-        # A small recurrent dechunker replaces the upstream Mamba2 scan kernel.
-        # It remains causal and is also executable one token at a time on CPU.
-        self.dechunk_gru = nn.GRU(hidden_dim + 1, hidden_dim, batch_first=True)
-        self.decoder_gru = nn.GRU(hidden_dim * 2, hidden_dim, batch_first=True)
+        self.residual_proj = nn.Linear(hidden_dim, hidden_dim, bias=False)
+        nn.init.zeros_(self.residual_proj.weight)
         self.output = nn.Linear(hidden_dim, vocab_size)
 
     @staticmethod
@@ -136,24 +158,65 @@ class HNetLite(nn.Module):
             if attention_mask.dtype != torch.bool:
                 raise TypeError("attention_mask must be torch.bool")
             mask = attention_mask
-        if not bool(mask[:, 0].all().item()):
+        if input_ids.shape[1] < 1 or not bool(mask[:, 0].all().item()):
             raise ValueError("every sequence must begin with a non-padding token")
         if bool((mask.sum(dim=1) < 1).any().item()):
             raise ValueError("empty sequences are not supported")
         return mask
 
     def _collect_chunks(
-        self, hidden_states: torch.Tensor, boundary_mask: torch.Tensor
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        self,
+        hidden_states: torch.Tensor,
+        boundary_mask: torch.Tensor,
+        boundary_probabilities: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         batch, _length, hidden = hidden_states.shape
-        indices = [torch.nonzero(boundary_mask[row], as_tuple=False).flatten() for row in range(batch)]
-        lengths = torch.tensor([item.numel() for item in indices], device=hidden_states.device, dtype=torch.long)
+        positions = [
+            torch.nonzero(boundary_mask[row], as_tuple=False).flatten()
+            for row in range(batch)
+        ]
+        lengths = torch.tensor(
+            [item.numel() for item in positions],
+            device=hidden_states.device,
+            dtype=torch.long,
+        )
         max_chunks = int(lengths.max().item())
         chunks = hidden_states.new_zeros((batch, max_chunks, hidden))
-        for row, positions in enumerate(indices):
-            chunks[row, :positions.numel()] = hidden_states[row].index_select(0, positions)
+        chunk_probabilities = boundary_probabilities.new_zeros((batch, max_chunks))
+        for row, indices in enumerate(positions):
+            count = int(indices.numel())
+            chunks[row, :count] = hidden_states[row].index_select(0, indices)
+            chunk_probabilities[row, :count] = boundary_probabilities[row].index_select(0, indices)
         chunk_index = boundary_mask.long().cumsum(dim=1).sub(1).clamp_min(0)
-        return chunks, lengths, chunk_index
+        return chunks, lengths, chunk_index, chunk_probabilities
+
+    @staticmethod
+    def _ema_dechunk(
+        chunk_states: torch.Tensor,
+        chunk_lengths: torch.Tensor,
+        chunk_probabilities: torch.Tensor,
+    ) -> torch.Tensor:
+        """Apply H-Net's causal EMA over selected chunks, preserving gradients."""
+        rows = []
+        batch, max_chunks, hidden = chunk_states.shape
+        for row in range(batch):
+            count = int(chunk_lengths[row].item())
+            value = chunk_states.new_zeros((hidden,))
+            outputs = []
+            for index in range(count):
+                probability = chunk_probabilities[row, index].float().clamp(1e-4, 1.0 - 1e-4)
+                current = chunk_states[row, index]
+                value = probability.to(current.dtype) * current + (
+                    1.0 - probability.to(current.dtype)
+                ) * value
+                outputs.append(value)
+            if count < max_chunks:
+                outputs.extend(
+                    chunk_states.new_zeros((hidden,))
+                    for _ in range(max_chunks - count)
+                )
+            rows.append(torch.stack(outputs, dim=0))
+        return torch.stack(rows, dim=0)
 
     def forward(
         self,
@@ -169,21 +232,29 @@ class HNetLite(nn.Module):
             raise ValueError("input_ids contains values outside the byte vocabulary")
         mask = self._normalize_mask(input_ids, attention_mask)
 
-        embedded = self.embedding(input_ids)
-        local, _ = self.encoder_gru(embedded)
+        embedded = self.input_projection(self.embedding(input_ids))
+        local, _ = self.gru(embedded)
         probabilities, boundary_mask = self.router(local, mask)
-        chunks, chunk_lengths, chunk_index = self._collect_chunks(local, boundary_mask)
-        chunk_states, _ = self.upper_gru(chunks)
+        chunks, chunk_lengths, chunk_index, chunk_probabilities = self._collect_chunks(
+            local, boundary_mask, probabilities
+        )
+        chunk_states, _ = self.gru(chunks)
+        dechunked_chunks = self._ema_dechunk(
+            chunk_states, chunk_lengths, chunk_probabilities
+        )
         expanded = torch.gather(
-            chunk_states,
+            dechunked_chunks,
             dim=1,
             index=chunk_index.unsqueeze(-1).expand(-1, -1, self.hidden_dim),
         )
-        # Only committed boundaries update the dechunker's boundary channel.
-        boundary_signal = probabilities * boundary_mask.to(probabilities.dtype)
-        dechunk_input = torch.cat((expanded, boundary_signal.unsqueeze(-1)), dim=-1)
-        dechunked, _ = self.dechunk_gru(dechunk_input)
-        decoded, _ = self.decoder_gru(torch.cat((local, dechunked), dim=-1))
+        selected_probabilities = torch.where(
+            boundary_mask, probabilities, 1.0 - probabilities
+        )
+        dechunked = expanded * _straight_through_one(
+            selected_probabilities.unsqueeze(-1)
+        )
+        decoded_input = dechunked + self.residual_proj(local)
+        decoded, _ = self.gru(decoded_input)
         logits = self.output(decoded)
 
         valid_steps = mask[:, 1:].to(probabilities.dtype)
@@ -210,7 +281,7 @@ class HNetLite(nn.Module):
         input_ids: torch.Tensor,
         state: HNetLiteState | None = None,
     ) -> tuple[torch.Tensor, HNetLiteState]:
-        """One-token causal path. Currently supports one stream (batch size 1)."""
+        """One-token causal path; batch size one, with independent stage states."""
         if not isinstance(input_ids, torch.Tensor) or input_ids.dtype != torch.long:
             raise TypeError("input_ids must be a torch.long tensor")
         if input_ids.ndim == 1:
@@ -220,9 +291,9 @@ class HNetLite(nn.Module):
         if bool((input_ids < 0).any().item()) or bool((input_ids >= self.vocab_size).any().item()):
             raise ValueError("input_ids contains values outside the byte vocabulary")
 
-        local, encoder_hidden = self.encoder_gru(
-            self.embedding(input_ids),
-            None if state is None else state.encoder_hidden,
+        embedded = self.input_projection(self.embedding(input_ids))
+        local, encoder_hidden = self.gru(
+            embedded, None if state is None else state.encoder_hidden
         )
         current_local = local[:, 0, :]
         previous_local = None if state is None else state.previous_local
@@ -231,23 +302,32 @@ class HNetLite(nn.Module):
 
         upper_hidden = None if state is None else state.upper_hidden
         last_chunk_output = None if state is None else state.last_chunk_output
+        dechunk_value = None if state is None else state.dechunk_value
         chunk_count = 0 if state is None else state.chunk_count
         if boundary_flag:
-            chunk_output, upper_hidden = self.upper_gru(local, upper_hidden)
+            chunk_output, upper_hidden = self.gru(
+                current_local.unsqueeze(1), upper_hidden
+            )
             last_chunk_output = chunk_output
+            current_probability = probability.view(1, 1, 1).to(chunk_output.dtype)
+            previous_value = (
+                torch.zeros_like(chunk_output)
+                if dechunk_value is None else dechunk_value
+            )
+            dechunk_value = (
+                current_probability * chunk_output
+                + (1.0 - current_probability) * previous_value
+            )
             chunk_count += 1
-        elif last_chunk_output is None:
+        elif last_chunk_output is None or dechunk_value is None:
             raise RuntimeError("the first stream token must establish a chunk")
-        boundary_signal = probability if boundary_flag else probability.new_zeros(probability.shape)
-        dechunk_input = torch.cat(
-            (last_chunk_output, boundary_signal.view(1, 1, 1)), dim=-1
+
+        selected_probability = probability if boundary_flag else 1.0 - probability
+        decoded_input = dechunk_value + self.residual_proj(current_local).unsqueeze(1)
+        decoded_input = decoded_input * _straight_through_one(
+            selected_probability.view(1, 1, 1)
         )
-        dechunk_hidden = None if state is None else state.dechunk_hidden
-        dechunked, dechunk_hidden = self.dechunk_gru(
-            dechunk_input, dechunk_hidden
-        )
-        decoded_input = torch.cat((local, dechunked), dim=-1)
-        decoded, decoder_hidden = self.decoder_gru(
+        decoded, decoder_hidden = self.gru(
             decoded_input,
             None if state is None else state.decoder_hidden,
         )
@@ -257,7 +337,7 @@ class HNetLite(nn.Module):
             previous_local=current_local,
             upper_hidden=upper_hidden,
             last_chunk_output=last_chunk_output,
-            dechunk_hidden=dechunk_hidden,
+            dechunk_value=dechunk_value,
             decoder_hidden=decoder_hidden,
             token_count=(0 if state is None else state.token_count) + 1,
             chunk_count=chunk_count,
