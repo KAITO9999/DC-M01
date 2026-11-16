@@ -51,7 +51,9 @@
 ### 1.5 Internal representation / output projection
 
 - DC-Mの共有基盤は、内部状態と外部表示を分離する。事実・意図・仮説・観測・予測・検証・証拠・依存関係・状態遷移は、型付きcanonical stateと参照関係として保持する。
-- H-Netは可変解像度の系列表現・階層圧縮の参考とする。細部→局所チャンク→意味/作業フレーム→全体状態の抽象度を扱うが、H-Netのtoken/byte chunkingをTaskTree・証拠グラフ・ツール権限へそのまま適用しない。
+- **H-NetをDC-Mの主テキスト/コード系列経路に採用する。** 固定Tokenizer→LM→Detokenizerを、Byte-level入力・学習可能なDynamic Chunking・階層処理・Byte出力を一体化した経路へ置き換える。DC-M実装は単一共有GRUをEncoder/Main/Decoderで再利用し、Router/Chunk/causal EMA Dechunkを組み合わせる。これは公式H-NetのMamba2構成をそのまま移植するものではなく、H-Netの階層/動的分割原理を共有GRUへ適用した実装である。
+- ByteTokenizerはUTF-8文字列と256 Byte IDの可逆codec（4 special + 256 byte）としてのみ残す。Char/HybridByte/BPE/Unigramは主経路から外し、旧checkpoint互換・比較用途に限定する。文字列↔Byte変換はhost境界で自動処理し、モデル内部に別の文字入力経路を並立させない。
+- H-Netの系列chunkingはTaskTree・証拠グラフ・ツール権限へそのまま適用しない。これらは既存のtyped canonical stateとhost contractを維持する。
 - Markdown / JSON / tool-call schema / CLI / dashboardはcanonical stateから生成するprojectionとする。projectionや要約は元情報を上書きせず、source / evidence / uncertainty / verification / versionを追跡可能にする。
 - 画像・音声・幾何等のpayloadは各modality adapterで保持し、すべてをtext/byte列へ変換することを目的化しない。Native H-Netの潜在系列圧縮と、外部provider向けのprompt/context圧縮は別レイヤーとする。
 - Tool permission、host approval、quota、TaskTreeの状態遷移、integrity、restore/rollbackは明示的なhost contractとして残す。学習済みの抽象表現・表示層で安全境界を代替しない。
@@ -82,6 +84,24 @@
 | PIM/NPUを先に主経路へ | CPU reference・placement contract・実機probeの後段 | 現在の実行環境でNPU dispatchやPIM実機を検証できない |
 
 ## 3. 全体実装順序
+
+### P-1 — H-Net byte sequence path replacement
+
+**目的:** 既存の固定語彙Tokenizer群をNativeテキスト/コード主経路から外し、H-NetのDynamic ChunkingによるByte-level階層系列処理へ置き換える。P0/P1のcheckpoint・学習・評価へ進む前に、モデル構造と入出力契約を固定する。
+
+実装契約:
+
+1. Host境界で文字列をUTF-8 Byte列へ可逆変換し、モデル内部は4 special ID + 256 Byte IDのみを使用する。出力はByte列からUTF-8文字列へ復元する。Char/HybridByte/BPE/Unigramを同じモデル内の並行入力経路として残さない。
+2. H-NetのEncoder → learned boundary routing → Chunk → Main → causal EMA Dechunk → Decoder → Byte logitsを実装する。境界は隣接状態の内容依存判定とし、未来tokenを参照しない。
+3. DC-Mの単一共有GRU方針を維持し、Encoder/Main/Decoderで同一GRUパラメータを再利用する。公式H-NetのMamba2 scanは必須依存にせず、同じ因果EMA式をCPU/PyTorchで検証可能な形にする。
+4. Batch forwardと1-byte streaming stepの出力一致、未来token非干渉、UTF-8 round-trip、router gradient、1 GRUのみの構造をテストする。
+5. Checkpointにarchitecture/version/tokenizer metadataを記録し、旧TinyCharGRU checkpointを新構造へ暗黙ロードしない。旧checkpointは保持し、新H-Net checkpointはcandidateとして生成する。
+6. Native providerはarchitecture metadataで旧TinyCharGRUとH-Net candidateを明示dispatchする。H-Netの階層stateを旧単一GRU state bridgeと偽って接続しない。現段階のH-Net推論はCPU経路とし、Vulkan GRU adapterへ誤dispatchしない。
+7. H-Net candidateの訓練・独立評価・明示promotionが完了するまでは、既存active checkpointを上書きしない。
+
+完了条件: H-Net構造/Byte codec/provider dispatchのfocused testsが通過し、checkpoint schemaと旧checkpoint拒否が検証される。active checkpoint promotionは独立評価とrollback gateの後段で行う。既存P0/P1の安全・dataset・resume gateは緩和しない。
+
+現状: HNetLiteの旧実験実装は複数GRUとGRU dechunkerを持ち、Active Pathではなかった。現在は共有GRUとcausal EMA dechunkへ改修し、providerのversion-gated loaderを追加中。Active checkpointはまだTinyCharGRUのままであり、H-Net学習job・promotionは未実施。
 
 ### P0 — 認知操作契約・論理隔離・教育用Virtual Linux
 
