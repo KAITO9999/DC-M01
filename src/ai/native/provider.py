@@ -1,4 +1,4 @@
-"""TinyCharGRU provider factory; no service-loop or learning-worker ownership here."""
+"""Native model provider factory; no service-loop or learning-worker ownership here."""
 from __future__ import annotations
 
 import hashlib
