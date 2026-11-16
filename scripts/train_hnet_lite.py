@@ -649,7 +649,7 @@ def train(config_path: Path, *, epochs_override: int | None = None,
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", default="configs/experiments/hnet_lite_code_warmup.json")
+    parser.add_argument("--config", default="configs/experiments/hnet_byte_stage_a_code.json")
     parser.add_argument("--epochs", type=int, default=None)
     parser.add_argument("--train-limit", type=int, default=None)
     parser.add_argument("--valid-limit", type=int, default=None)
