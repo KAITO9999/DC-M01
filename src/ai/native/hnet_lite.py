@@ -133,6 +133,9 @@ class HNetLite(nn.Module):
         self.vocab_size = vocab_size
         self.embedding_dim = embedding_dim
         self.hidden_dim = hidden_dim
+        self.attention_io_mode = False
+        self.latent_moe_enabled = False
+        self.last_generation_stop_reason: dict[str, Any] | None = None
         self.boundary_target_density = float(boundary_target_density)
         self.boundary_aux_coefficient = float(boundary_aux_coefficient)
 
@@ -354,6 +357,7 @@ class HNetLite(nn.Module):
         *,
         max_new_tokens: int = 96,
         temperature: float = 0.0,
+        state_observer: Any | None = None,
     ) -> str:
         if not isinstance(prompt, str):
             raise TypeError("prompt must be text")
@@ -368,6 +372,8 @@ class HNetLite(nn.Module):
         for token in prefix:
             current = torch.tensor([[token]], dtype=torch.long, device=device)
             logits, state = self.step(current, state)
+            if state_observer is not None and state.encoder_hidden is not None:
+                state_observer(state.encoder_hidden)
         generated: list[int] = []
         for _ in range(max_new_tokens):
             if logits is None:
@@ -381,7 +387,32 @@ class HNetLite(nn.Module):
             generated.append(next_id)
             current = torch.tensor([[next_id]], dtype=torch.long, device=device)
             logits, state = self.step(current, state)
+            if state_observer is not None and state.encoder_hidden is not None:
+                state_observer(state.encoder_hidden)
         return tokenizer.decode(generated)
+
+    @torch.no_grad()
+    def generate_cached(
+        self,
+        prompt: str,
+        tokenizer: Any,
+        *,
+        max_new_tokens: int = 96,
+        state_cache: Any | None = None,
+        state_observer: Any | None = None,
+    ) -> str:
+        """Provider-compatible streaming entry.
+
+        H-Net state is hierarchical rather than a single KV/GRU cache entry, so
+        the legacy KVStateCache is deliberately not used for this architecture.
+        """
+        del state_cache
+        return self.generate(
+            prompt,
+            tokenizer,
+            max_new_tokens=max_new_tokens,
+            state_observer=state_observer,
+        )
 
 
 def build_training_example(row: dict[str, Any], tokenizer: Any) -> dict[str, list[int]]:
