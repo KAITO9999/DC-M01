@@ -309,7 +309,7 @@ class HNetLite(nn.Module):
                 current_local.unsqueeze(1), upper_hidden
             )
             last_chunk_output = chunk_output
-            current_probability = probability.view(1, 1, 1).to(chunk_output.dtype)
+            current_probability = probability.clamp(1e-4, 1.0 - 1e-4).view(1, 1, 1).to(chunk_output.dtype)
             previous_value = (
                 torch.zeros_like(chunk_output)
                 if dechunk_value is None else dechunk_value
