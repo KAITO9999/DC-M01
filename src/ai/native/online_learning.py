@@ -13,7 +13,7 @@ from typing import Any
 import torch
 import torch.nn.functional as F
 
-from src.ai.native.model import EOS_ID, SEP_ID, CharTokenizer, TinyCharGRU
+from src.ai.native.model import EOS_ID, SEP_ID, UNK_ID, CharTokenizer, TinyCharGRU
 from src.qat import pack_model_state_dict
 from src.foundations.learning.evidence_weighting import estimate_meta_sample_weights
 from src.foundations.runtime.feature_freeze import FeatureFreezeController
@@ -57,9 +57,8 @@ class OnlineLearningController:
         prompt, correction = prompt.strip(), correction.strip()
         if not math.isfinite(learning_weight) or not 1.0 <= learning_weight <= 1.5:
             raise ValueError("learning_weight must be finite and in [1.0, 1.5]")
-        unknown = [char for char in correction if char not in self.tokenizer.char_to_id]
-        if unknown:
-            raise ValueError("correction contains characters outside the active tokenizer vocabulary")
+        if UNK_ID in self.tokenizer.encode(correction):
+            raise ValueError("correction contains text outside the active tokenizer vocabulary")
         if not self.checkpoint_path.is_file():
             raise FileNotFoundError("active checkpoint is missing")
 
@@ -71,7 +70,7 @@ class OnlineLearningController:
             replay_prompt, replay_completion = row["prompt"].strip(), row["completion"].strip()
             if not replay_prompt or not replay_completion or (replay_prompt, replay_completion) in seen:
                 continue
-            if any(char not in self.tokenizer.char_to_id for char in replay_completion):
+            if UNK_ID in self.tokenizer.encode(replay_completion):
                 continue
             seen.add((replay_prompt, replay_completion))
             examples.append({"prompt": replay_prompt, "completion": replay_completion})
@@ -107,7 +106,7 @@ class OnlineLearningController:
             key = (meta_prompt, meta_completion)
             if not meta_prompt or not meta_completion or key in meta_seen:
                 continue
-            if any(char not in self.tokenizer.char_to_id for char in meta_completion):
+            if UNK_ID in self.tokenizer.encode(meta_completion):
                 continue
             meta_seen.add(key)
             meta_examples.append({"prompt": meta_prompt, "completion": meta_completion})
