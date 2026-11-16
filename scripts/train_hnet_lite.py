@@ -268,9 +268,10 @@ def _checkpoint_payload(
     training_signature: dict[str, Any],
 ) -> dict[str, Any]:
     return {
-        "schema_version": 2,
-        "architecture": "HNetLite",
-        "architecture_note": "H-Net-inspired DC-M CPU adaptation; GRU dechunker replaces upstream Mamba2 scan",
+        "schema_version": 3,
+        "architecture": "HNetLiteSharedGRU",
+        "architecture_version": 2,
+        "architecture_note": "H-Net dynamic chunking with one shared GRU for encoder/main/decoder and causal EMA dechunking; no upstream Mamba2 dependency",
         "model_config": {
             "vocab_size": tokenizer.vocab_size,
             "embedding_dim": model.embedding_dim,
@@ -278,6 +279,8 @@ def _checkpoint_payload(
             "boundary_threshold": model.router.threshold,
             "boundary_target_density": model.boundary_target_density,
             "boundary_aux_coefficient": model.boundary_aux_coefficient,
+            "recurrent_core": "single_shared_gru",
+            "dechunk_method": "causal_ema",
         },
         "tokenizer_kind": "byte",
         "tokenizer_vocab": tokenizer.id_to_char,
@@ -401,7 +404,7 @@ def train(config_path: Path, *, epochs_override: int | None = None,
     pending_validation: dict[str, Any] | None = None
     if resume_checkpoint_path is not None:
         saved = torch.load(resume_checkpoint_path, map_location="cpu", weights_only=False)
-        if not isinstance(saved, dict) or saved.get("schema_version") != 2 or saved.get("architecture") != "HNetLite":
+        if not isinstance(saved, dict) or saved.get("schema_version") != 3 or saved.get("architecture") != "HNetLiteSharedGRU" or saved.get("architecture_version") != 2:
             raise ValueError("resume checkpoint schema or architecture is not supported")
         if saved.get("train_data_sha256") != train_hash or saved.get("valid_data_sha256") != valid_hash:
             raise ValueError("resume checkpoint dataset fingerprints do not match")
@@ -412,6 +415,8 @@ def train(config_path: Path, *, epochs_override: int | None = None,
             "boundary_threshold": model.router.threshold,
             "boundary_target_density": model.boundary_target_density,
             "boundary_aux_coefficient": model.boundary_aux_coefficient,
+            "recurrent_core": "single_shared_gru",
+            "dechunk_method": "causal_ema",
         }
         if saved.get("model_config") != expected_model_config:
             raise ValueError("resume checkpoint model configuration does not match")
@@ -431,7 +436,7 @@ def train(config_path: Path, *, epochs_override: int | None = None,
         initial = torch.load(
             initialize_from_checkpoint_path, map_location="cpu", weights_only=False,
         )
-        if not isinstance(initial, dict) or initial.get("schema_version") != 2 or initial.get("architecture") != "HNetLite":
+        if not isinstance(initial, dict) or initial.get("schema_version") != 3 or initial.get("architecture") != "HNetLiteSharedGRU" or initial.get("architecture_version") != 2:
             raise ValueError("initialization checkpoint schema or architecture is not supported")
         expected_model_config = {
             "vocab_size": tokenizer.vocab_size,
@@ -440,6 +445,8 @@ def train(config_path: Path, *, epochs_override: int | None = None,
             "boundary_threshold": model.router.threshold,
             "boundary_target_density": model.boundary_target_density,
             "boundary_aux_coefficient": model.boundary_aux_coefficient,
+            "recurrent_core": "single_shared_gru",
+            "dechunk_method": "causal_ema",
         }
         if initial.get("model_config") != expected_model_config:
             raise ValueError("initialization checkpoint model configuration does not match")
@@ -450,8 +457,8 @@ def train(config_path: Path, *, epochs_override: int | None = None,
         "schema_version": 2,
         "experiment": config.get("experiment_name", "dc-m01-hnet-lite"),
         "status": "running",
-        "architecture": "HNetLite",
-        "architecture_note": "H-Net-inspired DC-M CPU adaptation; GRU dechunker replaces upstream Mamba2 scan",
+        "architecture": "HNetLiteSharedGRU",
+        "architecture_note": "H-Net dynamic chunking with one shared GRU for encoder/main/decoder and causal EMA dechunking; no upstream Mamba2 dependency",
         "source_repository": "https://github.com/goombalab/hnet",
         "config_path": str(config_path),
         "config": config,
