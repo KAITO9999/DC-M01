@@ -40,6 +40,20 @@ class HNetLiteTests(unittest.TestCase):
         self.assertGreater(float(output.boundary_mask.float().mean()), 0.02)
         self.assertTrue(bool(torch.all(output.boundary_mask <= inputs.ne(0))))
 
+    def test_auxiliary_loss_matches_hnet_downsampling_ratio_objective(self):
+        ids = torch.tensor([self.tokenizer.encode("router ratio objective")], dtype=torch.long)
+        output = self.model(ids)
+        valid = ids.ne(0).to(output.boundary_probabilities.dtype)
+        count = valid.sum().clamp_min(1.0)
+        selected_fraction = (output.boundary_mask.to(valid.dtype) * valid).sum() / count
+        mean_probability = (output.boundary_probabilities * valid).sum() / count
+        target_n = 1.0 / self.model.boundary_target_density
+        expected = target_n / (target_n - 1.0) * (
+            (target_n - 1.0) * selected_fraction * mean_probability
+            + (1.0 - selected_fraction) * (1.0 - mean_probability)
+        ) * self.model.boundary_aux_coefficient
+        torch.testing.assert_close(output.auxiliary_loss, expected)
+
     def test_future_tokens_do_not_change_earlier_logits(self):
         first = self.tokenizer.encode("def f(x): return x + 1")
         second = list(first)
