@@ -1,0 +1,24 @@
+{
+  "experiment_name": "DC-M01-HNet-byte-stage-A-code",
+  "seed": 20261116,
+  "batch_size": 2,
+  "max_sequence_tokens": 1536,
+  "cpu_threads": 2,
+  "cpu_core_allocation_ratio": 0.75,
+  "cpu_core_distribution_ratio": 1,
+  "epochs": 2,
+  "train_data": "data/curriculum/stage_a_code_next_token/train.jsonl",
+  "valid_data": "data/curriculum/stage_a_code_next_token/valid.jsonl",
+  "output_dir": "learning/experiments/hnet_byte_stage_a_code",
+  "model": {
+    "embedding_dim": 32,
+    "hidden_dim": 64,
+    "boundary_threshold": 0.5,
+    "boundary_target_density": 0.18,
+    "boundary_aux_coefficient": 0.03
+  },
+  "optimizer": {
+    "learning_rate": 0.0005,
+    "weight_decay": 0.01
+  }
+}
