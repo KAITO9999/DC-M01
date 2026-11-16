@@ -24,7 +24,7 @@
 - 主モデルは単一共有GRUのNative TinyCharGRU。CPUを正解基準とし、GPU/NPU学習はbackward・optimizer・同期込みの実証まで採用しない。
 - Active SFT入口: `src/ai/native/train_sft.py`。
 - Job lifecycle: `src/ai/native/learning_jobs.py`。candidate checkpoint、initial snapshot、evaluation、guarded promotion/rollbackを管理する。
-- Tokenizer: Char / Byte / HybridByte と実験的byte-BPE / byte-Unigram。Tokenizer ID/vocab metadataはcheckpointへ保存される。
+- Text/code sequence path: H-Net byte-level dynamic chunking is selected as the primary architecture. ByteTokenizer remains only the reversible UTF-8 codec (4 special + 256 byte IDs); Char/HybridByte/BPE/Unigram remain legacy/compatibility paths. H-Net checkpoint architecture/tokenizer metadata is versioned; old checkpoints are not silently reinterpreted.
 - Data preparation: `scripts/prepare_stage_a_code_only_dataset.py`, `scripts/build_stage_a_code_curriculum.py`, `scripts/prepare_structured_code_answer_demos.py`, `scripts/prepare_generation_policy_demos.py`。
 - Data boundary: `learning/README.md`。train/valid/test、demonstrations、diagnostics、candidates、approvals、checkpointsは別責務。
 - Current Stage-A code-only data: 595 train / 284 validation。既存family splitはtrain 185 families / validation 61 families、family overlap 0。現状test splitは無い。
@@ -78,7 +78,7 @@ Use the current Stage-A code target as the preserved baseline. First create a gr
 2. Batch candidates: 1, 2, 4 examples; report actual completion-token batch and optimizer-step count. Do not infer equivalence from example count alone.
 3. Optimizer: retain AdamW defaults as baseline; separately test beta2/token-timescale variants only after token batch statistics are recorded.
 4. LR control: compare current reward-curve-only control against a warmup+decay schedule in a separate experiment. Exactly one component owns effective LR in each run.
-5. Tokenizer: byte, hybrid-byte, BPE and unigram variants only under identical source split, token budget, model dimensions and evaluation.
+5. Sequence architecture: compare H-Net byte path against the preserved ByteTokenizer + TinyCharGRU baseline under identical source split, byte exposure, model/update budget and evaluation. Do not continue BPE/Unigram sweeps as the primary replacement path.
 6. Objective: completion-only next-token SFT remains baseline. Compare structured target/span/identifier objectives as isolated ablations, not mixed into the baseline.
 7. Model size: preserve embedding 64 / hidden 128 as current candidate; compare smaller 32/64 and current size before any width increase.
 8. Stop criteria: use validation trend, gradient stability, token budget and thermal/resource abort. Epoch count alone is not a meaningful cross-config budget.
@@ -90,7 +90,7 @@ The sweep is not authorized to start until test split, resume equivalence, datas
 | Phase | Goal | Existing implementation | Remaining gate / next work |
 |---|---|---|---|
 | P0 | Host-owned action proposal, trace, logical Virtual Linux policy | Action decoder, strict proposal validation, pending trace, trace store, allowlist policy; execution disabled | Active checkpoint tokenizer has vocab 26 and lacks JSON protocol characters; current decoder correctly fails closed. Establish protocol-capable checkpoint path, host decision/verification integration tests, trace export eligibility and deny tests. No arbitrary process execution. |
-| P1 | Language/code curriculum Stage A–D | Curriculum definitions, family metadata, masks, manifests, SFT route | Import licensed independent corpus, freeze test split, exact resume, per-language/task-family metrics, tokenizer/objective ablations and holdout gates. No current generalization pass. |
+| P1 | Language/code curriculum Stage A–D | Curriculum definitions, family metadata, masks, manifests, SFT route | Import licensed independent corpus, freeze test split, exact resume, per-language/task-family metrics, H-Net-vs-legacy architecture/objective ablations and holdout gates. No current generalization pass. |
 | P2 | Structured visual learning through shared GRU | SceneGraph schema v2, deterministic synthetic data, rasterizer/target encoder and training/eval path | Broader unseen-seed evaluation, meaningful-scale training, image→structure→render consistency. Existing tiny smoke is not usable visual competence. |
 | P3 | Effective Neuron state bridge/checkpoint | CPU reference runtime, state snapshot and restore primitives | Native GRU hidden-state bridge, component codecs, full checkpoint manifest and end-to-end restore equivalence. |
 | P4 | Language semantics, evidence, demo snapshots | P0 trace/evidence substrate only; P4 language and demo-learning work remains at plan stage | Intent/constraint decomposition, evidence-grounded truth/suspicion evaluation, verified demo capture and retention/reward ablations. |
