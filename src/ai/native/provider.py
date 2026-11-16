@@ -14,6 +14,33 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[3]
 
 
+class _HNetOnlineLogitsAdapter:
+    """Expose HNetLite's logits to the tensor-only online-learning contract."""
+
+    def __init__(self, model: Any) -> None:
+        self.model = model
+
+    def __call__(self, input_ids):
+        return self.model(input_ids).logits
+
+    def parameters(self, *args, **kwargs):
+        return self.model.parameters(*args, **kwargs)
+
+    def state_dict(self, *args, **kwargs):
+        return self.model.state_dict(*args, **kwargs)
+
+    def load_state_dict(self, state_dict, *args, **kwargs):
+        return self.model.load_state_dict(state_dict, *args, **kwargs)
+
+    def train(self, mode: bool = True):
+        self.model.train(mode)
+        return self
+
+    def eval(self):
+        self.model.eval()
+        return self
+
+
 class NativeProviderSession:
     def __init__(
         self,
@@ -361,7 +388,7 @@ def create_session(*, settings: dict[str, Any], root: str | Path = ROOT) -> Nati
     from src.adaptive_core import KVStateCache
     from src.agent_runtime import PersistentAgentRuntime
     from src.ai.native.effective_neuron_bridge import NativeMemoryStateBridge
-    from src.ai.native.model import CharTokenizer, TinyCharGRU
+    from src.ai.native.model import ByteTokenizer, CharTokenizer, TinyCharGRU
     from src.ai.native.online_learning import OnlineLearningController
     from src.canonical_weights import CanonicalWeightStore
     from src.foundations.compute.effective_neuron_runtime import EffectiveNeuronRuntime
@@ -383,14 +410,42 @@ def create_session(*, settings: dict[str, Any], root: str | Path = ROOT) -> Nati
             "TinyCharGRU checkpoint is missing; run dc-m train first"
         )
     checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
-    tokenizer = CharTokenizer.from_vocab(checkpoint["tokenizer_vocab"])
-    model = TinyCharGRU(**checkpoint["model_config"])
-    model.load_state_dict(checkpoint["model_state_dict"])
+    is_hnet_model = checkpoint.get("architecture") == "HNetLiteSharedGRU"
+    if is_hnet_model:
+        from src.ai.native.hnet_lite import HNetLite
+
+        if (checkpoint.get("schema_version") != 3
+                or checkpoint.get("architecture_version") != 2
+                or checkpoint.get("tokenizer_kind") != "byte"):
+            raise ValueError("active H-Net checkpoint schema/architecture/tokenizer is incompatible")
+        tokenizer = ByteTokenizer()
+        if checkpoint.get("tokenizer_vocab") != tokenizer.id_to_char:
+            raise ValueError("active H-Net checkpoint must use the canonical 260-entry byte vocabulary")
+        raw_config = checkpoint.get("model_config", {})
+        if (raw_config.get("recurrent_core") != "single_shared_gru"
+                or raw_config.get("dechunk_method") != "causal_ema"):
+            raise ValueError("active H-Net checkpoint does not match the shared-GRU/EMA architecture")
+        model = HNetLite(
+            vocab_size=int(raw_config["vocab_size"]),
+            embedding_dim=int(raw_config["embedding_dim"]),
+            hidden_dim=int(raw_config["hidden_dim"]),
+            boundary_threshold=float(raw_config["boundary_threshold"]),
+            boundary_target_density=float(raw_config["boundary_target_density"]),
+            boundary_aux_coefficient=float(raw_config["boundary_aux_coefficient"]),
+        )
+    else:
+        tokenizer = CharTokenizer.from_vocab(checkpoint["tokenizer_vocab"])
+        model = TinyCharGRU(**checkpoint["model_config"])
+    model.load_state_dict(checkpoint["model_state_dict"], strict=True)
     model.eval()
     torch.set_num_threads(cpu_threads)
+    # H-Net's state is hierarchical (encoder/main/dechunk/decoder); the
+    # TinyCharGRU-only bridge must not mislabel its encoder state as the full state.
     native_memory_bridge = (
-        NativeMemoryStateBridge(model, EffectiveNeuronRuntime(model.gru.hidden_size))
-        if not model.attention_io_mode else None
+        None if is_hnet_model else (
+            NativeMemoryStateBridge(model, EffectiveNeuronRuntime(model.gru.hidden_size))
+            if not model.attention_io_mode else None
+        )
     )
 
     budget_settings = ContextBudgetSettings.from_mapping(
@@ -417,7 +472,8 @@ def create_session(*, settings: dict[str, Any], root: str | Path = ROOT) -> Nati
         return prepared["handoff_text"]
 
     canonical_store = CanonicalWeightStore(
-        model, model_id=settings.get("model_id", "tiny-char-gru")
+        model,
+        model_id=settings.get("model_id", "hnet-byte-gru" if is_hnet_model else "tiny-char-gru"),
     )
     cache = KVStateCache(capacity=64)
     detected = detect_backends(run_compute_probe=True)
@@ -427,7 +483,16 @@ def create_session(*, settings: dict[str, Any], root: str | Path = ROOT) -> Nati
         checkpoint.get("model_config", {}).get("latent_moe_enabled", False)
     )
 
-    if latent_moe_enabled and configured in {"GPU", "DC_GPU"}:
+    if is_hnet_model and configured in {"GPU", "DC_GPU", "NPU"}:
+        # H-Net requires routing, chunk compaction and EMA dechunking; the
+        # current Vulkan GRU/NPU adapters execute none of those operations.
+        backend = "DC_CPU" if memory_first else "CPU"
+        print(
+            "H-Net architecture is not supported by the current GRU accelerator adapters; using CPU.",
+            file=sys.stderr,
+            flush=True,
+        )
+    elif latent_moe_enabled and configured in {"GPU", "DC_GPU"}:
         # The current Vulkan GRU adapter does not execute the learned expert router.
         backend = "DC_CPU" if memory_first else "CPU"
         print(
@@ -505,7 +570,7 @@ def create_session(*, settings: dict[str, Any], root: str | Path = ROOT) -> Nati
     if isinstance(configured_batch_size, bool) or not isinstance(configured_batch_size, int):
         configured_batch_size = 8
     configured_batch_size = max(1, min(128, configured_batch_size))
-    if backend in {"GPU", "DC_GPU"} and not model.attention_io_mode and not latent_moe_enabled and draft_tokens <= 128:
+    if backend in {"GPU", "DC_GPU"} and not is_hnet_model and not model.attention_io_mode and not latent_moe_enabled and draft_tokens <= 128:
         try:
             from src.vulkan_gru_batch_backend import (
                 generate_batch as vulkan_generate_batch,
@@ -543,7 +608,8 @@ def create_session(*, settings: dict[str, Any], root: str | Path = ROOT) -> Nati
     if memory_action_requested and not memory_action_supported:
         print("モデル語彙がメモリアクション形式に非対応のため、モデル主導メモリ操作を無効化しました。", file=sys.stderr, flush=True)
 
-    online_learner = OnlineLearningController(model, tokenizer, checkpoint_path)
+    online_model = _HNetOnlineLogitsAdapter(model) if is_hnet_model else model
+    online_learner = OnlineLearningController(online_model, tokenizer, checkpoint_path)
     runtime = PersistentAgentRuntime(
         infer,
         infer_batch=infer_batch,
