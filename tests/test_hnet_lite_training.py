@@ -96,6 +96,12 @@ class HNetLiteTrainingTests(unittest.TestCase):
             self.assertTrue(stopped["cpu_affinity_restored"])
             self.assertTrue(checkpoint.is_file())
             saved = torch.load(checkpoint, map_location="cpu", weights_only=False)
+            self.assertEqual(saved["schema_version"], 3)
+            self.assertEqual(saved["architecture"], "HNetLiteSharedGRU")
+            self.assertEqual(saved["architecture_version"], 2)
+            self.assertEqual(saved["tokenizer_kind"], "byte")
+            self.assertEqual(saved["model_config"]["recurrent_core"], "single_shared_gru")
+            self.assertEqual(saved["model_config"]["dechunk_method"], "causal_ema")
             self.assertTrue(saved["validation_pending"])
             self.assertEqual(saved["epoch"], 1)
 
