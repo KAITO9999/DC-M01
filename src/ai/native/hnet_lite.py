@@ -323,9 +323,11 @@ class HNetLite(nn.Module):
             raise RuntimeError("the first stream token must establish a chunk")
 
         selected_probability = probability if boundary_flag else 1.0 - probability
-        decoded_input = dechunk_value + self.residual_proj(current_local).unsqueeze(1)
-        decoded_input = decoded_input * _straight_through_one(
-            selected_probability.view(1, 1, 1)
+        decoded_input = (
+            dechunk_value * _straight_through_one(
+                selected_probability.view(1, 1, 1)
+            )
+            + self.residual_proj(current_local).unsqueeze(1)
         )
         decoded, decoder_hidden = self.gru(
             decoded_input,
