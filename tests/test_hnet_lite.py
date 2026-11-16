@@ -67,7 +67,16 @@ class HNetLiteTests(unittest.TestCase):
         torch.testing.assert_close(full, streamed, rtol=1e-5, atol=1e-6)
         self.assertIsInstance(state, HNetLiteState)
 
-    def test_router_and_hierarchy_receive_gradients(self):
+    def test_hnet_uses_one_shared_gru_for_encoder_main_and_decoder(self):
+        gru_modules = [module for module in self.model.modules() if isinstance(module, torch.nn.GRU)]
+        self.assertEqual(len(gru_modules), 1)
+        self.assertIs(gru_modules[0], self.model.gru)
+        self.assertFalse(hasattr(self.model, "encoder_gru"))
+        self.assertFalse(hasattr(self.model, "upper_gru"))
+        self.assertFalse(hasattr(self.model, "dechunk_gru"))
+        self.assertFalse(hasattr(self.model, "decoder_gru"))
+
+    def test_router_and_shared_hierarchy_receive_gradients(self):
         ids = torch.tensor([self.tokenizer.encode("fn add(a, b) { a + b }")], dtype=torch.long)
         output = self.model(ids)
         loss = torch.nn.functional.cross_entropy(
@@ -77,8 +86,8 @@ class HNetLiteTests(unittest.TestCase):
         loss.backward()
         self.assertIsNotNone(self.model.router.q_proj.weight.grad)
         self.assertIsNotNone(self.model.router.k_proj.weight.grad)
-        self.assertIsNotNone(self.model.upper_gru.weight_ih_l0.grad)
-        self.assertIsNotNone(self.model.dechunk_gru.weight_ih_l0.grad)
+        self.assertIsNotNone(self.model.gru.weight_ih_l0.grad)
+        self.assertIsNotNone(self.model.residual_proj.weight.grad)
 
     def test_training_example_masks_prompt_and_trains_completion_eos(self):
         row = build_training_example(
