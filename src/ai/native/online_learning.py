@@ -1,7 +1,8 @@
-"""Conservative, correction-driven online fine-tuning for the active TinyCharGRU.
+"""Conservative, correction-driven online fine-tuning for native sequence models.
 
 This is supervised online adaptation from an explicit user correction, not
-self-generated truth or autonomous general-purpose learning.
+self-generated truth or autonomous general-purpose learning. H-Net models are
+passed through a logits adapter so the same verified update contract applies.
 """
 from __future__ import annotations
 
