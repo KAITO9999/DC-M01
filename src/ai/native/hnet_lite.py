@@ -86,7 +86,7 @@ class DynamicBoundaryRouter(nn.Module):
             )
         probabilities[:, 0] = 1.0
         probabilities = probabilities * attention_mask.to(probabilities.dtype)
-        boundary_mask = (probabilities > self.threshold) & attention_mask
+        boundary_mask = (probabilities >= self.threshold) & attention_mask
         boundary_mask[:, 0] = attention_mask[:, 0]
         return probabilities, boundary_mask
 
@@ -99,7 +99,7 @@ class DynamicBoundaryRouter(nn.Module):
             probability = current.new_ones((current.shape[0],))
         else:
             probability = self._probability(previous, current)
-        return probability, probability > self.threshold
+        return probability, probability >= self.threshold
 
 
 class HNetLite(nn.Module):
