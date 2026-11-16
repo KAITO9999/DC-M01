@@ -58,53 +58,27 @@ levels were used and why. Do not hard-code six passes as a universal pipeline.
 
 ## Tokenizer implementation status
 
-- Existing Char, Byte and HybridByte paths remain supported.
-- New experimental Byte-BPE and byte-fallback unigram implementations are added.
-- IDs 0..259 retain the existing PAD/EOS/SEP/UNK + 256-byte layout.
-- Learned subword entries are appended after the byte base.
-- BPE merge order and unigram piece scores are encoded in vocabulary marker entries,
-  allowing current `CharTokenizer.from_vocab` checkpoint-loading call sites to restore
-  the new tokenizer without requiring a second sidecar file.
-- New BPE/Unigram experiments start at vocabulary size 512; 1024/2048 are later
-  comparisons, not assumptions about the optimum.
-- Existing character/hybrid checkpoints are not silently reinterpreted as BPE or
-  Unigram checkpoints. A fresh byte-subword checkpoint or a separately tested
-  migration is required.
+The selected primary text/code path is H-Net-style byte-level dynamic chunking. It replaces the fixed tokenizer → language model → detokenizer pipeline with one end-to-end learned sequence model.
 
-The current unigram implementation uses substring-frequency estimates and Viterbi
-segmentation. It is a lightweight unigram-probability baseline, not SentencePiece's
-full EM/subword-regularization implementation. The current BPE implementation is a
-deterministic byte-level merge trainer. Neither should be described as SentencePiece
-parity.
+- Host-side input/output conversion uses UTF-8. The model receives only 4 special IDs plus 256 byte IDs; ByteTokenizer is a reversible codec, not a learned segmentation algorithm.
+- Dynamic boundary routing learns content-dependent chunk boundaries from adjacent local states. The model processes selected chunk representatives at a shorter sequence length, then uses causal EMA dechunking and a decoder to restore byte-resolution logits.
+- DC-M's current implementation reuses one shared GRU parameter set for Encoder/Main/Decoder. It is a DC-M-specific H-Net adaptation, not a line-for-line port of the upstream Mamba2 implementation.
+- Char/HybridByte/BPE/Unigram remain only for legacy checkpoint compatibility and controlled historical comparisons. They are not parallel primary paths and should not be selected for new Native text/code checkpoints.
+- Checkpoint metadata identifies `HNetLiteSharedGRU`, schema version 3, architecture version 2, canonical byte vocabulary, shared-GRU core, and causal EMA dechunk method. Legacy checkpoints are never silently reinterpreted.
+- The existing active TinyCharGRU checkpoint remains unchanged until an H-Net candidate is trained, independently evaluated, and explicitly promoted.
+- H-Net hierarchical state is not equivalent to the old single-GRU hidden state. The legacy Effective Neuron state bridge is not enabled for H-Net until a full hierarchical-state snapshot/restore contract exists.
 
-Manual token candidates remain a separate approval channel. Approved pieces that
-occur in the training split are now passed into Char/Byte/Hybrid, BPE and Unigram
-tokenizer construction. BPE treats them as longest-match added pieces (or reuses an
-identical learned merge); Unigram prioritizes them as forced vocabulary candidates.
-Candidates absent from the training split remain unused. A resumed tokenizer does
-not silently absorb newly approved pieces; changing its vocabulary requires an
-explicit vocabulary extension and checkpoint transfer.
+## H-Net replacement and evaluation
 
-## Fair tokenizer experiment pair
+The primary implementation task is to complete the H-Net byte path before starting new tokenizer sweeps or substantive model training.
 
-Two candidate configs use the same Stage-A data, model dimensions, seed, batch size,
-epoch budget and evaluation settings:
-
-- `configs/experiments/stage_a_code_only_v2_bpe.json`
-- `configs/experiments/stage_a_code_only_v2_unigram.json`
-
-Both use a 512-token vocabulary ceiling. Do not launch both training jobs into the
-same checkpoint directory concurrently. Give each run a unique checkpoint directory.
-
-Evaluate more than token-level loss:
-
-- sequence length / fertility and byte coverage;
-- exact UTF-8 round-trip and unseen Unicode handling;
-- validation loss and equal-compute learning progress;
-- code syntax/compile/run success;
-- Japanese text and mixed Japanese/code behavior;
-- generation quality and consistency;
-- memory, vocabulary parameter count and wall-clock tokenizer cost.
+1. Verify UTF-8 byte round-trip, including Japanese, mixed Japanese/code, control characters and unseen Unicode.
+2. Verify causal behavior: future bytes cannot change earlier logits or previously committed chunk boundaries.
+3. Verify batch/streaming parity and explicit per-stream hierarchical state.
+4. Verify router gradients, boundary-density behavior, chunk compression statistics and finite gradients.
+5. Compare H-Net against the preserved ByteTokenizer + TinyCharGRU baseline under equal source families, byte exposure, model/update budgets and independent holdout evaluation.
+6. Report byte-normalized loss, code task correctness, syntax/compile/run outcomes, generation consistency, memory, wall-clock latency, and compression ratio. Do not treat compression ratio alone as model quality.
+7. Keep all candidate checkpoints isolated. No active checkpoint promotion until independent evaluation and rollback gates pass.
 
 ## Learning-memory organization
 
