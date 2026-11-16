@@ -6,7 +6,15 @@
 
 Status: runtime-path inventory refreshed 2026-11-10; architecture priority clarified 2026-11-13. `configs/runtime.json` currently selects `qwen35-memory` as the external resident-provider route, while `tinychargru` remains registered as the native provider/fallback. This records configuration/provider wiring, not proof that the Qwen process is currently running or can freshly start with the present missing mmproj file.
 
-**Target native-model architecture:** the main development path is one DC-M-owned GRU core shared by text, code, and visual modalities through adapters, as specified in `docs/2026-11-11_gru-native-multimodal-rebuild-plan.md`. Qwen/llama.cpp is a lower-priority external reference/teacher/comparison route, not the architecture that the native model must become. Current implementation gaps and phase ordering: `docs/2026-11-13_design-implementation-reconciliation.md`.
+**Target native-model architecture:** the main development path is one DC-M-owned GRU core shared by text, code, and visual modalities through adapters. The text/code sequence path uses H-Net-style byte-level dynamic chunking around that same shared GRU: local encoder → learned boundaries/chunking → compressed main sequence → causal EMA dechunk → decoder → byte logits. The implementation reuses one GRU parameter set for Encoder/Main/Decoder; it is a DC-M adaptation, not a line-for-line port of upstream Mamba2 H-Net. Qwen/llama.cpp is a lower-priority external reference/teacher/comparison route, not the architecture that the native model must become. Current implementation gaps and phase ordering: `docs/2026-11-13_design-implementation-reconciliation.md`.
+
+## H-Net byte path transition (2026-11-16)
+
+- H-Net is the selected primary text/code sequence architecture. ByteTokenizer is only the reversible UTF-8 boundary codec (4 special IDs + 256 byte IDs); Char/HybridByte/BPE/Unigram remain legacy/compatibility or comparison implementations, not parallel primary input paths.
+- Versioned candidate architecture: `HNetLiteSharedGRU` schema 3 / architecture version 2, with one shared GRU, content-dependent boundary routing, chunk compaction, causal EMA dechunking, and byte output.
+- The native provider has an explicit architecture-metadata dispatch path for this candidate. H-Net uses CPU until an H-Net-aware accelerator implementation is independently verified; the TinyCharGRU Vulkan path must not be used for H-Net.
+- The current active checkpoint `checkpoints/dc_m01_tiny.pt` remains the legacy TinyCharGRU checkpoint until an H-Net candidate is trained, evaluated, and explicitly promoted. No checkpoint is silently reinterpreted or overwritten by architecture replacement.
+- H-Net's hierarchical runtime state is not represented by the legacy single-GRU Effective Neuron bridge. That bridge remains disabled for H-Net until a full hierarchical-state bridge/restore contract is implemented.
 
 ## Primary entry
 
@@ -54,7 +62,7 @@ The current Stage-A target is an experimental 64-dimension embedding / 128-dimen
 Required runtime components for the current TinyCharGRU-backed resident service:
 
 1. src/agent_runtime.py — thin resident entry/configuration layer. Provider-neutral socket/service lifecycle is owned by src/core_runtime/supervisor.py; it does not start the self-reflection worker.
-2. `src/ai/native/model.py` — current `TinyCharGRU` and character tokenizer. This is the replaceable model-specific component, not the intended model-independent core.
+2. `src/ai/native/model.py` — legacy `TinyCharGRU` and tokenizer compatibility path; `src/ai/native/hnet_lite.py` — H-Net byte sequence model selected for the new text/code path. These are replaceable model-specific components, not the model-independent host core.
 3. `src/adaptive_core.py` — current recurrent state cache / state support used by the model path.
 4. `src/self_memory.py` and `src/memory_store.py` — logical workspace and persisted snapshots/state.
 5. `src/memory_reasoning.py` and `src/memory_compute.py` — typed memory graph, operations, prompt/context handling.
