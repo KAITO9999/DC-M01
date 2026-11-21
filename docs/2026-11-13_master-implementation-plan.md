@@ -665,3 +665,32 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
 
 既存SFT CLIは存在するが、既定feature-freezeではmodel.student_training/model.weight_mutationが凍結されている。候補学習専用の別profileを追加し、そのprocessだけで明示的にDCM01_FEATURE_FREEZE_PATHを指定すればSFT smoke runを開始できる。既定feature-freezeは変更せず、model.student_promotion/agent.autonomous_toolsは凍結維持。今回の変更だけで統合学習全体が開始可能になったとは扱わない。duration telemetry、assigned occupancyのpeer-slot/KV/メモリ/ストレージ経路への接続、独立Evaluator、4-way architecture ablation、checkpoint rollbackを確認してから統合学習へ進む。既定config・checkpoint・tokenizer・optimizer・production promotionは本変更では変更しない。
 
+## 2026-11-21 P1-NCM candidate learning foundation update
+
+### Implemented and CI-verified
+
+- NCM JSONL corpus gate validates text, family/source IDs, license and provenance; rejects exact-text duplicates and pairwise train/valid/test family, source and text overlap; emits split hashes and corpus fingerprint.
+- Candidate codec: multiscale residual-VQ encoder/decoder with nested level dropout, reconstruction and quantization/commitment objectives.
+- Candidate generator: one shared GRU core with level-conditioned readouts; within-level parallel and sequential position modes are separate candidates. Corrupted discrete codes are conditioning inputs; clean codes remain targets. Mask/replace corruption is seeded and replayable.
+- Training entry: separate codec and generator phases; generator requires the frozen codec; atomic per-step checkpoint, optimizer/RNG/sampler resume, immutable code revision, corpus/config identity checks, max-step interruption and candidate-only output.
+- Candidate configs: configs/experiments/ncm/shared_gru_candidate.json and shared_gru_sequential_candidate.json.
+- Tests: tests/test_ncm_data.py, tests/test_ncm_models.py, tests/test_ncm_training.py.
+- CI run 44904783108 at code commit fd6b9ca218ea891d187d35b0bb8fd4178c030f5c passed both NCM CPU tests and the focused curve/peer-slot/state tests. This includes source-leakage rejection and exact generator interrupted-resume equivalence.
+- Stateful attainment control separately implements one-shot terminal success reward, plateau decay, regression penalty, observation idempotency and persistent high-water reserve; tests are in tests/test_attainment_feedback.py.
+
+### Added curriculum proposal
+
+The NCM plan now includes word-unit → local-span → mixed-resolution supervision and an independently evaluated answer-visible/answer-hidden mixture. Low per-family success increases answer-visible scaffolding; higher success shifts exposure toward answer-hidden examples. A non-zero answer-hidden floor is retained. The ratio is to be tuned by ablation, not treated as a paper-proven constant. The proposal is documented in docs/2026-11-15_ncm-semantic-tokenizer-integration.md and indexed in learning/README.md. It is not yet wired into the training runner.
+
+### Remaining before real NCM learning
+
+1. Select the NCM corpus scope and obtain compatible sources. Current data/train.jsonl and data/valid.jsonl are small numeric-response smoke data, not a general text corpus. The Stage-A code corpus has its own restricted provenance/license caveat and is not silently reusable for general NCM.
+2. Build curated NCM train/valid/test and evaluator-only sidecars; review source-level licenses; produce source/family-disjoint manifests.
+3. Run matched Byte vs BPE codec baselines and inspect codebook usage/collapse, reconstruction, per-level retention and end-to-end costs.
+4. Train the codec candidate, freeze only a passing version, then compare parallel vs sequential shared-GRU generator candidates under equal data/compute budgets.
+5. Keep fixed discrete corruption and replayable traces as the first baseline. Model-controlled noise/scale/stop policy and foreground/background exploration are later stages after verified action/outcome traces exist.
+6. H-Net Byte/BPE segmentation and NCM↔H-Net interoperability remain a P4 research subtrack after independent baselines; they do not block the first NCM codec/generator run.
+7. The answer-visibility/word-local curriculum requires a separate data transform, tests and ablation before it can be enabled.
+
+No real NCM corpus was acquired, no NCM training job was launched, no codec/generator was selected, and no candidate was promoted. P1-NCM is now implementation-ready at the pipeline level, but data-ready and model-quality-ready gates remain open.
+
