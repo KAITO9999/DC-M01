@@ -4,7 +4,7 @@ Date: 2026-11-11
 
 ## Goal
 
-Adopt Shizuku-Duplex-style asynchronous interaction without loading a second language model, and use Next-Concept Modeling (NCM) as an inference-path improvement rather than a persistent concept-memory subsystem.
+Record the Shizuku-Duplex-style asynchronous interaction and the initial NCM-inspired inference-path experiment without loading a second language model. The `NCMInferencePath` described here is a heuristic runtime refinement adapter, not the complete learned NCM architecture. The later P1-NCM codec/generator learning route is specified separately in `docs/2026-11-15_ncm-semantic-tokenizer-integration.md`.
 
 ## Runtime architecture
 
