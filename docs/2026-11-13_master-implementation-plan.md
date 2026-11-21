@@ -318,12 +318,12 @@ P0 Common action contract / trace / logical Virtual Linux policy
  └── P2 Visual structured learning (shared GRU)
        └── P3 Effective Neuron ↔ Native state bridge
              └── P4 Natural language / semantic decomposition / demo snapshots
-                   ├── P1-NCM adopted hierarchy (only after its gate)
-                   └── H-Net Byte/BPE segmentation and NCM interoperability
-                         └── P5 Dynamic activation / MoE ablation
-                               └── DC-M v1.0 whole-project completion gate
-                                     └── P6 Physical placement / backend / OS isolation
-                                           └── P7 Integrated evaluation / release
+                   └── P5 Dynamic activation / MoE ablation
+                         └── DC-M v1.0 whole-project completion gate
+                               └── P6 Physical placement / backend / OS isolation
+                                     └── P7 Integrated evaluation / release
+
+P1-NCM is a separate early-learning branch; only an adopted, versioned candidate may be consumed by P4. H-Net Byte/BPE segmentation and NCM↔H-Net interoperability are non-blocking P4 research subtracks, not prerequisites for P5 or the overall phase chain.
 ~~~
 
 P2のSceneGraph・synthetic curriculumはP0/P1の完了を待たず並行開発できる。P1-NCMはP1共通のdata/holdout/reproducibility gateを満たした後、P1 code curriculumと並行してcandidate学習できる。P4のsemantic pathはNCM採用済みhierarchyを任意に利用できるが、未通過のNCM candidateを必須依存にしない。P4のsnapshot learningはP3のstate bridgeとP0のverified traceを依存とする。P0の論理Virtual Linux policyと実際の任意コード実行は別段階であり、後者はP6のOS isolationと90% benchmarkの両方に依存する。
