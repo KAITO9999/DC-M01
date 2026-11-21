@@ -1,5 +1,7 @@
 # DC-M01 Agent Training Plan — 2026-10-30
 
+> **Historical / superseded (2026-11-21):** This is a 2026-10-30 planning snapshot. Its runtime status, metrics and next-step ordering are not current. Current architecture authority: `docs/core_design_philosophy.md`; current project order: `docs/2026-11-13_master-implementation-plan.md`; current runtime state: `docs/ACTIVE_PATH.md`. Retained for the original bounded-agent and host-interpreter design notes.
+
 ## Current verified state
 
 - `start` completes training/backend initialization without automatically invoking the inference health test. Use `npx DC-M health [CPU|GPU|NPU|AUTO] [1..10]` separately.
