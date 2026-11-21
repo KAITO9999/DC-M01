@@ -397,3 +397,12 @@ H-Net's learned hierarchical chunking is a sequence representation/computation m
 - modality-specific image/video decoding.
 
 The preferred cross-system contract is therefore: canonical typed internal state -> bounded task-specific projection -> optional learned hierarchical sequence encoding at the model boundary. Keep the human/dashboard view as a projection of the same canonical state, not as a separate source of truth. This contract is a design boundary; broader migration is still gated on paired tests and per-hub impact review.
+
+## 2026-11-21 NCM implementation boundary and P1 integration plan
+
+- The current native inference adapter is `NCMInferencePath` in `src/ai/duplex_inference.py`; `src/ai/native/model.py:TinyCharGRU.generate_ncm()` invokes it. It selects coarse / structure / detail / verification prompt-refinement stages. It is not the learned multiscale residual-VQ tokenizer/generator.
+- `src/ai/native/semantic_learning.py` creates candidate records for whole-text prediction, observed semantics and prediction revision. This does not connect an NCM training objective to the active `train_sft.py` loss.
+- `src/ai/native/hnet_lite.py` with `scripts/train_hnet_lite.py` is a separate H-Net-inspired byte-sequence experiment; it is not the NCM codec or generator.
+- The inspected source tree contains no NCM residual codebook/codec, learned hierarchical generator, discrete corruption-policy controller or model-selected initial corrupted-state path. No NCM training run is recorded by this update.
+- The master plan now places initial NCM codec/generator learning in the P1-NCM candidate branch. H-Net Byte/BPE interoperability remains a later P4 parallel research item after separate baselines.
+- Existing tokenizers, active checkpoints, source datasets and provider selection are unchanged. Detailed design and proposed future source boundaries: `docs/2026-11-15_ncm-semantic-tokenizer-integration.md`; run artifact contract: `learning/README.md`.
