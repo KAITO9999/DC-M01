@@ -223,3 +223,14 @@ python -m src.ai.native.ncm_training generator \
 
 For bounded execution, use --max-steps N and later --resume with identical data/config/code revision. The pipeline refuses changed corpus/config/revision and writes only candidate artifacts. These are command templates, not executed runs.
 
+## 2026-11-21 P0.5 status reconciliation
+
+The build-track primitives listed above now exist and their focused tests pass:
+- PeerSlotRegistry: idle floor, host-bounded proposal lifecycle, assigned occupancy/emergency cap, typed inbox, holding cost and 1.05 attributable-failure multiplier.
+- DuplexTaskManager: slot lease, duration measurement, resource budget/usage feedback integration.
+- ToggleNotebook, TimerController and ImmutableSnapshotStore: persistence and focused state/integrity tests.
+
+Remaining P0.5 integration is narrower but material: the live DuplexTaskManager executor is still fixed-size; model-proposed slot changes are not connected to normal provider/tool-selection and host-approved executor reconfiguration; occupancy is not yet tied to concrete KV allocator and every physical RAM/SSD path; Notebook/Timer/snapshot are not yet exposed as a complete model-facing context API or learned from verified traces. Keep P0.5 partial, not complete.
+
+The NCM candidate training path is independently ready to accept a correctly scoped corpus. P0.5's remaining model-controlled dynamic execution is not required to smoke-test the codec/generator pipeline, but any NCM run on peer slots must stay within the tested fixed executor/host limits.
+
