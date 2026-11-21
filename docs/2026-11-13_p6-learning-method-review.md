@@ -163,3 +163,15 @@ Benchmarkの原文や正解コードを無断で学習用コピーへ取り込�
     repository/contentで複数のライセンスが使われていることの確認。
 11. K. Kusama et al., **Multi-SWT-Bench: A Multilingual Benchmark for Reproduction Test Generation**, 2026-09. https://arxiv.org/abs/2609.34752
     Python/Java/TypeScript/JavaScript/Rust/C/C++等の複数言語・issue/test評価候補。
+
+## 2026-11-21 parallel-slot policy learning — training order
+
+Separate implementation readiness from model-training readiness.
+
+1. **Offline prerequisites:** build trace/evaluator schemas and collect examples for task partition, merge, dependency-aware assignment and deciding when not to parallelize. This can run alongside P1 code/NCM preparation because it does not require dynamic slots.
+2. **After peer-slot build:** learn bounded add/remove and occupancy choices from ready/idle/active/draining state, memory/KV, queue wait, temperature and power.
+3. **After typed inbox build:** learn what context to insert, where to send it, when to consume it and when to expire/ignore it; preserve source/trust/evidence types.
+4. **After reward attribution:** learn additive holding-cost tradeoff and 1.05 multiplier on verified attributable failure while keeping correctness independent.
+5. **Integrated policy:** jointly learn decomposition, slot count, occupancy, inbox, wait/stop/rejoin and result integration. Compare fixed two-slot and centralized one-slot baselines at matched compute.
+
+Do not start online self-expansion training before runtime can enforce minimum two ready slots, bounded resource admission, safe drain/cancel, deterministic trace and host-owned evaluator. Offline policy/data preparation may proceed earlier.
