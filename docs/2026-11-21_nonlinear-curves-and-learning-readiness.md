@@ -6,7 +6,7 @@ This document records the first implementation slice, not a claim that the compl
 
 - Implemented in this branch: bounded nonlinear curve primitives, assigned-interval occupancy clamping, separate objective progress/regression channels, and a time-aware ResourceFeedbackController path.
 - Not yet wired: resolve_occupancy() into the peer-slot scheduler; measured duration_seconds from real training/runtime call sites; objective_progress_delta() into a trusted per-example evaluator/REINFORCE route.
-- Existing SFT remains startable through src/ai/native/train_sft.py. This does not mean combined MoE + Effective Neuron learning is ready or that training has been started.
+- The SFT code path exists, but the default feature-freeze policy blocks it. This branch adds an isolated candidate-training feature profile; no training is started. This does not mean combined MoE + Effective Neuron learning is ready.
 - No default model config, checkpoint, tokenizer, optimizer state, or production promotion policy is changed by this branch.
 
 ## 1. Pressure and duration curves
@@ -80,7 +80,7 @@ Integration limit: no trusted per-example evaluator currently feeds the default 
 
 | Route | State | What remains |
 |---|---|---|
-| Existing SFT baseline | Startable, not started by this change | Run only after user-selected dataset/config/resource preflight |
+| Existing SFT baseline | CLI exists; default policy blocks it; run-scoped candidate profile added | Use the isolated profile and smoke dataset only after preflight |
 | MoE SFT | Existing opt-in path | Repeat parameter-matched, multi-seed holdout; do not promote by toy result |
 | Effective Neuron CPU reference | Implemented | Measure on target workloads; do not claim GPU/NPU execution |
 | Threshold/topology calibration | Helpers and tests exist | Add a trace-producing offline runner and quality-gated checkpoint/rollback |
@@ -98,4 +98,18 @@ Integration limit: no trusted per-example evaluator currently feeds the default 
 5. Keep reward-shaping, resource cost, failure penalties, and host hard constraints in separate ledger fields.
 6. Only connect online policy learning after duration telemetry, assigned occupancy enforcement, evaluator provenance, holdout isolation and rollback are tested.
 
-The existing training CLI can start SFT today. The integrated learning program described above is not yet ready to start as one combined run.
+### Candidate SFT smoke command
+
+The repository default configs/feature_freeze.json still keeps model.student_training and model.weight_mutation frozen. The isolated configs/feature_freeze_candidate_training.json enables only those two flags for a process that explicitly points DCM01_FEATURE_FREEZE_PATH at that file. model.student_promotion and agent.autonomous_tools remain frozen.
+
+```bash
+DCM01_FEATURE_FREEZE_PATH=configs/feature_freeze_candidate_training.json \
+python -m src.ai.native.train_sft \
+  --config configs/experiment.json \
+  --checkpoint-dir checkpoints/candidate_sft_smoke_20261121 \
+  --logs-dir logs/candidate_sft_smoke_20261121
+```
+
+The current experiment config points to the 80/20 numeric-response random-holdout dataset and is a pipeline smoke test, not evidence of general language competence. Do not add --promote-best. The command above was documented but not executed.
+
+The integrated MoE + Effective Neuron + objective-shaped learning program is not yet ready to start as one combined run.
