@@ -100,7 +100,7 @@ def resolve_occupancy(requested: float, assigned_interval: Sequence[float], *,
                       hard_ceiling: float = 1.0,
                       emergency_ceiling: float | None = None,
                       emergency: bool = False) -> dict[str, float | bool]:
-    """Clamp normal occupancy to its assigned interval; emergency may raise cap.
+    """Clamp normal occupancy to its assigned interval; emergency may move the upper cap.
 
     The normal path deliberately does not inspect global RAM, filesystem free
     space, or storage utilization. Those signals may trigger a host emergency
@@ -117,8 +117,8 @@ def resolve_occupancy(requested: float, assigned_interval: Sequence[float], *,
         raise ValueError("assigned interval must satisfy 0 <= minimum <= maximum <= hard ceiling")
     if emergency and emergency_ceiling is not None:
         emergency_cap = _finite(emergency_ceiling, "emergency_ceiling")
-        if not upper <= emergency_cap <= hard:
-            raise ValueError("emergency ceiling must be between assigned maximum and hard ceiling")
+        if not lower <= emergency_cap <= hard:
+            raise ValueError("emergency ceiling must be between assigned minimum and hard ceiling")
         effective_upper = emergency_cap
     else:
         effective_upper = upper
