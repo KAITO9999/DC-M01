@@ -35,6 +35,11 @@ class CurvePolicyTests(unittest.TestCase):
         self.assertGreater(regression["regression_penalty"], 0)
         self.assertEqual(settled["progress_reward"], 0)
         self.assertEqual(settled["regression_penalty"], 0)
+        near_goal = objective_progress_delta(0.8, 0.9)
+        far_from_goal = objective_progress_delta(0.4, 0.5)
+        self.assertGreater(near_goal["progress_reward"], far_from_goal["progress_reward"])
+        self.assertEqual(objective_progress_delta(0.9, 1.0)["progress_reward"], 0.0)
+        self.assertEqual(objective_progress_delta(0.9, 1.0)["regression_penalty"], 0.0)
 
     def test_full_goal_has_no_repeated_reward_or_penalty(self):
         self.assertEqual(objective_progress_delta(1.0, 1.0)["progress_reward"], 0.0)
