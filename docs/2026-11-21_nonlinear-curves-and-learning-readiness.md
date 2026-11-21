@@ -51,10 +51,10 @@ This helper is implemented and unit-tested in isolation. It is not yet connected
 objective_progress_delta(previous, current) accepts independently verified, normalized objective potentials in [0,1]:
 
 - delta = current - previous
-- progress_reward = max(delta,0)^1.5
-- regression_penalty = max(-delta,0)^1.5
+- progress_reward = 0 when current = 1; otherwise max(0, current^1.5 - previous^1.5)
+- regression_penalty = max(0, (1-current)^1.5 - (1-previous)^1.5)
 
-The channels are separate. No change means 0:0. Reaching a full goal creates a progress event for the transition into the goal, but remaining at the achieved goal produces 0:0 on subsequent transitions. The function does not invent a positive terminal bonus.
+The channels are separate. The reward curve rises more strongly as the potential approaches the goal; the regression curve grows as the state moves farther away. A transition whose resulting state is full completion (current = 1) is deliberately 0:0. Task-success reward, if any, remains a separate verified signal. No change and a stable achieved goal are also 0:0. This avoids paying the shaping curve for merely remaining at the terminal state.
 
 This is deliberately nonlinear and therefore does not carry the strict policy-invariance guarantee of potential-based reward shaping. Ng, Harada and Russell's policy-invariance result requires the shaping term to retain the potential-difference form gamma*Phi(next)-Phi(current). The new helper is an objective-utility curve, not a drop-in replacement for that theorem. It must be evaluated against an unshaped control, with terminal-state handling and reward-hacking checks.
 
