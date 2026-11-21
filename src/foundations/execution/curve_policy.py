@@ -135,7 +135,7 @@ def resolve_occupancy(requested: float, assigned_interval: Sequence[float], *,
 
 def pressure_penalty(occupancy_ratio: float, elapsed_seconds: float, *,
                      weight: float = 1.0, soft_start: float = 0.35,
-                     pressure_exponent: float = 2.0,
+                     pressure_exponent: float = 1.25,
                      base_time_constant: float = 120.0,
                      high_pressure_acceleration: float = 7.0) -> dict[str, float]:
     """Combine convex occupancy severity with load-dependent duration cost."""
