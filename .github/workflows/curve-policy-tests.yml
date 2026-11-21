@@ -1,0 +1,31 @@
+name: Curve policy tests
+
+on:
+  push:
+    branches:
+      - "work/nonlinear-curves-learning-readiness-2026-11-21"
+    paths:
+      - "src/foundations/execution/curve_policy.py"
+      - "src/foundations/execution/resource_feedback.py"
+      - "tests/test_curve_policy.py"
+      - "tests/test_resource_feedback.py"
+      - ".github/workflows/curve-policy-tests.yml"
+  pull_request:
+    paths:
+      - "src/foundations/execution/curve_policy.py"
+      - "src/foundations/execution/resource_feedback.py"
+      - "tests/test_curve_policy.py"
+      - "tests/test_resource_feedback.py"
+
+jobs:
+  focused-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test curve primitives
+        run: python -m unittest discover -s tests -p "test_curve_policy.py" -v
+      - name: Test resource feedback integration
+        run: python -m unittest discover -s tests -p "test_resource_feedback.py" -v
