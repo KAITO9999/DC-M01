@@ -112,3 +112,12 @@ New tests cover:
 - NCM structure/detail stage prompts no longer contradict the runtime tool policy: bounded tools may be used when their results materially help. Verification remains model self-check, not an independent verifier.
 - The Qwen profile's image content order is image-first, followed by text, matching an upstream-reported workaround for long-text-before-image position-offset failures. A one-image MTP smoke test passed; recurrent-position warnings still appeared.
 - The normal TinyCharGRU CLI training path now creates detached candidate jobs. Worker training no longer requests `--promote-best`; promotion is a separate gated action after candidate evaluation.
+
+## 2026-11-21 clarification — runtime NCM-inspired path vs learned NCM
+
+This document describes the existing duplex runtime and heuristic inference-time refinement adapter. It is not the specification for the newly planned P1-NCM learning branch.
+
+- `NCMInferencePath` is a bounded stage planner; `generate_ncm` performs iterative prompt/context refinement through the same GRU. It does not encode a learned residual-VQ hierarchy or predict hierarchical codebooks.
+- The P1-NCM candidate branch separately learns a multiscale codec and a generator over hierarchical codes, then investigates model-directed corruption/scale control. See `docs/2026-11-15_ncm-semantic-tokenizer-integration.md`.
+- The current NCM-inspired inference adapter may remain as a baseline or fallback during the transition. It must not be renamed or described as trained NCM merely because the P1 branch is added.
+- The shared-model duplex mechanism can later host bounded foreground/background NCM candidate exploration, but this does not imply policy learning or autonomous background execution is currently connected.
