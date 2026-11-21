@@ -21,6 +21,7 @@ on:
       - "src/foundations/runtime/timer.py"
       - "src/foundations/runtime/immutable_snapshot.py"
       - "tests/test_state_primitives.py"
+      - "tests/test_duplex_peer_slot_minimal.py"
       - "configs/feature_freeze.json"
       - "configs/feature_freeze_candidate_training.json"
       - ".github/workflows/curve-policy-tests.yml"
@@ -57,5 +58,5 @@ jobs:
         run: python -m unittest discover -s tests -p "test_attainment_feedback.py" -v
       - name: Test peer-slot lifecycle and typed inbox
         run: python -m unittest discover -s tests -p "test_peer_slots.py" -v
-      - name: Test duplex peer-slot integration
-        run: python -m unittest discover -s tests -p "test_duplex_inference.py" -v
+      - name: Test duplex peer-slot lifecycle without model runtime
+        run: python -m unittest discover -s tests -p "test_duplex_peer_slot_minimal.py" -v
