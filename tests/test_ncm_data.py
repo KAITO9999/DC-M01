@@ -29,9 +29,9 @@ class NCMDataTests(unittest.TestCase):
     def test_family_and_text_disjoint_splits_are_manifested(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            train = self._write(root, "train.jsonl", [row("one", "f1"), row("two", "f2")])
-            valid = self._write(root, "valid.jsonl", [row("three", "f3")])
-            test = self._write(root, "test.jsonl", [row("four", "f4")])
+            train = self._write(root, "train.jsonl", [row("one", "f1", source="train-source"), row("two", "f2", source="train-source")])
+            valid = self._write(root, "valid.jsonl", [row("three", "f3", source="valid-source")])
+            test = self._write(root, "test.jsonl", [row("four", "f4", source="test-source")])
             splits, manifest = validate_ncm_splits(train, valid, test)
             self.assertEqual(manifest["row_counts"], {"train": 2, "valid": 1, "test": 1})
             self.assertEqual(len(manifest["corpus_fingerprint"]), 64)
@@ -40,9 +40,9 @@ class NCMDataTests(unittest.TestCase):
     def test_template_family_leakage_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            train = self._write(root, "train.jsonl", [row("train text", "same-family")])
-            valid = self._write(root, "valid.jsonl", [row("valid text", "same-family")])
-            test = self._write(root, "test.jsonl", [row("test text", "test-family")])
+            train = self._write(root, "train.jsonl", [row("train text", "same-family", source="train-source")])
+            valid = self._write(root, "valid.jsonl", [row("valid text", "same-family", source="valid-source")])
+            test = self._write(root, "test.jsonl", [row("test text", "test-family", source="test-source")])
             with self.assertRaisesRegex(ValueError, "family leakage"):
                 validate_ncm_splits(train, valid, test)
 
@@ -58,9 +58,9 @@ class NCMDataTests(unittest.TestCase):
     def test_exact_text_leakage_is_rejected_across_different_families(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            train = self._write(root, "train.jsonl", [row("same text", "f1")])
-            valid = self._write(root, "valid.jsonl", [row("same text", "f2")])
-            test = self._write(root, "test.jsonl", [row("other text", "f3")])
+            train = self._write(root, "train.jsonl", [row("same text", "f1", source="train-source")])
+            valid = self._write(root, "valid.jsonl", [row("same text", "f2", source="valid-source")])
+            test = self._write(root, "test.jsonl", [row("other text", "f3", source="test-source")])
             with self.assertRaisesRegex(ValueError, "exact text leakage"):
                 validate_ncm_splits(train, valid, test)
 
