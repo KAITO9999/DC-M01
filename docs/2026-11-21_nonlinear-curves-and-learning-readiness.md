@@ -42,7 +42,7 @@ Important integration limit: duration_seconds defaults to zero for API compatibi
 
 resolve_occupancy(requested, assigned_interval, ...) clamps the model's normal choice to the already assigned interval. Global free RAM, SSD capacity, filesystem free space, and system-wide memory pressure do not continuously resize that interval.
 
-Only an explicit host emergency path may raise the effective upper bound, and it still cannot cross the immutable hard ceiling. The helper returns the original assigned interval and whether the emergency override was used, so the trace can distinguish ordinary model choice from host intervention.
+Only an explicit host emergency path may raise or tighten the effective upper bound, and it still cannot cross the immutable hard ceiling. The helper returns the original assigned interval and whether the emergency override was used, so the trace can distinguish ordinary model choice from host intervention.
 
 This helper is implemented and unit-tested in isolation. It is not yet connected to the peer-slot/KV/memory/storage allocation runtime. Until that integration exists, it must not be described as enforcing the policy throughout DC-M.
 
