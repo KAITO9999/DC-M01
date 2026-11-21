@@ -97,6 +97,24 @@ def _restore_rng_state(state: Mapping[str, Any]) -> None:
         torch.cuda.set_rng_state_all(state["torch_cuda"])
 
 
+def _code_revision(args: argparse.Namespace) -> str:
+    value = getattr(args, "code_revision", None)
+    if not isinstance(value, str) or not value.strip() or value == "working-tree-unrecorded":
+        raise ValueError("an explicit immutable --code-revision is required for NCM training")
+    if len(value) > 128:
+        raise ValueError("code_revision must be at most 128 characters")
+    return value.strip()
+
+
+def _step_limit(args: argparse.Namespace) -> int | None:
+    value = getattr(args, "max_steps", None)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError("max_steps must be a positive integer when provided")
+    return value
+
+
 def _validate_training_options(config: Mapping[str, Any]) -> dict[str, Any]:
     value = dict(config)
     for name, default in (
@@ -170,6 +188,10 @@ def _codec_config(config: Mapping[str, Any], *, sequence_length: int) -> dict[st
     values.setdefault("nested_dropout", True)
     values.setdefault("pad_id", PAD_ID)
     values.setdefault("max_sequence_length", sequence_length)
+    if (isinstance(values["max_sequence_length"], bool)
+            or not isinstance(values["max_sequence_length"], int)
+            or values["max_sequence_length"] < sequence_length):
+        raise ValueError("codec.max_sequence_length must be >= training sequence_length")
     values["level_fractions"] = tuple(values["level_fractions"])
     return values
 
@@ -301,6 +323,8 @@ def train_codec(
 ) -> dict[str, Any]:
     splits, corpus_manifest = _load_splits(args)
     config = _validate_training_options({**dict(raw_config or {}), **vars(args).get("training_overrides", {})})
+    code_revision = _code_revision(args)
+    max_steps = _step_limit(args)
     tokenizer, tensors = _prepare_dataset(splits, config["sequence_length"])
     codec_cfg = _codec_config(raw_config or {}, sequence_length=config["sequence_length"])
     if codec_cfg["vocab_size"] != tokenizer.vocab_size:
@@ -313,6 +337,7 @@ def train_codec(
         "codec": {**codec_cfg, "level_fractions": list(codec_cfg["level_fractions"])},
         "tokenizer": byte_tokenizer_identity(),
         "corpus_fingerprint": corpus_manifest["corpus_fingerprint"],
+        "code_revision": code_revision,
         "phase": "codec",
     }
     _set_seeds(config["seed"])
@@ -364,6 +389,16 @@ def train_codec(
                     epoch=epoch, batch_cursor=cursor, permutation=permutation,
                     global_step=global_step, metrics=metrics,
                 )
+            if max_steps is not None and global_step >= max_steps:
+                _save_training_state(
+                    latest_path, phase="codec", model=codec, optimizer=optimizer,
+                    config=config_signature, corpus_manifest=corpus_manifest,
+                    epoch=epoch, batch_cursor=cursor, permutation=permutation,
+                    global_step=global_step, metrics=metrics,
+                )
+                return {"status": "interrupted", "phase": "codec",
+                        "checkpoint": str(latest_path), "global_step": global_step,
+                        "candidate_ready": False, "resumable": True}
         validation = _evaluate_codec(
             codec, tensors["valid"], batch_size=config["batch_size"], device=device
         )
@@ -384,6 +419,7 @@ def train_codec(
         "tokenizer": config_signature["tokenizer"],
         "corpus_fingerprint": corpus_manifest["corpus_fingerprint"],
         "corpus_manifest": corpus_manifest,
+        "code_revision": code_revision,
         "metrics": metrics,
         "global_step": global_step,
     })
@@ -396,6 +432,7 @@ def train_codec(
         "tokenizer": config_signature["tokenizer"],
         "corpus_fingerprint": corpus_manifest["corpus_fingerprint"],
         "corpus_manifest": corpus_manifest,
+        "code_revision": code_revision,
         "training_config": config,
         "metrics": metrics,
         "candidate_only": True,
@@ -403,7 +440,8 @@ def train_codec(
     }
     _atomic_json(output_dir / "run_manifest.json", manifest)
     return {"checkpoint": str(codec_path), "global_step": global_step, "metrics": metrics,
-            "candidate_only": True, "corpus_fingerprint": corpus_manifest["corpus_fingerprint"]}
+            "candidate_only": True, "code_revision": code_revision,
+            "corpus_fingerprint": corpus_manifest["corpus_fingerprint"]}
 
 
 def _load_frozen_codec(path: Path, *, device: torch.device):
@@ -500,6 +538,7 @@ def train_generator(
         "codec_sha256": codec_sha,
         "corpus_fingerprint": corpus_manifest["corpus_fingerprint"],
         "tokenizer": byte_tokenizer_identity(),
+        "code_revision": code_revision,
         "phase": "generator",
     }
     _set_seeds(config["seed"])
@@ -571,6 +610,18 @@ def train_generator(
                     extra={"codec_sha256": codec_sha, "last_corruption": corruption_trace,
                            "last_loss_detail": loss_detail},
                 )
+            if max_steps is not None and global_step >= max_steps:
+                _save_training_state(
+                    latest_path, phase="generator", model=generator, optimizer=optimizer,
+                    config=signature, corpus_manifest=corpus_manifest,
+                    epoch=epoch, batch_cursor=cursor, permutation=permutation,
+                    global_step=global_step, metrics=metrics,
+                    extra={"codec_sha256": codec_sha, "last_corruption": corruption_trace,
+                           "last_loss_detail": loss_detail},
+                )
+                return {"status": "interrupted", "phase": "generator",
+                        "checkpoint": str(latest_path), "global_step": global_step,
+                        "candidate_ready": False, "resumable": True}
         validation = _evaluate_generator(
             generator, codec, tensors["valid"], batch_size=config["batch_size"],
             device=device, corruption_rates=corruption_rates,
@@ -594,6 +645,8 @@ def train_generator(
         "generator_state": generator.state_dict(),
         "codec_sha256": codec_sha,
         "codec_checkpoint": str(codec_path.resolve()),
+        "codec_code_revision": codec_state["code_revision"],
+        "code_revision": code_revision,
         "corpus_fingerprint": corpus_manifest["corpus_fingerprint"],
         "corpus_manifest": corpus_manifest,
         "metrics": metrics,
@@ -606,6 +659,8 @@ def train_generator(
         "checkpoint": generator_path.name,
         "checkpoint_sha256": _sha256(generator_path),
         "codec_sha256": codec_sha,
+        "codec_code_revision": codec_state["code_revision"],
+        "code_revision": code_revision,
         "corpus_fingerprint": corpus_manifest["corpus_fingerprint"],
         "corpus_manifest": corpus_manifest,
         "training_config": config,
@@ -616,7 +671,7 @@ def train_generator(
     }
     _atomic_json(output_dir / "run_manifest.json", manifest)
     return {"checkpoint": str(generator_path), "global_step": global_step, "metrics": metrics,
-            "candidate_only": True, "codec_sha256": codec_sha}
+            "candidate_only": True, "code_revision": code_revision, "codec_sha256": codec_sha}
 
 
 def _parse_args() -> argparse.Namespace:
@@ -632,7 +687,10 @@ def _parse_args() -> argparse.Namespace:
         command.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
         command.add_argument("--resume", action="store_true")
         command.add_argument("--codec-checkpoint", required=(phase == "generator"))
-        command.add_argument("--code-revision", default=os.environ.get("DCM_CODE_REVISION", "working-tree-unrecorded"))
+        command.add_argument("--code-revision", default=os.environ.get("DCM_CODE_REVISION"),
+                             help="required immutable source commit/revision for artifact provenance")
+        command.add_argument("--max-steps", type=int, default=None,
+                             help="optional per-invocation interruption point; resume with the same config")
         command.set_defaults(training_overrides={})
     return parser.parse_args()
 
