@@ -482,6 +482,11 @@ same split.
   previous tokens to narrow train/inference mismatch. It is not identical to
   answer-visible/answer-hidden sampling.
   https://arxiv.org/abs/1506.03099
+- Matiisen et al., *Teacher-Student Curriculum Learning* (2017/2020): supports
+  selecting task/subtask exposure from observed learning progress and revisiting
+  areas where performance regresses. Use this as the basis for per-family schedule
+  feedback, not as proof that answer visibility should follow one exact formula.
+  https://arxiv.org/abs/1707.00183
 - Duckworth et al., *Parallel Scheduled Sampling* (2019): a possible parallel
   sequence-training comparison for the shared-GRU route.
   https://arxiv.org/abs/1906.04331
