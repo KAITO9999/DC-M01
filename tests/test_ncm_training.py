@@ -121,9 +121,26 @@ class NCMTrainingPipelineTests(unittest.TestCase):
         self.assertEqual(generator_state["codec_code_revision"], self.code_revision)
         self.assertEqual(generator_state["code_revision"], self.code_revision)
         self.assertEqual(generator_state["generator_config"]["recurrent_core_count"], 1)
-        self.assertFalse(json.loads(
+        self.assertEqual(generator_state["generator_config"]["position_mode"], "parallel")
+        generator_manifest = json.loads(
             (generator_dir / "run_manifest.json").read_text(encoding="utf-8")
-        )["promoted"])
+        )
+        self.assertFalse(generator_manifest["promoted"])
+        validation = generator_manifest["metrics"][0]["validation"]
+        self.assertIn("generated_token_accuracy", validation)
+        self.assertIn("generated_exact_sequence_accuracy", validation)
+
+        sequential_config = dict(self.config)
+        sequential_config["generator"] = dict(self.config["generator"], position_mode="sequential")
+        sequential_dir = self.root / "generator-sequential"
+        sequential_result = train_generator(
+            self._args(sequential_dir, phase="generator", codec_checkpoint=codec_path),
+            raw_config=sequential_config,
+        )
+        sequential_state = torch.load(
+            sequential_result["checkpoint"], map_location="cpu", weights_only=False
+        )
+        self.assertEqual(sequential_state["generator_config"]["position_mode"], "sequential")
 
     def test_codec_resume_matches_uninterrupted_training(self):
         uninterrupted_dir = self.root / "uninterrupted"
