@@ -198,6 +198,64 @@ or unverified model memory into the training corpus.
 
 No active training data or existing checkpoints are rewritten by this plan.
 
+## Initial NCM learning and early-training integration (2026-11-21)
+
+This section connects NCM to the first Native learning stages. It is a separate candidate track under P1 in the master plan; it is not deferred until P4 semantic learning and does not silently replace the existing Byte/BPE tokenizer or Stage-A SFT baseline.
+
+### Two-stage learning route
+
+1. **Learn the multiscale representation codec.** Train a residual vector-quantized encoder/decoder over a declared base input path. Begin with Byte as the reference and compare byte-level BPE separately under matched data and compute. Use nested dropout or an equivalent level-drop ablation so early/coarse levels remain useful without depending on all later refinements. Track reconstruction cross entropy, quantization/commitment terms, per-level information retention, code usage/collapse, reconstruction fidelity, sequence/code length and encode/decode cost independently.
+2. **Freeze the selected codec and train the generator.** The codec's encoder/decoder/codebooks and level contract are frozen for the first generator comparison. Train a generator to predict clean hierarchical codes from the coarse level toward finer levels. The NCM paper generates positions within a level in parallel; DC-M must test how to realize that under its single shared-GRU core. Candidate approaches include a shared GRU state with level/position-conditioned readouts or sequential within-level decoding. Do not add a second resident Transformer as the main model, and do not describe a sequential GRU approximation as exact parallel NCM.
+3. **Evaluate the full text path.** Decode predicted codes back through the frozen codec and measure exact reconstruction behavior, semantic/content preservation, generation quality, downstream task quality and resource costs. A low reconstruction loss alone is not evidence of useful language generation.
+
+### Corruption/noise semantics and policy bootstrapping
+
+The original NCM training route uses corruption of conditioning codes while retaining clean target codes. For DC-M's first NCM implementation, the primary noise operation should therefore be defined in the **discrete hierarchical-code space** (for example, mask or replace selected codes), with deterministic seeds and replayable masks. Do not add Gaussian noise directly to tokenizer IDs. Continuous latent perturbation may be evaluated as a separate representation and objective, not assumed to be part of the original NCM algorithm.
+
+Begin with fixed, controlled corruption distributions and schedules to establish a baseline. Save the observed operation → intermediate state → independent evaluator outcome → resource cost trace. Only after that baseline exists should a candidate Noise Policy Controller learn to propose/select its initial corrupted state, corruption distribution/strength, scope/unit, level transitions, iteration count and stopping decision. Increase model control gradually and evaluate each control axis separately before combining them.
+
+### Single-GRU compatibility and decision gate
+
+The published NCM generator uses a Transformer, while DC-M's native design fixes one shared GRU core across modalities. This is a material architecture difference, not a naming detail. The NCM codec can be treated as a representation layer, but the generator must be adapted and evaluated without creating a second mainline recurrent/Transformer core. In particular:
+
+- Test parallel prediction within each level against a GRU-compatible sequential or grouped-readout candidate.
+- Keep text/code/visual modality adapters and task-specific output heads compatible with the one shared core; a level/code prediction head does not imply a second core.
+- Do not resize GRU hidden width or mutate parameter shapes during a running job to achieve a scale change. Semantic/code resolution and operation granularity are separate from Adaptive Width; architecture width changes remain checkpoint/job-boundary migrations.
+- If no single-GRU adaptation reaches acceptable quality/compute, record the incompatibility and compare bounded alternatives rather than quietly weakening the single-core design rule.
+
+### Initial data, evaluation and checkpoint prerequisites
+
+- Establish a family/source-held-out test set before comparing codec, generator or controller variants. Keep train/valid/test files and hidden evaluator labels separate.
+- Preserve data provenance, individual license review, raw-source hash, transformation recipe, group/split identity and generated-code version.
+- Keep observed semantic frames, model predictions, prediction revisions and evaluation-only truth in separate fields and stores.
+- Bind each run to base tokenizer identity, codec/encoder/decoder/codebooks, level definitions, generator architecture, corruption policy, resolved config, dataset hashes, source revision, optimizer/controller, RNG and sampler cursor. Test interrupted resume against uninterrupted training and test restore/rollback before a candidate is promoted.
+- Compare Byte, BPE, token-level SFT and NCM paths at matched data exposure, non-padding tokens, update steps and compute budgets. Report per-level losses as well as task-family and semantic quality.
+- Candidate traces and artifacts are not automatically ingested as training truth. Only independently evaluated outcomes may supervise the controller or enter a later approved dataset.
+
+### Proposed source and artifact boundaries
+
+The following are **proposed future source locations**, not files that exist today:
+
+- `src/ai/native/ncm/representation.py`: multiscale encoder/decoder, residual codebooks, level schema and encode/decode contracts.
+- `src/ai/native/ncm/generator.py`: shared-GRU-compatible hierarchical code prediction and per-level output contract.
+- `src/ai/native/ncm/corruption_policy.py`: deterministic discrete corruption, operation candidates and replay semantics.
+- `src/ai/native/ncm/trace.py`: typed policy/action/outcome trace validation.
+- `scripts/train_ncm.py`: explicit tokenizer/codec, generator and controller stages with separate candidate output roots.
+- `configs/experiments/ncm/`: versioned experiment recipes; do not bury hyperparameters only in ad-hoc command lines.
+- `tests/test_ncm_*.py`: codebook/level invariants, deterministic corruption, codec round-trip, parallel/sequential generator parity where applicable, leakage rejection, resume/restore/rollback and candidate promotion gates.
+
+Keep implementations small and tied to actual ownership boundaries. Do not create every proposed module in advance if the first runnable slice can be expressed through one well-owned module and tests.
+
+### P1-NCM acceptance sequence
+
+1. Freeze current Byte/BPE/token-level baseline identities and an independent test manifest.
+2. Train and compare candidate codec variants; reject codebook collapse, poor reconstruction, data leakage or worse end-to-end cost.
+3. Freeze a selected codec candidate and test hierarchical-code generator variants under the same single-GRU core.
+4. Establish fixed corruption/schedule baselines and trace/replay support.
+5. Train the policy candidate on verified action/outcome data; test selected initial state, adaptive scale and early stopping independently.
+6. Compare foreground-only inference with bounded foreground/background exploration. Background work must remain interruptible and quota-bounded.
+7. Promote only after independent holdout benefit, stability, recovery and resource gates pass. Existing active checkpoints and tokenizer IDs remain unchanged otherwise.
+
 ## Model-directed noise control and scale curriculum (research proposal, 2026-11-21)
 
 This is an exploratory extension around the planned NCM hierarchy, not a claim
@@ -207,11 +265,15 @@ separable components until experiments show that they should be coupled.
 
 ### Objective
 
-Make the model learn not only how to refine a noisy representation, but also
-which initial noise state to start from, how strongly and at what granularity to
-manipulate it, when to stop, and when to change the operation scale. The target
-is model-controlled noise initialization and iterative noise operations, rather
-than a permanently fixed externally selected noise schedule.
+Make the model learn not only how to refine a corrupted/noisy representation, but
+also which initial state to start from, what corruption/noise distribution and
+strength to use, at what granularity to operate, when to stop, and when to change
+the operation scale. For the NCM code hierarchy, the primary initial state is a
+replayable discrete corrupted-code state; continuous latent noise is a separate
+experimental representation. The target is model-controlled initialization and
+iterative operations rather than a permanently fixed externally selected schedule.
+The NCM paper itself does not specify this adaptive controller; it is an additional
+DC-M research proposal.
 
 ### Scale-changing curriculum
 
@@ -308,3 +370,12 @@ or the current TinyCharGRU performs diffusion, predicts noise states, or has
 learned adaptive noise control. Existing checkpoints and tokenizer IDs are not
 changed by this plan.
 
+## Decision record: NCM scope boundary (2026-11-21)
+
+- **NCM source model:** learned multiscale residual-VQ representation plus a hierarchical generator objective. The original reference uses a Transformer; DC-M must adapt and test it under the single shared-GRU constraint.
+- **Existing runtime adapter:** `src/ai/duplex_inference.py:NCMInferencePath` and `TinyCharGRU.generate_ncm()` implement heuristic inference-time stage planning/refinement only.
+- **Separate H-Net candidate:** `src/ai/native/hnet_lite.py` and `scripts/train_hnet_lite.py` are an H-Net-inspired sequence experiment, not NCM codec/generator parity.
+- **Separate semantic candidate data:** `src/ai/native/semantic_learning.py` produces whole-text prediction, observed-semantic and prediction-revision records; it does not connect an NCM objective into active SFT loss.
+- **Not implemented as of this decision:** NCM residual codebooks/codec, learned hierarchical generator, discrete noise-policy controller, model-selected initial corrupted state and adaptive scale/stop policy. No claim of NCM training completion is made by this plan.
+
+The detail in this document is the NCM design/learning specification. Global ordering remains in `docs/2026-11-13_master-implementation-plan.md`; current runtime facts remain in `docs/ACTIVE_PATH.md`; learning artifact placement follows `learning/README.md`.
