@@ -72,6 +72,21 @@ class NCMCodecTests(unittest.TestCase):
         self.assertEqual(generator.architecture_config()["recurrent_core_count"], 1)
         self.assertEqual(trace["seed"], 123)
 
+    def test_generator_prediction_changes_when_same_level_condition_codes_change(self):
+        codec = self.build_codec()
+        generator = SharedGRUHierarchicalGenerator(
+            latent_dim=16, hidden_dim=24, codebook_sizes=(32, 32, 32, 32), max_positions=32
+        )
+        codec.freeze()
+        generator.eval()
+        tokens = torch.randint(4, 260, (1, 64), dtype=torch.long)
+        clean = codec.encode_codes(tokens)
+        altered = [item.clone() for item in clean]
+        altered[1][0, 0] = (altered[1][0, 0] + 1) % 32
+        clean_logits = generator(clean, codec=codec, sequence_length=64)
+        altered_logits = generator(altered, codec=codec, sequence_length=64)
+        self.assertFalse(torch.equal(clean_logits[1], altered_logits[1]))
+
     def test_discrete_corruption_is_replayable_and_keeps_targets_external(self):
         clean = [
             torch.tensor([[0, 1, 2, 3]], dtype=torch.long),
