@@ -1,5 +1,7 @@
 # AI学習・報酬設計の論文調査（2026-10-29）
 
+> **Dated literature note (2026-11-21):** This is a research bibliography and interpretation snapshot, not the current reward contract or training implementation. Use `docs/2026-11-13_master-implementation-plan.md` §1.6/§17 and current source for active semantics; re-check paper versions and applicability before using numeric claims. Retained as source lineage.
+
 DC-M01の小型文字GRU、数値コピー、報酬設計、将来の言語モデル学習に関連する論文を整理。研究手法が現状の端末で実用的という意味ではない。
 
 ## 優先度高
