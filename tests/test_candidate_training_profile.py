@@ -2,6 +2,7 @@ import json
 import unittest
 from pathlib import Path
 
+from src.foundations.runtime.feature_freeze import FeatureFreezeController, FeatureFrozenError
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -19,18 +20,26 @@ class CandidateTrainingProfileTests(unittest.TestCase):
         }
         self.assertEqual(newly_enabled, {"model.student_training", "model.weight_mutation"})
 
-    def test_promotion_autonomous_tools_and_hard_features_remain_frozen(self):
-        candidate = json.loads((ROOT / "configs/feature_freeze_candidate_training.json").read_text(encoding="utf-8"))
-        features = candidate["features"]
-        self.assertTrue(features["model.student_promotion"]["frozen"])
-        self.assertTrue(features["agent.autonomous_tools"]["frozen"])
-        self.assertTrue(features["web.http"]["frozen"])
-        self.assertTrue(features["web.http"]["hard"])
+    def test_candidate_controller_allows_training_but_not_promotion(self):
+        controller = FeatureFreezeController(ROOT / "configs/feature_freeze_candidate_training.json")
+        controller.require_enabled("model.student_training")
+        controller.require_enabled("model.weight_mutation")
+        with self.assertRaises(FeatureFrozenError):
+            controller.require_enabled("model.student_promotion")
+        with self.assertRaises(FeatureFrozenError):
+            controller.require_enabled("agent.autonomous_tools")
 
-    def test_default_policy_is_not_modified(self):
-        default = json.loads((ROOT / "configs/feature_freeze.json").read_text(encoding="utf-8"))
-        self.assertTrue(default["features"]["model.student_training"]["frozen"])
-        self.assertTrue(default["features"]["model.weight_mutation"]["frozen"])
+    def test_default_policy_still_blocks_training(self):
+        controller = FeatureFreezeController(ROOT / "configs/feature_freeze.json")
+        with self.assertRaises(FeatureFrozenError):
+            controller.require_enabled("model.student_training")
+        with self.assertRaises(FeatureFrozenError):
+            controller.require_enabled("model.weight_mutation")
+
+    def test_hard_network_freeze_is_preserved(self):
+        candidate = json.loads((ROOT / "configs/feature_freeze_candidate_training.json").read_text(encoding="utf-8"))
+        self.assertTrue(candidate["features"]["web.http"]["frozen"])
+        self.assertTrue(candidate["features"]["web.http"]["hard"])
 
 
 if __name__ == "__main__":
