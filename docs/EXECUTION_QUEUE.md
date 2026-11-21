@@ -147,3 +147,15 @@ Notebook/Timer/snapshot usage learning can follow their API stabilization and do
 
 ## 2026-11-21 clarification — idle floor
 The required minimum is two **unassigned idle slots**, in addition to any active slots. It is not satisfied by counting active slots as ready capacity. If resources cannot preserve that idle floor, host admission control pauses new assignments and drains safely. The master plan §19–20 is authoritative for the target architecture and build/learning sequence.
+
+## 2026-11-21 nonlinear curves and learning-readiness slice
+
+1. Implemented isolated nonlinear pressure/duration/objective/assigned-occupancy primitives in src/foundations/execution/curve_policy.py.
+2. ResourceFeedbackController now uses the nonlinear per-metric cost curve and exposes duration_seconds. Runtime call sites still need to supply measured duration; default zero preserves compatibility.
+3. The assigned-interval helper is not yet wired to peer-slot/KV/memory/storage admission. Do not mark the occupancy policy globally enforced until this integration is tested.
+4. The objective progress/regression helper is not yet connected to trusted per-example evaluator signals. Keep existing high-water progress reserve semantics and default SFT reward path unchanged.
+5. Keep MoE opt-in: current paired numeric holdout evidence favors a parameter-matched dense FFN. Effective Neuron remains the CPU reference graph plus approved proposal bridge. The combined four-way experiment runner is still required.
+6. Existing SFT is startable, but the combined MoE+Effective Neuron+objective-shaped learning run is not yet ready. No training was started by this change.
+
+Focused tests are configured in .github/workflows/curve-policy-tests.yml. The workflow result, full suite, duration-callsite integration, peer-slot admission integration, and combined architecture ablation remain separate gates.
+
