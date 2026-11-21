@@ -10,7 +10,10 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-import torch
+try:
+    import torch
+except ImportError:  # Keep pure reward-state utilities importable without the training runtime.
+    torch = None  # type: ignore[assignment]
 
 from src.foundations.integrity import sha256_file
 from src.foundations.execution.curve_policy import objective_progress_delta
@@ -704,6 +707,8 @@ class RewardReserve:
         manifest_tmp = self.manifest_path.with_suffix(".json.tmp")
         had_champion = self.champion_path.is_file() and self.manifest_path.is_file()
         try:
+            if torch is None:
+                raise RuntimeError("PyTorch is required to write a reward-reserve checkpoint")
             torch.save(checkpoint, temp_path)
             digest = self._sha256_file(temp_path)
             if had_champion:
