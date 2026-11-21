@@ -496,3 +496,6 @@ DC-Mの自律性は、与えられた固定pipelineの中で次のtokenを選ぶ
 内部の予定表は、必ず実行順を持つschedulerではなく、任意メモを独立ON/OFFできるToggle Notebookへ変更する。OFFは非参照であって削除/完了ではない。TaskTreeが実作業の状態と依存の正本となる。Timerはmonotonic clockベースの経過時間/期限観測primitive、immutable snapshotは指定時点のread-only状態像であり、取得後のlive更新を反映せず、読み取りでlive stateを変更しない。restoreは別権限・別操作とする。
 
 学習はtask分割/統合・割当 → slot追加/縮退・占有率 → typed inbox情報投入/再利用 → resident costとfailure penalty → 統合policyの順。P1 code/NCMと並行できるのはoffline trace準備とslot数に依存しないtask分割/統合学習。slot追加policyのonline接続は実API/計測/host evaluator完成後。詳細はmaster plan §19–20。
+
+## 2026-11-21 clarification — minimum idle capacity
+「最低待機数2」はactive slotを含むpool総数2ではなく、task未割当で直ちに受け入れ可能なidle slotを最低2枠維持する意味とする。active slotが増えれば、最低idle 2枠を別に残すため総slot poolも増える。resource hard limitに達した場合はhost側が新規受入/拡張を制限し、安全にdrainする。
