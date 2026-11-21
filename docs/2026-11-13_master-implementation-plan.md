@@ -633,3 +633,34 @@ P0の認知操作/trace契約を土台に、P1の本格学習へ入る前に次�
 5. slot/inbox/occupancy/primitiveのtrace・evaluator・再現性テストを用意し、最低idle 2枠を保ったまま実測する。
 
 P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通trace schema準備、task分割/統合・「分散しない」判断のoffline学習はP1共通data/holdout基盤と並行して先行可能。NCM codec/generatorはP1共通前提成立後に開始し、peer-slot上の実行はP0.5で検証済みの範囲に限る。
+
+## 21. 非線形曲線・割当占有率・学習開始ゲート (2026-11-21)
+
+実装と残課題の詳細: [nonlinear-curves-and-learning-readiness](2026-11-21_nonlinear-curves-and-learning-readiness.md)
+
+### 21.1 負荷・占有率・継続時間
+
+- 負荷ペナルティは線形増加ではなく、飽和に近づくほど急増する有界queueing-inspired曲線を使う。低負荷のsoft-start未満は原則0、高負荷域では非線形に増加する。
+- 継続時間は別の曲線として扱う。負荷が高いほど時定数を短くし、短時間でペナルティが立ち上がる。低負荷ではより長い時間を掛けてゆっくり増える。長時間でも無限増加せず飽和する。
+- メトリクス不明値は0と見なさない。観測できた指標だけで重みを正規化し、実測durationを渡す。
+- 使用量比率は、マシン全体の空きRAM/SSDではなく、対象taskに既に割り当てられた予算を基準にする。
+- 通常のモデル占有選択は割当区間内に固定する。RAM/SSD等の外部状況で通常区間を連続的に動かさない。緊急時のみHostが有効上限を引き上げ/引き下げできるが、immutable hard ceilingは越えない。
+
+### 21.2 目標進捗・後退
+
+- 独立Evaluatorが返す正規化potentialの差分から、進捗報酬と後退ペナルティを別々に算出する。
+- 非線形曲線により、目標への接近/後退が小さい場合と大きい場合の重みを変える。
+- 進捗も後退もない場合、達成済み状態を維持している場合は0:0。達成状態に居続けるだけで報酬を再発行しない。
+- この非線形分割は厳密なPotential-Based Reward Shapingの方策不変性を保証しない。unshaped baselineと比較し、reward hacking・終端状態・報酬の二重計上を検査する。
+- 既存の非減少progress reserveは別の会計値として維持し、新しいtransition deltaと混ぜない。モデル自己採点やデータセットmetadataは報酬根拠にしない。
+
+### 21.3 MoE / Effective Neuronの実体と学習
+
+- TinyCharGRUのLatentExpertPoolは実forward経路に存在するが、既定OFFを維持する。parameter-matched dense FFNが小規模numeric holdoutで上回った既存結果を踏まえ、MoE採用は追加のholdout・compute-matched比較後に判断する。
+- EffectiveNeuronRuntimeはCPU参照state graph、NativeMemoryStateBridgeはHost承認付きtyped proposal境界であり、GRUのautograd経路と同一ではない。
+- dense / Effective Neuron / MoE / MoE+Effective Neuronを同一dataset lineage・seed・update budget・評価条件で比較するrunnerが必要。既存の比較器だけで実験完了とは扱わない。
+
+### 21.4 学習開始判定
+
+既存SFT CLIによるSFT単独実行は可能だが、今回の変更だけで統合学習全体が開始可能になったとは扱わない。duration telemetry、assigned occupancyのpeer-slot/KV/メモリ/ストレージ経路への接続、独立Evaluator、4-way architecture ablation、checkpoint rollbackを確認してから統合学習へ進む。既定config・checkpoint・tokenizer・optimizer・production promotionは本変更では変更しない。
+
