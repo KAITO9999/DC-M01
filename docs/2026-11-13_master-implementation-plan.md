@@ -311,18 +311,18 @@ P3〜P5の実装と並行して、docs/2026-11-13_p6-learning-method-review.md�
 
 ~~~text
 P0 Common action contract / trace / logical Virtual Linux policy
- └── P0.5 peer-slot / occupancy / typed inbox / Notebook / Timer / immutable snapshot
-      └── P1 shared data / holdout / reproducible training prerequisites
- │    ├── P1 Code curriculum (Stage A–D)
- │    └── P1-NCM tokenizer/codec → shared-GRU hierarchical generator
- │          └── model-controlled corruption / scale policy (candidate)
- └── P2 Visual structured learning (shared GRU)
-       └── P3 Effective Neuron ↔ Native state bridge
-             └── P4 Natural language / semantic decomposition / demo snapshots
-                   └── P5 Dynamic activation / MoE ablation
-                         └── DC-M v1.0 whole-project completion gate
-                               └── P6 Physical placement / backend / OS isolation
-                                     └── P7 Integrated evaluation / release
+ └── P0.5 peer-slot runtime foundation / occupancy / typed inbox / Notebook / Timer / immutable snapshot
+      ├── P1 shared data / holdout / reproducible training prerequisites
+      │    ├── P1 Code curriculum (Stage A–D)
+      │    └── P1-NCM tokenizer/codec → shared-GRU hierarchical generator
+      │          └── model-controlled corruption / scale policy (candidate)
+      └── P2 Visual structured learning (shared GRU)
+           └── P3 Effective Neuron ↔ Native state bridge
+                 └── P4 Natural language / semantic decomposition / demo snapshots
+                       └── P5 Dynamic activation / MoE ablation
+                             └── DC-M v1.0 whole-project completion gate
+                                   └── P6 Physical placement / backend / OS isolation
+                                         └── P7 Integrated evaluation / release
 
 P1-NCM is a separate early-learning branch; only an adopted, versioned candidate may be consumed by P4. H-Net Byte/BPE segmentation and NCM↔H-Net interoperability are non-blocking P4 research subtracks, not prerequisites for P5 or the overall phase chain.
 ~~~
