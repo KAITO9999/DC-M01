@@ -86,11 +86,17 @@ def validate_ncm_splits(
     for index, left in enumerate(split_names):
         for right in split_names[index + 1:]:
             family_overlap = set(manifests[left]["family_ids"]).intersection(manifests[right]["family_ids"])
+            source_overlap = set(manifests[left]["source_ids"]).intersection(manifests[right]["source_ids"])
             text_overlap = set(manifests[left]["text_sha256"]).intersection(manifests[right]["text_sha256"])
             if family_overlap:
                 raise ValueError(
                     f"template/source family leakage between {left} and {right}: "
                     f"{sorted(family_overlap)[:8]}"
+                )
+            if source_overlap:
+                raise ValueError(
+                    f"source leakage between {left} and {right}: "
+                    f"{sorted(source_overlap)[:8]}"
                 )
             if text_overlap:
                 raise ValueError(f"exact text leakage between {left} and {right}")
@@ -98,7 +104,7 @@ def validate_ncm_splits(
     manifest = {
         "schema_version": 1,
         "kind": "ncm_byte_corpus_family_split",
-        "split_policy": "family_disjoint_and_exact_text_disjoint",
+        "split_policy": "family_source_and_exact_text_disjoint",
         "splits": manifests,
         "row_counts": {name: manifests[name]["row_count"] for name in split_names},
         "total_rows": sum(manifests[name]["row_count"] for name in split_names),
