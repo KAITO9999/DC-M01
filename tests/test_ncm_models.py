@@ -72,6 +72,22 @@ class NCMCodecTests(unittest.TestCase):
         self.assertEqual(generator.architecture_config()["recurrent_core_count"], 1)
         self.assertEqual(trace["seed"], 123)
 
+    def test_shared_gru_sequential_position_mode_runs_without_adding_a_core(self):
+        codec = self.build_codec()
+        codec.freeze()
+        generator = SharedGRUHierarchicalGenerator(
+            latent_dim=16, hidden_dim=24, codebook_sizes=(32, 32, 32, 32),
+            max_positions=32, position_mode="sequential",
+        )
+        tokens = torch.randint(4, 260, (2, 64), dtype=torch.long)
+        codes = codec.encode_codes(tokens)
+        logits = generator(codes, codec=codec, sequence_length=64)
+        self.assertEqual(len(logits), 4)
+        self.assertEqual(generator.architecture_config()["recurrent_core_count"], 1)
+        self.assertEqual(generator.architecture_config()["within_level_parallel_positions"], False)
+        generated = generator.generate(codec=codec, sequence_length=64, batch_size=2)
+        self.assertEqual(tuple(generated["token_ids"].shape), (2, 64))
+
     def test_generator_prediction_changes_when_same_level_condition_codes_change(self):
         codec = self.build_codec()
         generator = SharedGRUHierarchicalGenerator(
