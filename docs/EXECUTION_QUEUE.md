@@ -189,5 +189,37 @@ Focused tests are configured in .github/workflows/curve-policy-tests.yml. The wo
 
 ### Current verification boundary
 
-The last known successful NCM CPU CI run is `44904197979`, which passed the initial NCM data/model/training tests and focused curve/peer-slot/state tests. Follow-up tests were added for source-level leakage and exact generator resume; their latest run must be checked before treating those additions as verified. No real NCM training run, external corpus acquisition, codec selection, generator selection or checkpoint promotion has occurred.
+NCM CPU CI run `44904783108` completed successfully at commit `fd6b9ca218ea891d187d35b0bb8fd4178c030f5c`. It passed:
+- family/source/exact-text split and provenance validation, including the new source-overlap rejection;
+- codec and shared-GRU generator tests;
+- codec interrupted-resume equivalence;
+- generator interrupted-resume equivalence with exact final state equality;
+- the focused curve/peer-slot/state test job.
+
+The new word-to-local and answer-visibility curriculum is documented only; no transform or scheduler is implemented yet. No real NCM training run, external corpus acquisition, codec selection, generator selection or checkpoint promotion has occurred.
+
+### Candidate training entry points
+
+Once a correctly scoped, licensed corpus and hidden evaluator sidecars exist, the codec stage can be launched with the following shape (replace the paths and revision with immutable run inputs):
+
+```bash
+python -m src.ai.native.ncm_training codec \
+  --train-jsonl DATA/train.jsonl --valid-jsonl DATA/valid.jsonl --test-jsonl DATA/test.jsonl \
+  --config configs/experiments/ncm/shared_gru_candidate.json \
+  --output-dir learning/experiments/ncm/CODEC_RUN \
+  --code-revision IMMUTABLE_GIT_REVISION
+```
+
+After codec validation, freeze the resulting candidate and run the generator stage into a separate directory with the same data split and code revision:
+
+```bash
+python -m src.ai.native.ncm_training generator \
+  --train-jsonl DATA/train.jsonl --valid-jsonl DATA/valid.jsonl --test-jsonl DATA/test.jsonl \
+  --config configs/experiments/ncm/shared_gru_candidate.json \
+  --codec-checkpoint learning/experiments/ncm/CODEC_RUN/codec_candidate.pt \
+  --output-dir learning/experiments/ncm/GENERATOR_RUN \
+  --code-revision IMMUTABLE_GIT_REVISION
+```
+
+For bounded execution, use --max-steps N and later --resume with identical data/config/code revision. The pipeline refuses changed corpus/config/revision and writes only candidate artifacts. These are command templates, not executed runs.
 
