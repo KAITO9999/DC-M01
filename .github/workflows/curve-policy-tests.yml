@@ -13,6 +13,10 @@ on:
       - "tests/test_attainment_feedback.py"
       - "src/reward_control.py"
       - "src/ai/native/train_sft.py"
+      - "src/foundations/execution/peer_slots.py"
+      - "src/ai/duplex_inference.py"
+      - "tests/test_peer_slots.py"
+      - "tests/test_duplex_inference.py"
       - "configs/feature_freeze.json"
       - "configs/feature_freeze_candidate_training.json"
       - ".github/workflows/curve-policy-tests.yml"
@@ -42,3 +46,7 @@ jobs:
         run: python -m unittest discover -s tests -p "test_candidate_training_profile.py" -v
       - name: Test attainment feedback and persistence
         run: python -m unittest discover -s tests -p "test_attainment_feedback.py" -v
+      - name: Test peer-slot lifecycle and typed inbox
+        run: python -m unittest discover -s tests -p "test_peer_slots.py" -v
+      - name: Test duplex peer-slot integration
+        run: python -m unittest discover -s tests -p "test_duplex_inference.py" -v
