@@ -5,6 +5,8 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
+from src.foundations.execution.curve_policy import pressure_penalty
+
 _DEFAULT_FAILURE_PENALTIES = {
     "timeout": 0.25,
     "oom": 0.40,
@@ -84,6 +86,7 @@ class ResourceFeedbackController:
         baseline_usage: Mapping[str, Any] | None = None,
         failure_kind: str | None = None,
         policy_violation: bool = False,
+        duration_seconds: float = 0.0,
     ) -> dict[str, Any]:
         if not isinstance(task_id, str) or not task_id.strip() or len(task_id) > 128:
             raise ValueError("task_id must be a non-empty bounded string")
@@ -92,6 +95,7 @@ class ResourceFeedbackController:
         if not isinstance(policy_violation, bool):
             raise TypeError("policy_violation must be a boolean")
         raw_quality = _finite_non_negative(quality_reward, "quality_reward")
+        elapsed = _finite_non_negative(duration_seconds, "duration_seconds")
         if raw_quality > 1:
             raise ValueError("quality_reward must be within [0, 1]")
         if quality_verified and not execution_success:
@@ -107,6 +111,10 @@ class ResourceFeedbackController:
         ratios: dict[str, float] = {}
         unavailable: list[str] = []
         observed: list[str] = []
+        # `budgets` must describe this task's assigned slice, not machine-wide
+        # free RAM or filesystem capacity. Global memory/storage telemetry may
+        # tighten a host emergency ceiling, but must not continuously redefine
+        # normal occupancy ratios inside an already assigned interval.
         for metric, value in usage.items():
             if metric not in self.weights:
                 continue
@@ -120,16 +128,26 @@ class ResourceFeedbackController:
             observed.append(metric)
 
         weight_sum = sum(self.weights[name] for name in observed)
+        pressure_details: dict[str, dict[str, float]] = {}
         if weight_sum:
-            cost_index = sum(
-                min(ratios[name], 2.0) * self.weights[name] for name in observed
-            ) / weight_sum
+            for name in observed:
+                pressure_details[name] = pressure_penalty(
+                    ratios[name], elapsed, weight=self.weights[name] / weight_sum,
+                )
+            # This is the measured operating-cost channel. Its convex load basis
+            # and duration response are applied once to the verified quality.
+            cost_index = sum(item["penalty"] for item in pressure_details.values())
             cost_factor = math.exp(-self.decay_rate * cost_index)
             resource_cost_penalty = verified_quality * (1.0 - cost_factor)
             adjusted_quality = verified_quality * cost_factor
+            # Hard budget overrun remains a separate constraint event. Do not
+            # charge the same in-budget occupancy a second time here.
             constraint_penalty = min(
                 1.0,
-                sum(max(0.0, ratios[name] - 1.0) * self.weights[name] for name in observed),
+                sum(
+                    self.weights[name] * min(1.0, 4.0 * max(0.0, ratios[name] - 1.0) ** 2)
+                    for name in observed
+                ) / weight_sum,
             )
         else:
             cost_index = None
@@ -178,6 +196,8 @@ class ResourceFeedbackController:
             "resource_cost_penalty": round(resource_cost_penalty, 6),
             "resource_cost_index": None if cost_index is None else round(cost_index, 6),
             "resource_cost_factor": None if cost_factor is None else round(cost_factor, 6),
+            "pressure_curve_by_metric": {key: {name: round(value, 6) for name, value in item.items()} for key, item in sorted(pressure_details.items())},
+            "duration_seconds": elapsed,
             "constraint_penalty": round(constraint_penalty, 6),
             "failure_penalty": round(failure_penalty, 6),
             "policy_violation_penalty": round(policy_violation_penalty, 6),
