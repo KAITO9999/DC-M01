@@ -548,3 +548,74 @@ operation traceは、initial state/seed、corruption type・distribution・stren
 - 文章の重複は正本へ集約し、他文書はリンクへ縮退する。意味・根拠・未解決点を移さずに短縮しない。
 
 この節の追加は保存契約の定義であり、backup system・NCM artifact store・新しいsource moduleを実装したという意味ではない。
+
+## 19. モデル主導の同一モデルslot拡張・占有経済 (2026-11-21)
+
+### 19.1 同格slotと占有率
+- foreground/backgroundの固定役割を廃止し、同一ロード済みモデルの同格inference slotとして扱う。役割はtaskごとに決まり、slotの恒久属性にしない。
+- 基準は2 slot、最低待機slot数も2。モデルは必要に応じて2から追加し、不要なら縮退する。ready/idle/active/drainingを区別し、最低2 slot分の待機余力をhost resource bound内で維持する。
+- モデルはslot数、slot別占有率・context/KV予算、taskの分割/統合、割当、情報投入先を調整できる。占有率はhost定義の下限/上限内に制限し、極端に空けて能力を失う操作と過密化を防ぐ。
+- 1 slotに集約した方が得なtaskは分散しない。追加slotは実際のKV/cache・thread・memory・scheduler資源を消費し、設定値だけ増やした仮想並列を実体として数えない。
+
+### 19.2 コストと失敗罰
+- 2 slotを基準に、追加slotの常駐コストは加算型の所持報酬低減として扱う。成功/正確性報酬を直接減らさず、slot保持に対応する別eventで計上する。
+- 追加slot利用に帰属する検証済み失敗の罰だけ、基準罰に微小乗算係数**1.05**を適用する。失敗がなければ失敗罰を発生させない。既存PENALTY_AMPLIFIER/PENALTY_DECAYとの二重計上を避けるため、同一原因・scopeのevent attributionを行う。
+- 常駐コストはslot数・保持時間・実測resource footprintに対応させ、初期係数は小さく設定し、実測で校正する。成功報酬、常駐コスト、失敗罰、resource telemetryは別々に保存する。
+- 占有率下限と最低待機2 slotはhost contractで保護し、モデルが報酬を避けるために待機余力を破壊できないようにする。
+
+### 19.3 slot間の情報投入
+- モデルは追加slotを作るだけでなく、元入力・部分状態・仮説・未解決点・検証依頼・結果schema・制約から必要な情報を選び、任意のpeer slotへ投入できる。
+- typed inbox/envelopeにはsource/target slot、parent task、provenance、信頼区分（FACT/OBSERVATION/HYPOTHESIS/INSTRUCTION）、期限、予算、受信/処理/返却状態を持たせる。未検証情報を事実へ昇格させない。
+- 固定的なbackground情報置場は作らない。後で使う情報はtyped inbox/queued contextとして保持し、各slot/モデルが必要性・期限・信頼度を判断して取得する。
+
+### 19.4 構築順と学習順を分ける
+**構築 (build track) — 最初に実装する経路**
+1. slot identity/state、baseline 2・minimum ready 2、bounded dynamic add/remove、drain/cancel/recovery、slot別資源計測。
+2. 占有率・context/KV予算制御、typed inbox、重複task/相互待ち/古い情報の誤投入防止。
+3. reward ledgerへ追加slotの加算型holding costと失敗時1.05係数を別eventとして接続し、二重計上テスト。
+4. Toggle Notebook、Timer、immutable state snapshotを内部primitiveとして実装。
+5. 1/2/3+ slot matched workload、race/deadlock/starvation、信頼区分、thermal/resource、復旧を検証。
+
+**学習 (learning track)**
+1. build側のtrace schema/evaluator/data splitができたら、固定2 slotのbaseline traceを収集。
+2. まずslot数に依存しないtask分割/統合・slot割当・「分散しない」判断をoffline学習する。P1 code/NCMと並行可能。
+3. peer-slot APIと占有計測ができた後にslot追加/縮退と占有率選択を個別学習。
+4. typed inboxができた後に情報投入/受信/再利用/期限切れ判断を学習。
+5. holding costと失敗penalty 1.05を反映したcost-aware policyを学習。
+6. 個別制御がholdoutを通過してから統合policyへ進む。
+
+P1 code/NCMと並行可能なのは、共通provenance/holdout/resume/checkpoint lineageを使うoffline trace準備とtask分割/統合学習。slot実体・occupancy accounting・inbox schemaがない間は、slot追加policyをonline runtimeへ接続しない。P4 semantic/evidenceはinboxの信頼区分・観測/仮説分離と基盤を共有するため、schema/evaluatorを並行準備できる。
+
+### 19.5 採用ゲート
+- 1 slot集約、2 slot baseline、3+ slot候補をmatched workload/data/model/compute budgetで比較。
+- p50/p95 latency、throughput、task quality、failure rate、queue wait、idle ratio、resident memory/KV、thermal/power、holding cost、1.05 penalty attributionを計測。
+- 追加slotは品質/遅延/throughput改善が常駐コスト・失敗リスクを上回る場合だけ採用。最低待機2 slotを保てないresource状態では追加を停止し、安全にdrainする。
+
+これは計画であり、現行DuplexTaskManagerに動的slot追加、minimum ready 2、占有率制御、typed inbox、1.05 penaltyが実装済みという意味ではない。
+
+## 20. Toggle Notebook・Timer・immutable snapshot (2026-11-21)
+
+### 20.1 予定表からON/OFFメモ帳へ
+- 内部モデルが持つ予定表を、実行順や期限を必須としない**Toggle Notebook**へ変更する。任意のメモ項目を保持し、各項目を独立してON/OFFできる。
+- ONは現在の推論/作業で参照候補にする状態。OFFは参照対象から外すだけで、削除・完了・無効化・TaskTree状態遷移を意味しない。いつでも再度ONにできる。
+- 項目はcontent、任意tag、source/provenance、created/updated time、enabled、optional task referenceを持つ。TaskTreeがworkflow lifecycleの唯一の正本で、Notebookはtask status/deadline/schedulerを複製しない。
+- 実際に予定として使うとは限らないため、順序・日時・期限を必須化しない。ON/OFF履歴は監査可能にし、OFF項目を勝手に削除しない。
+
+### 20.2 Timer
+- 内部モデルが使える基本primitiveとしてelapsed time、deadline、timeout、wait-until、経過時間比較を提供する。
+- monotonic clockを使い、wall-clock変更による経過時間の逆行を防ぐ。再起動を跨ぐdeadlineはwall-clock timestampとboot/session identityを併記する。
+- Timer自体に外部action起動権限を与えない。待機・期限超過・再評価の判断材料としてモデルが使い、実行はhost scheduler/permissionに従う。
+
+### 20.3 更新されない状態snapshot
+- モデルは指定時点のstate snapshotを取得できる。取得後はread-only/immutableで、live stateの更新を反映しない。最新状態が必要なら新しいsnapshotを明示取得する。
+- revision、timestamp、component/version、content hash、対象範囲、取得理由を持ち、TaskTree/Workbench/slot/inbox/timer metadata等への参照を束ねる。巨大tensor/binaryはcontent-addressed referenceにする。
+- snapshot readでlive stateを変更しない。restoreは別操作・別権限・別検証ゲート。既存TaskTree/Workbench/checkpoint snapshotの責務を置換せず、時点整合したread-only viewを作る薄い層から始める。
+
+### 20.4 実装順
+1. Toggle Notebook schema/APIとON/OFF semantics。
+2. Timerとmonotonic/restart semantics。
+3. immutable composite snapshotとrevision/hash/read-only tests。
+4. model contextへ小さな参照を公開し、参照する/しない選択を記録。
+5. verified traceからNotebook/Timer/snapshot利用判断を学習。
+
+TaskTreeは実行するworkflow、Toggle Notebookは任意参照メモ、Timerは時間観測、immutable snapshotは状態参照であり、責務を混ぜない。
