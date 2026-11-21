@@ -85,12 +85,18 @@ def objective_progress_delta(previous: float, current: float, *,
     if reward_power < 1.0 or penalty_power < 1.0:
         raise ValueError("curve exponents must be >= 1")
     delta = after - before
-    gain = max(0.0, delta)
-    regression = max(0.0, -delta)
+    # Reward is the increase in a convex closeness score. The terminal goal
+    # itself is deliberately neutral: task-success reward is a separate signal.
+    closeness_gain = max(0.0, after ** reward_power - before ** reward_power)
+    progress_reward = 0.0 if after == 1.0 else closeness_gain
+    # Regression is the increase in convex distance-to-goal cost.
+    before_distance = (1.0 - before) ** penalty_power
+    after_distance = (1.0 - after) ** penalty_power
+    regression_penalty = max(0.0, after_distance - before_distance)
     return {
         "potential_delta": delta,
-        "progress_reward": gain ** reward_power,
-        "regression_penalty": regression ** penalty_power,
+        "progress_reward": progress_reward,
+        "regression_penalty": regression_penalty,
         "at_goal": after == 1.0,
         "policy_invariance_guaranteed": False,
     }
