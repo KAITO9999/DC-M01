@@ -1582,6 +1582,14 @@ def main():
         total_memory_bytes=_total_memory_bytes(),
     )
     reward_control_config = config.get("reward_control", {})
+    if not isinstance(reward_control_config, dict):
+        raise ValueError("reward_control must be a JSON object")
+    attainment_feedback_config = reward_control_config.get("attainment_feedback", {})
+    if not isinstance(attainment_feedback_config, dict):
+        raise ValueError("reward_control.attainment_feedback must be a JSON object")
+    attainment_feedback_enabled = attainment_feedback_config.get("enabled", True)
+    if not isinstance(attainment_feedback_enabled, bool):
+        raise ValueError("reward_control.attainment_feedback.enabled must be a boolean")
     dataset_provenance = config.get("dataset_provenance", {})
     if not isinstance(dataset_provenance, dict):
         raise ValueError("dataset_provenance must be a JSON object")  # noqa: TRY004 -- preserve established ValueError validation API.
@@ -1813,7 +1821,27 @@ def main():
                 and target_exact_matches > 0
                 and full_scores["exact"] >= target_exact_matches
             )
-            curve_state = curve_controller.observe(scores["total"], epoch=epoch, sample_count=scores["count"])
+            attainment_state = None
+            curve_reward_input = float(scores["total"])
+            if attainment_feedback_enabled:
+                achievement_rate = float(scores["exact"]) / max(1, int(scores["count"]))
+                attainment_state = curve_controller.observe_attainment(
+                    achievement_rate,
+                    key="validation_exact_rate",
+                    observation_id=f"{run_id}:epoch:{epoch}",
+                    change_tolerance=float(attainment_feedback_config.get("change_tolerance", 0.002)),
+                    reward_exponent=float(attainment_feedback_config.get("reward_exponent", 1.5)),
+                    penalty_exponent=float(attainment_feedback_config.get("penalty_exponent", 1.5)),
+                    progress_scale=float(attainment_feedback_config.get("progress_scale", 0.05)),
+                    regression_scale=float(attainment_feedback_config.get("regression_scale", 0.25)),
+                    stagnation_decay_rate=float(attainment_feedback_config.get("stagnation_decay_rate", 0.10)),
+                    terminal_success_reward=float(attainment_feedback_config.get("terminal_success_reward", 0.05)),
+                )
+                curve_reward_input += float(attainment_state["reward_delta"])
+            curve_state = curve_controller.observe(curve_reward_input, epoch=epoch, sample_count=scores["count"])
+            curve_state["unshaped_validation_reward"] = float(scores["total"])
+            if attainment_state is not None:
+                curve_state["attainment_feedback"] = attainment_state
             progress_state = curve_controller.observe_progress(
                 1.0 / (1.0 + max(0.0, valid_loss)),
                 key="validation_loss_potential",
@@ -1854,6 +1882,8 @@ def main():
                 "valid_micro_reward": scores["micro"], "valid_correct_reward": scores["correct"],
                 "valid_total_reward": scores["total"],
                 "valid_smoothed_reward": curve_state["smoothed_reward"],
+                "valid_unshaped_smoothed_reward_input": curve_state["unshaped_validation_reward"],
+                "attainment_feedback": attainment_state,
                 "valid_far_error_penalty": scores["far_penalty"],
                 "valid_repeat_penalty": scores["repeat_penalty"], "valid_exact_matches": scores["exact"],
                 "valid_examples": scores["count"],
