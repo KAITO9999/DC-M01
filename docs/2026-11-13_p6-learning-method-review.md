@@ -174,4 +174,4 @@ Separate implementation readiness from model-training readiness.
 4. **After reward attribution:** learn additive holding-cost tradeoff and 1.05 multiplier on verified attributable failure while keeping correctness independent.
 5. **Integrated policy:** jointly learn decomposition, slot count, occupancy, inbox, wait/stop/rejoin and result integration. Compare fixed two-slot and centralized one-slot baselines at matched compute.
 
-Do not start online self-expansion training before runtime can enforce minimum two ready slots, bounded resource admission, safe drain/cancel, deterministic trace and host-owned evaluator. Offline policy/data preparation may proceed earlier.
+Do not start online self-expansion training before runtime can enforce minimum two unassigned idle slots in addition to active slots, bounded resource admission, safe drain/cancel, deterministic trace and host-owned evaluator. Offline policy/data preparation may proceed earlier.
