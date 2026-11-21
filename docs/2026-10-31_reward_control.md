@@ -169,7 +169,7 @@ The first implementation slice is documented in [nonlinear-curves-and-learning-r
 - Resource pressure now uses a bounded queueing-inspired nonlinear occupancy curve and a separate saturating duration curve. The shape steepens near saturation rather than applying a linear cost to all utilization.
 - ResourceFeedbackController accepts optional measured duration_seconds, emits per-metric curve diagnostics, and keeps operating cost, hard budget overrun, execution failure, and policy violation separately attributable.
 - The budgets passed to resource feedback must be per-task assigned budgets. System-wide free RAM/SSD values must not continuously redefine normal occupancy ratios.
-- resolve_occupancy() clamps model-selected occupancy to an assigned interval. A host emergency may raise only the effective upper bound, never the immutable hard ceiling. This helper is not yet wired into peer-slot scheduling.
+- resolve_occupancy() clamps model-selected occupancy to an assigned interval. A host emergency may raise or tighten only the effective upper bound, never the immutable hard ceiling. This helper is not yet wired into peer-slot scheduling.
 - objective_progress_delta() separates positive progress reward from regression penalty with nonlinear curves. A stationary achieved goal emits 0:0; it does not repeatedly mint reward.
 - This nonlinear split is not strict potential-based reward shaping and has no policy-invariance guarantee. Keep it experimental and compare against an unshaped baseline.
 - The existing high-water progress reserve and default training path remain unchanged. No unverified dataset metadata or model self-score can issue reward. The new objective helper awaits a trusted evaluator adapter.
