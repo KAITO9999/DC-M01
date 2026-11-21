@@ -13,6 +13,7 @@ from typing import Any
 import torch
 
 from src.foundations.integrity import sha256_file
+from src.foundations.execution.curve_policy import objective_progress_delta
 
 
 def _validate_validation_metrics(metrics: dict[str, Any], label: str) -> None:
@@ -179,6 +180,7 @@ class RewardCurveController:
             "rollout_baseline": None,
             "rollout_observations": 0,
             "progress_reserves": {},
+            "attainment_tracks": {},
         }
 
     def _load(self) -> dict[str, Any]:
@@ -247,6 +249,34 @@ class RewardCurveController:
                 if (isinstance(value, bool) or not isinstance(value, (int, float))
                         or not math.isfinite(float(value)) or not 0.0 <= float(value) <= upper):
                     raise ValueError(f"reward curve progress reserve field {field} is invalid")
+        tracks = payload.setdefault("attainment_tracks", {})
+        if not isinstance(tracks, dict):
+            raise ValueError("reward curve attainment_tracks must be an object")
+        for key, track in tracks.items():
+            if not isinstance(key, str) or not key or len(key) > 256 or not isinstance(track, dict):
+                raise ValueError("reward curve contains an invalid attainment track")
+            last_rate = track.get("last_rate")
+            if last_rate is not None and (
+                isinstance(last_rate, bool) or not isinstance(last_rate, (int, float))
+                or not math.isfinite(float(last_rate)) or not 0.0 <= float(last_rate) <= 1.0
+            ):
+                raise ValueError("attainment track last_rate must be within [0, 1]")
+            stagnation = track.get("stagnation_count", 0)
+            balance = track.get("reward_balance", 0.0)
+            if (isinstance(stagnation, bool) or not isinstance(stagnation, int) or stagnation < 0
+                    or isinstance(balance, bool) or not isinstance(balance, (int, float))
+                    or not math.isfinite(float(balance)) or float(balance) < 0.0):
+                raise ValueError("attainment track counters or reward balance are invalid")
+            if not isinstance(track.get("terminal_success_awarded", False), bool):
+                raise ValueError("attainment track terminal_success_awarded must be boolean")
+            event_id = track.get("last_observation_id")
+            if event_id is not None and (
+                not isinstance(event_id, str) or not event_id or len(event_id) > 160
+            ):
+                raise ValueError("attainment track observation id is invalid")
+            last_result = track.get("last_result")
+            if last_result is not None and not isinstance(last_result, dict):
+                raise ValueError("attainment track last_result must be an object")
         # Existing reserves are never evicted: a configured cap may stop
         # creation of new keys, but cannot erase an earned progress balance.
         return payload
@@ -411,6 +441,127 @@ class RewardCurveController:
             "progress_reward_monotonic": True,
         }
         self.state["last_progress"] = result
+        self._save()
+        return result
+
+    def observe_attainment(
+        self,
+        achievement_rate: float,
+        *,
+        key: str = "validation_exact_rate",
+        observation_id: str | None = None,
+        change_tolerance: float = 0.002,
+        reward_exponent: float = 1.5,
+        penalty_exponent: float = 1.5,
+        progress_scale: float = 0.05,
+        regression_scale: float = 0.25,
+        stagnation_decay_rate: float = 0.10,
+        terminal_success_reward: float = 0.05,
+    ) -> dict[str, Any]:
+        """Persist progress, plateau decay, regression cost and one-shot completion.
+
+        achievement_rate must come from the independent evaluator (for SFT this
+        is exact_matches / evaluated_examples). The high-water reserve remains a
+        separate historical record and is never reduced by this transient reward.
+        Repeating the latest observation_id is idempotent.
+        """
+        rate = float(achievement_rate) if not isinstance(achievement_rate, bool) and isinstance(achievement_rate, (int, float)) else math.nan
+        if not math.isfinite(rate) or not 0.0 <= rate <= 1.0:
+            raise ValueError("achievement_rate must be finite and within [0, 1]")
+        if not isinstance(key, str) or not key or len(key) > 256:
+            raise ValueError("attainment key must be non-empty and at most 256 characters")
+        if observation_id is not None and (
+            not isinstance(observation_id, str) or not observation_id or len(observation_id) > 160
+        ):
+            raise ValueError("observation_id must be a non-empty string of at most 160 characters")
+        params = {
+            "change_tolerance": change_tolerance,
+            "reward_exponent": reward_exponent,
+            "penalty_exponent": penalty_exponent,
+            "progress_scale": progress_scale,
+            "regression_scale": regression_scale,
+            "stagnation_decay_rate": stagnation_decay_rate,
+            "terminal_success_reward": terminal_success_reward,
+        }
+        for name, value in params.items():
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
+                raise ValueError(f"{name} must be finite")
+        if change_tolerance < 0 or reward_exponent < 1 or penalty_exponent < 1:
+            raise ValueError("invalid attainment curve exponent or tolerance")
+        if (progress_scale < 0 or regression_scale < 0 or stagnation_decay_rate < 0
+                or terminal_success_reward < 0):
+            raise ValueError("attainment reward scales must be non-negative")
+
+        tracks = self.state.setdefault("attainment_tracks", {})
+        if key not in tracks and len(tracks) >= self.max_progress_keys:
+            raise ValueError("attainment track capacity reached; existing tracks are retained")
+        track = tracks.get(key, {
+            "last_rate": None,
+            "stagnation_count": 0,
+            "reward_balance": 0.0,
+            "terminal_success_awarded": False,
+            "last_observation_id": None,
+            "last_result": None,
+        })
+        if observation_id is not None and observation_id == track.get("last_observation_id"):
+            cached = track.get("last_result")
+            if not isinstance(cached, dict) or abs(float(cached["achievement_rate"]) - rate) > 1e-12:
+                raise ValueError("observation_id was reused with a different achievement_rate")
+            return {**cached, "duplicate": True}
+
+        previous_rate = track.get("last_rate")
+        # The first evaluator measurement establishes a baseline; a first
+        # observed full success is still a terminal completion, not a 0:0 event.
+        before = 0.0 if previous_rate is None else float(previous_rate)
+        transition = objective_progress_delta(
+            before, rate,
+            reward_exponent=float(reward_exponent),
+            penalty_exponent=float(penalty_exponent),
+            change_tolerance=float(change_tolerance),
+            stagnation_count=int(track.get("stagnation_count", 0)),
+            stagnation_decay_rate=float(stagnation_decay_rate),
+            terminal_success_reward=float(terminal_success_reward),
+        )
+        terminal_awarded = bool(track.get("terminal_success_awarded", False))
+        terminal_reward = (
+            float(terminal_success_reward)
+            if transition["terminal_success"] and not terminal_awarded else 0.0
+        )
+        previous_balance = float(track.get("reward_balance", 0.0))
+        progress_reward = float(transition["progress_reward"]) * float(progress_scale)
+        regression_penalty = float(transition["regression_penalty"]) * float(regression_scale)
+        stagnation_decay = previous_balance * (1.0 - float(transition["stagnation_multiplier"]))
+        reward_delta = progress_reward + terminal_reward - regression_penalty - stagnation_decay
+        reward_balance = max(0.0, previous_balance + reward_delta)
+        result = {
+            "key": key,
+            "observation_id": observation_id,
+            "achievement_rate": rate,
+            "previous_achievement_rate": previous_rate,
+            "achievement_delta": rate - before,
+            "progress_reward": progress_reward,
+            "terminal_success": bool(terminal_reward > 0.0),
+            "terminal_success_reward": terminal_reward,
+            "regression_penalty": regression_penalty,
+            "stagnation_count": int(transition["stagnation_count"]),
+            "stagnation_multiplier": float(transition["stagnation_multiplier"]),
+            "stagnation_decay": stagnation_decay,
+            "reward_delta": reward_delta,
+            "reward_balance_before": previous_balance,
+            "reward_balance": reward_balance,
+            "at_goal": rate == 1.0,
+            "duplicate": False,
+            "reward_sources": "independent_host_evaluator_only",
+        }
+        tracks[key] = {
+            "last_rate": rate,
+            "stagnation_count": int(transition["stagnation_count"]),
+            "reward_balance": reward_balance,
+            "terminal_success_awarded": terminal_awarded or bool(transition["terminal_success"]),
+            "last_observation_id": observation_id,
+            "last_result": result,
+        }
+        self.state["last_attainment"] = result
         self._save()
         return result
 
