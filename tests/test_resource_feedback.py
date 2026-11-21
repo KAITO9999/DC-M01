@@ -53,7 +53,7 @@ class ResourceFeedbackTests(unittest.TestCase):
         )
         self.assertEqual(result["observed_metrics"], ["memory"])
         self.assertEqual(result["unavailable_metrics"], ["cpu", "gpu"])
-        self.assertEqual(result["resource_cost_index"], 0.25)
+        self.assertEqual(result["resource_cost_index"], 0.0)
 
     def test_efficiency_bonus_requires_verified_baseline_and_quality(self):
         result = self.controller.evaluate(
@@ -68,6 +68,39 @@ class ResourceFeedbackTests(unittest.TestCase):
             baseline_usage={"cpu": 0.5}, execution_success=True,
         )
         self.assertEqual(unverified["efficiency_bonus"], 0.0)
+
+
+    def test_sustained_high_occupancy_costs_more_than_a_short_burst(self):
+        short = self.controller.evaluate(
+            task_id="short", quality_verified=True, quality_reward=1.0,
+            usage={"cpu": 0.9}, budgets={"cpu": 1.0},
+            execution_success=True, duration_seconds=5.0,
+        )
+        sustained = self.controller.evaluate(
+            task_id="sustained", quality_verified=True, quality_reward=1.0,
+            usage={"cpu": 0.9}, budgets={"cpu": 1.0},
+            execution_success=True, duration_seconds=120.0,
+        )
+        self.assertGreater(sustained["resource_cost_index"], short["resource_cost_index"])
+        self.assertGreater(sustained["resource_cost_penalty"], short["resource_cost_penalty"])
+
+    def test_short_low_pressure_does_not_trigger_large_penalty(self):
+        low = self.controller.evaluate(
+            task_id="low-pressure", quality_verified=True, quality_reward=1.0,
+            usage={"cpu": 0.4}, budgets={"cpu": 1.0},
+            execution_success=True, duration_seconds=1.0,
+        )
+        self.assertLess(low["resource_cost_penalty"], 0.01)
+        self.assertEqual(low["constraint_penalty"], 0.0)
+
+    def test_duration_must_be_finite_and_non_negative(self):
+        for duration in (-1, float("nan"), float("inf"), True):
+            with self.subTest(duration=duration), self.assertRaises((TypeError, ValueError)):
+                self.controller.evaluate(
+                    task_id="invalid-duration", quality_verified=False, quality_reward=0.0,
+                    usage={}, budgets={}, execution_success=True,
+                    duration_seconds=duration,
+                )
 
 
 if __name__ == "__main__":
