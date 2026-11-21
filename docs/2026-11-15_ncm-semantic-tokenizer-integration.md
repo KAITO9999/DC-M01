@@ -214,6 +214,8 @@ The original NCM training route uses corruption of conditioning codes while reta
 
 Begin with fixed, controlled corruption distributions and schedules to establish a baseline. Save the observed operation → intermediate state → independent evaluator outcome → resource cost trace. Only after that baseline exists should a candidate Noise Policy Controller learn to propose/select its initial corrupted state, corruption distribution/strength, scope/unit, level transitions, iteration count and stopping decision. Increase model control gradually and evaluate each control axis separately before combining them.
 
+The controller's learning objective remains an experiment decision until trace volume and action granularity are known. Compare supervised action imitation, outcome-conditioned ranking/preference learning and bounded policy-gradient/RL variants only where their feedback/evaluator assumptions are satisfied. Do not self-train against an unverified model quality score; evaluator labels and action-reward provenance remain host-owned.
+
 ### Single-GRU compatibility and decision gate
 
 The published NCM generator uses a Transformer, while DC-M's native design fixes one shared GRU core across modalities. This is a material architecture difference, not a naming detail. The NCM codec can be treated as a representation layer, but the generator must be adapted and evaluated without creating a second mainline recurrent/Transformer core. In particular:
@@ -226,6 +228,7 @@ The published NCM generator uses a Transformer, while DC-M's native design fixes
 ### Initial data, evaluation and checkpoint prerequisites
 
 - Establish a family/source-held-out test set before comparing codec, generator or controller variants. Keep train/valid/test files and hidden evaluator labels separate.
+- Define the NCM corpus scope (language, domain, task family, expected sequence lengths and modality) before data collection. Do not automatically reuse the Stage-A code-only corpus or treat its 595/284 train/validation baseline as a general-text NCM dataset; reuse is allowed only for a separately named code-focused NCM experiment with its own split and evaluation.
 - Preserve data provenance, individual license review, raw-source hash, transformation recipe, group/split identity and generated-code version.
 - Keep observed semantic frames, model predictions, prediction revisions and evaluation-only truth in separate fields and stores.
 - Bind each run to base tokenizer identity, codec/encoder/decoder/codebooks, level definitions, generator architecture, corruption policy, resolved config, dataset hashes, source revision, optimizer/controller, RNG and sampler cursor. Test interrupted resume against uninterrupted training and test restore/rollback before a candidate is promoted.
@@ -379,3 +382,11 @@ changed by this plan.
 - **Not implemented as of this decision:** NCM residual codebooks/codec, learned hierarchical generator, discrete noise-policy controller, model-selected initial corrupted state and adaptive scale/stop policy. No claim of NCM training completion is made by this plan.
 
 The detail in this document is the NCM design/learning specification. Global ordering remains in `docs/2026-11-13_master-implementation-plan.md`; current runtime facts remain in `docs/ACTIVE_PATH.md`; learning artifact placement follows `learning/README.md`.
+
+## References for the NCM learning route
+
+- *Next-Concept Modeling: Fast, Parallel Coarse-to-Fine Text Generation* (arXiv:2610.14162): https://arxiv.org/abs/2610.14162
+- NCM reference implementation: https://github.com/HazyResearch/ncm
+- H-Net reference implementation: https://github.com/goombalab/hnet
+
+The NCM paper is a research reference, not evidence that DC-M's shared-GRU adaptation or model-directed corruption controller already works. Evaluate the DC-M-specific adaptation independently.
