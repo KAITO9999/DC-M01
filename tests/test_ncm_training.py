@@ -168,6 +168,38 @@ class NCMTrainingPipelineTests(unittest.TestCase):
         for key, value in full_state["codec_state"].items():
             self.assertTrue(torch.equal(value, resumed_state["codec_state"][key]), key)
 
+    def test_generator_resume_matches_uninterrupted_training(self):
+        codec_dir = self.root / "codec-resume"
+        codec_result = train_codec(
+            self._args(codec_dir, phase="codec"), raw_config=self.config
+        )
+        codec_path = Path(codec_result["checkpoint"])
+
+        full_dir = self.root / "generator-full"
+        full = train_generator(
+            self._args(full_dir, phase="generator", codec_checkpoint=codec_path),
+            raw_config=self.config,
+        )
+        interrupted_dir = self.root / "generator-interrupted"
+        stopped = train_generator(
+            self._args(interrupted_dir, phase="generator", max_steps=1,
+                       codec_checkpoint=codec_path),
+            raw_config=self.config,
+        )
+        self.assertEqual(stopped["status"], "interrupted")
+        self.assertFalse(stopped["candidate_ready"])
+        resumed = train_generator(
+            self._args(interrupted_dir, phase="generator", resume=True,
+                       codec_checkpoint=codec_path),
+            raw_config=self.config,
+        )
+        full_state = torch.load(full["checkpoint"], map_location="cpu", weights_only=False)
+        resumed_state = torch.load(resumed["checkpoint"], map_location="cpu", weights_only=False)
+        self.assertEqual(full_state["global_step"], resumed_state["global_step"])
+        self.assertEqual(full_state["metrics"], resumed_state["metrics"])
+        for key, value in full_state["generator_state"].items():
+            self.assertTrue(torch.equal(value, resumed_state["generator_state"][key]), key)
+
     def test_code_revision_is_mandatory_and_sequence_limit_is_consistent(self):
         args = self._args(self.root / "bad", phase="codec")
         args.code_revision = None
