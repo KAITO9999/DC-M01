@@ -11,7 +11,8 @@ class CurvePolicyTests(unittest.TestCase):
         self.assertEqual(convex_pressure(0.2), 0.0)
         self.assertLess(convex_pressure(0.5), convex_pressure(0.8))
         self.assertLess(convex_pressure(0.8) - convex_pressure(0.5),
-                        convex_pressure(1.0) - convex_pressure(0.8))
+                        convex_pressure(0.95) - convex_pressure(0.8))
+        self.assertEqual(convex_pressure(1.0), 1.0)
 
     def test_high_pressure_accumulates_duration_cost_faster(self):
         low = duration_pressure(0.2, 30)
