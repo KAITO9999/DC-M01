@@ -165,8 +165,8 @@ class PeerSlotRegistry:
                 raise ValueError(f"invalid peer-slot inbox: {slot_id}")
         if sum(1 for slot in slots.values() if slot["state"] == "idle") < self.minimum_idle:
             raise ValueError("restored peer-slot state violates the minimum idle-slot floor")
-        if not any(bool(slot["baseline"]) for slot in slots.values()):
-            raise ValueError("restored peer-slot state lost all baseline slots")
+        if sum(1 for slot in slots.values() if slot["baseline"]) < self.baseline_pool:
+            raise ValueError("restored peer-slot state violates the baseline pool")
         return value
 
     def _ensure_idle_floor(self) -> None:
@@ -306,21 +306,33 @@ class PeerSlotRegistry:
                     new_id = self._create_slot(baseline=False, state="ready")
                     self._state["slots"][new_id]["state"] = "idle"
                     result["slot_id"] = new_id
+                elif action == "remove":
+                    slot = self._get_slot(slot_id)
+                    if slot["state"] != "idle" or slot["baseline"]:
+                        raise ValueError("only idle non-baseline slots can be removed")
+                    remaining = len(self._state["slots"]) - 1
+                    baseline_remaining = sum(
+                        1 for item in self._state["slots"].values()
+                        if item["baseline"] and item["slot_id"] != slot_id
+                    )
+                    idle_after = sum(
+                        1 for item in self._state["slots"].values()
+                        if item["state"] == "idle"
+                    ) - 1
+                    if (remaining < self.baseline_pool or baseline_remaining < self.baseline_pool
+                            or idle_after < self.minimum_idle):
+                        raise ValueError("proposal would violate baseline pool or idle-slot floor")
+                    del self._state["slots"][slot_id]
+                    self._event("slot_removed", slot_id=slot_id)
                 else:
                     slot = self._get_slot(slot_id)
-                    if slot["state"] != "idle":
-                        raise ValueError("only idle slots can be removed or drained by proposal")
-                    remaining = len(self._state["slots"]) - 1
-                    idle_after = sum(1 for item in self._state["slots"].values()
-                                     if item["state"] == "idle") - 1
-                    if remaining < self.baseline_pool or idle_after < self.minimum_idle:
-                        raise ValueError("proposal would violate baseline pool or idle-slot floor")
-                    if action == "remove":
-                        del self._state["slots"][slot_id]
-                        self._event("slot_removed", slot_id=slot_id)
-                    else:
-                        slot["state"] = "draining"
-                        self._event("slot_draining", slot_id=slot_id)
+                    if slot["state"] != "active" or slot["baseline"]:
+                        raise ValueError("only active non-baseline slots can be drained")
+                    if sum(1 for item in self._state["slots"].values()
+                           if item["state"] == "idle") < self.minimum_idle:
+                        raise ValueError("drain would violate the idle-slot floor")
+                    slot["state"] = "draining"
+                    self._event("slot_draining", slot_id=slot_id)
             proposal["status"] = "accepted" if accepted_by_host else "rejected"
             self._event("slot_proposal_resolved", slot_id=slot_id,
                         details={"proposal_id": proposal_id, "status": proposal["status"]})
