@@ -125,3 +125,22 @@ This section supersedes the earlier queued thermal-threshold policy where 40 °C
 The former `Next execution order` under the 2026-11-15 resumed implementation state is a historical plan for that work period. It must not be read as the current project-wide execution order. Its completed and incomplete outcomes remain useful evidence; new task ordering follows the 2026-11-13 master plan with the P1-NCM update dated 2026-11-21.
 
 No model training, tokenizer migration, checkpoint promotion or source implementation was started as part of this queue/documentation realignment.
+
+## 2026-11-21 peer-slot / notebook / timer / snapshot priority
+
+### Build track — implement first
+1. Peer-slot registry/lifecycle: ready/idle/active/draining, baseline 2, minimum 2 ready, bounded model-proposed add/remove, cancellation and recovery.
+2. Slot occupancy/context/KV accounting, resource/thermal admission, typed inbox with provenance/trust/expiry/result state.
+3. Reward attribution: additive resident holding reward reduction above baseline 2; verified attributable failure penalty multiplier 1.05. Keep correctness reward separate and test no double counting.
+4. Toggle Notebook, Timer and immutable read-only composite snapshot without duplicating TaskTree/Workbench lifecycle.
+5. Parity, race/deadlock/starvation, inbox trust, restore/integrity, thermal/resource and 1/2/3+ slot matched-workload tests.
+
+### Learning track — overlap P1 when ready
+1. Prepare common trace/evaluator and offline examples for task partition/merge and assignment (does not require dynamic slot execution).
+2. Train task partition/merge and the choice not to parallelize first.
+3. After peer-slot APIs and occupancy measurement exist, collect candidate traces for slot add/remove and occupancy choice.
+4. After inbox schema stabilizes, train information insertion/consumption/expiry.
+5. Train cost-aware policy with additive holding cost and 1.05 attributable-failure penalty.
+6. Integrate slot count, occupancy, assignment and information insertion only after individual controls pass holdout.
+
+Notebook/Timer/snapshot usage learning can follow their API stabilization and does not block initial NCM codec/generator learning. This is a plan update only; runtime workers, scheduler, reward ledger and notebook API were not changed here.
