@@ -9,6 +9,8 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+from src.foundations.execution.peer_slots import PeerSlotRegistry
+
 
 class NCMInferencePath:
     """Difficulty-gated, iterative refinement adapter (not the learned NCM model)."""
@@ -161,7 +163,8 @@ class NCMInferencePath:
 class DuplexTaskManager:
     """Bounded background jobs using the same injected model callable."""
     def __init__(self, chat: Callable[...,dict[str,Any]], *, max_workers:int=1, max_pending:int=4,
-                 generation:dict[str,Any]|None=None, reasoning:str="off", max_result_bytes:int=4096):
+                 generation:dict[str,Any]|None=None, reasoning:str="off", max_result_bytes:int=4096,
+                 slot_registry:PeerSlotRegistry|None=None):
         if not callable(chat): raise TypeError("chat must be callable")
         if isinstance(max_workers,bool) or not isinstance(max_workers,int) or not 1<=max_workers<=3:
             raise ValueError("max_workers must be in [1, 3]")
@@ -172,6 +175,11 @@ class DuplexTaskManager:
             raise ValueError("max_result_bytes must be in [256, 16384]")
         self.chat,self.max_workers,self.max_pending=chat,max_workers,max_pending
         self.generation,self.reasoning,self.max_result_bytes=dict(generation or {}),reasoning,max_result_bytes
+        if slot_registry is not None and not isinstance(slot_registry, PeerSlotRegistry):
+            raise TypeError("slot_registry must be PeerSlotRegistry when provided")
+        if slot_registry is not None and slot_registry.max_slots < max_workers + 2:
+            raise ValueError("slot_registry.max_slots must support active workers plus two idle slots")
+        self.slot_registry = slot_registry or PeerSlotRegistry(max_slots=max_workers + 2)
         self.pool=ThreadPoolExecutor(max_workers=max_workers,thread_name_prefix="dc-m-duplex")
         self.lock=threading.RLock(); self.tasks={}; self.closed=False
 
@@ -213,8 +221,15 @@ class DuplexTaskManager:
             row=self.tasks.get(task_id)
             if row is None or self.closed:return
             row.update(status="running",updated_at=time.time())
+        started = time.monotonic()
+        lease = None
+        outcome = "failed"
         options=dict(self.generation); options["max_tokens"]=min(int(options.get("max_tokens",192)),256)
         try:
+            lease = self.slot_registry.reserve(task_id)
+            with self.lock:
+                if task_id in self.tasks:
+                    self.tasks[task_id].update(peer_slot_id=lease["slot_id"],updated_at=time.time())
             from src.foundations.execution.cpu_thread_budget import (
                 get_cpu_thread_budget,
             )
@@ -226,11 +241,29 @@ class DuplexTaskManager:
             while True:
                 try: value=data.decode("utf-8"); break
                 except UnicodeDecodeError: data=data[:-1]
+            outcome = "completed"
             with self.lock:
                 if task_id in self.tasks:self.tasks[task_id].update(status="completed",result=value,updated_at=time.time())
         except Exception as exc:  # noqa: BLE001 - retain any backend failure for asynchronous status polling
             with self.lock:
                 if task_id in self.tasks:self.tasks[task_id].update(status="failed",error=f"{type(exc).__name__}: {str(exc)[:240]}",updated_at=time.time())
+        finally:
+            elapsed = max(0.0, time.monotonic() - started)
+            release_error = None
+            if lease is not None:
+                try:
+                    self.slot_registry.release(
+                        lease["slot_id"], task_id, outcome=outcome, duration_seconds=elapsed
+                    )
+                except Exception as exc:  # noqa: BLE001 - preserve lease inconsistency in task status
+                    release_error = f"{type(exc).__name__}: {str(exc)[:240]}"
+            with self.lock:
+                if task_id in self.tasks:
+                    self.tasks[task_id]["duration_seconds"] = elapsed
+                    if release_error is not None:
+                        self.tasks[task_id]["slot_release_error"] = release_error
+                        self.tasks[task_id]["status"] = "failed"
+                    self.tasks[task_id]["updated_at"] = time.time()
 
     def poll(self,task_id:str)->dict[str,Any]|None:
         if not isinstance(task_id,str) or not task_id:raise ValueError("task_id must be a non-empty string")
@@ -254,7 +287,8 @@ class DuplexTaskManager:
                 if row["status"] in counts:counts[row["status"]]+=1
             return {"enabled":not self.closed,"shared_model":True,"model_instances":1,
                     "worker_count":self.max_workers,"max_pending":self.max_pending,
-                    "counts":counts,"task_count":len(self.tasks)}
+                    "counts":counts,"task_count":len(self.tasks),
+                    "peer_slots":self.slot_registry.inspect()}
 
     def close(self,*,wait:bool=False)->None:
         with self.lock:
