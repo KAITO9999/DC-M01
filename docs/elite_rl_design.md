@@ -1,5 +1,7 @@
 # DC-M01: reward-guided training and elite snapshots
 
+> **Historical design reference (2026-11-21):** This document captures the early SFT/REINFORCE/elite-checkpoint design. Current reward semantics and host-owned evaluator boundaries are governed by `docs/2026-11-13_master-implementation-plan.md` §1.6/§17 and the current reward/training source. Do not apply historical numeric thresholds without revalidation. Retained for design lineage.
+
 Date: 2026-10-29
 
 ## Scope
