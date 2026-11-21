@@ -487,17 +487,22 @@ class SharedGRUHierarchicalGenerator(nn.Module):
         state = self.initial_state.expand(batch_size, -1)
         logits_by_level: list[torch.Tensor] = []
         for level, ids in enumerate(corrupted_codes):
+            if not isinstance(ids, torch.Tensor) or ids.dtype != torch.long or ids.ndim != 2:
+                raise ValueError(f"corrupted code level {level} must be a rank-2 torch.long tensor")
             if ids.shape != (batch_size, lengths[level]):
                 raise ValueError(f"corrupted code shape does not match level {level} contract")
+            # The current level's noisy/masked codes are conditioning input, while
+            # clean_codes remain the separate target passed to hierarchical_code_loss.
+            conditioned = self._add_conditioning_codes(
+                cumulative, ids, codec, level=level
+            )
             logits, hidden = self._predict_level(
-                cumulative, state, level=level, level_length=lengths[level]
+                conditioned, state, level=level, level_length=lengths[level]
             )
             logits_by_level.append(logits)
             summary = hidden.mean(dim=1)
             state = self.shared_core(summary, state)
-            cumulative = self._add_conditioning_codes(
-                cumulative, ids, codec, level=level
-            )
+            cumulative = conditioned
         return logits_by_level
 
     @torch.no_grad()
@@ -522,8 +527,17 @@ class SharedGRUHierarchicalGenerator(nn.Module):
         state = self.initial_state.expand(batch, -1)
         generated: list[torch.Tensor] = []
         for level, level_length in enumerate(lengths):
+            # Inference has no observed same-level codes, so condition on a
+            # full mask state rather than silently omitting the noisy-input path.
+            mask_ids = torch.full(
+                (batch, level_length), self.codebook_sizes[level],
+                dtype=torch.long, device=device,
+            )
+            conditioned = self._add_conditioning_codes(
+                cumulative, mask_ids, codec, level=level
+            )
             logits, hidden = self._predict_level(
-                cumulative, state, level=level, level_length=level_length
+                conditioned, state, level=level, level_length=level_length
             )
             if temp == 0.0:
                 ids = logits.argmax(dim=-1)
@@ -586,6 +600,8 @@ def corrupt_discrete_codes(
     details = []
     for level, (clean, vocab_size, rate) in enumerate(zip(clean_codes, codebook_sizes, corruption_rates)):
         _positive_int(vocab_size, f"codebook_sizes[{level}]")
+        if vocab_size < 2:
+            raise ValueError("each codebook must contain at least two entries for replacement corruption")
         probability = _finite_float(rate, f"corruption_rates[{level}]", minimum=0.0, maximum=1.0)
         if clean.ndim != 2 or clean.dtype != torch.long:
             raise ValueError("each clean code level must be rank-2 torch.long")
