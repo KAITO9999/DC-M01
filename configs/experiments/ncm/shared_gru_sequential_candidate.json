@@ -1,0 +1,29 @@
+{
+  "sequence_length": 512,
+  "batch_size": 4,
+  "epochs": 2,
+  "seed": 42,
+  "checkpoint_interval_steps": 1,
+  "learning_rate": 0.001,
+  "weight_decay": 0.01,
+  "max_grad_norm": 1.0,
+  "codec": {
+    "vocab_size": 260,
+    "latent_dim": 64,
+    "codebook_sizes": [512, 512, 512, 512, 512, 512, 512, 512],
+    "level_fractions": [0.0078125, 0.015625, 0.03125, 0.0625, 0.125, 0.25, 0.5, 1.0],
+    "compression_factor": 4,
+    "commitment_beta": 0.25,
+    "nested_dropout": true,
+    "pad_id": 0,
+    "max_sequence_length": 512
+  },
+  "generator": {
+    "hidden_dim": 128,
+    "position_mode": "sequential",
+    "max_positions": 128,
+    "corruption_rates": [0.1, 0.1, 0.15, 0.15, 0.2, 0.2, 0.25, 0.25],
+    "corruption_mode": "replace",
+    "level_loss_alpha": 1.0
+  }
+}
