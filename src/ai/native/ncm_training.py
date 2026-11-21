@@ -472,7 +472,8 @@ def _evaluate_generator(
 ) -> dict[str, Any]:
     generator.eval()
     total_clean, total_corrupt, batches = 0.0, 0.0, 0
-    clean_levels = corrupt_levels = 0.0
+    token_correct, token_count, exact_sequences = 0, 0, 0
+    sequence_count = 0
     indices = list(range(tensors[0].shape[0]))
     for batch_idx, (ids, mask) in enumerate(
         _batches(tensors, batch_size=batch_size, indices=indices, device=device)
@@ -487,12 +488,25 @@ def _evaluate_generator(
         )
         corrupted_logits = generator(corrupted, codec=codec, sequence_length=ids.shape[1])
         corrupted_loss, _ = hierarchical_code_loss(corrupted_logits, clean_codes, alpha=alpha)
+        generated = generator.generate(
+            codec=codec, sequence_length=ids.shape[1], batch_size=ids.shape[0],
+            temperature=0.0,
+        )
+        predicted_tokens = generated["token_ids"]
+        token_correct += int(((predicted_tokens == ids) & mask).sum().item())
+        token_count += int(mask.sum().item())
+        sequence_match = ((predicted_tokens == ids) | ~mask).all(dim=1)
+        exact_sequences += int(sequence_match.sum().item())
+        sequence_count += int(ids.shape[0])
         total_clean += float(clean_loss.item())
         total_corrupt += float(corrupted_loss.item())
         batches += 1
     return {
         "clean_condition_loss": total_clean / max(1, batches),
         "fixed_corruption_loss": total_corrupt / max(1, batches),
+        "generated_token_accuracy": token_correct / max(1, token_count),
+        "generated_exact_sequence_accuracy": exact_sequences / max(1, sequence_count),
+        "generated_sequences": sequence_count,
         "batches": batches,
     }
 
@@ -518,6 +532,10 @@ def train_generator(
     generator_cfg = dict(ncm_config.get("generator", {}))
     generator_cfg.setdefault("hidden_dim", 128)
     generator_cfg.setdefault("max_positions", max(codec.code_lengths(config["sequence_length"])))
+    generator_cfg.setdefault("position_mode", "parallel")
+    position_mode = generator_cfg["position_mode"]
+    if position_mode not in {"parallel", "sequential"}:
+        raise ValueError("generator.position_mode must be parallel or sequential")
     corruption_rates = generator_cfg.get("corruption_rates", [0.1] * codec.level_count)
     if len(corruption_rates) != codec.level_count:
         raise ValueError("generator corruption_rates must match codec level count")
@@ -549,6 +567,7 @@ def train_generator(
         hidden_dim=int(generator_cfg["hidden_dim"]),
         codebook_sizes=codec.codebook_sizes,
         max_positions=int(generator_cfg["max_positions"]),
+        position_mode=position_mode,
     ).to(device)
     optimizer = torch.optim.AdamW(
         generator.parameters(), lr=config["learning_rate"], weight_decay=config["weight_decay"]
