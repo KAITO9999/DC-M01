@@ -56,6 +56,36 @@ Levels may be skipped for simple tasks, subdivided for complex tasks, or revisit
 when new evidence changes the global hypothesis. The system should record which
 levels were used and why. Do not hard-code six passes as a universal pipeline.
 
+## Tokenizer design lineage and NCM boundary
+
+### H-Net as the existing design reference
+
+DC-M01's tokenizer design takes **H-Net** as a reference. This is an architectural
+design reference for the project's hierarchical-tokenization direction; it must not
+be confused with a claim that the current tokenizer code is a faithful or complete
+reimplementation of H-Net.
+
+When discussing or extending the tokenizer, preserve this distinction:
+
+- **Design lineage:** H-Net is the reference point for DC-M01's hierarchical
+  tokenization/representation direction.
+- **Current concrete implementation:** the supported Char, Byte and HybridByte
+  tokenizers, plus the experimental byte-level BPE and byte-fallback unigram
+  implementations described below. Their actual behavior and checkpoint format are
+  defined by the code, not by the H-Net label.
+- **NCM integration:** NCM's learned multiscale residual-VQ representation is a
+  separate proposed learned layer. It should be evaluated as an additional
+  hierarchical representation over DC-M token IDs, not treated as the origin of
+  DC-M's tokenizer design and not silently substituted for the existing text
+  tokenizer.
+
+Do not infer unimplemented H-Net mechanisms from the reference name alone. Before
+claiming closer H-Net parity or changing segmentation/boundary behavior, document
+the specific H-Net mechanism being adopted, map it to the corresponding DC-M
+implementation, and add focused compatibility and behavior tests. Preserve the
+existing reserved IDs, byte fallback, manual-token approval flow, and checkpoint
+restoration contract unless a separately reviewed migration explicitly changes them.
+
 ## Tokenizer implementation status
 
 - Existing Char, Byte and HybridByte paths remain supported.
