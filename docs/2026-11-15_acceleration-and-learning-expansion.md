@@ -209,3 +209,13 @@ Clarification on freeze state: this training job did not edit configs/feature_fr
 ## 2026-11-15 follow-up status
 
 The initial 1,000-demo policy SFT run and the non-autoregressive policy-head experiment have now completed. The earlier statement that the full validation/test evaluation was pending is superseded by the measured results in docs/2026-11-15_backend-and-structured-output-followup.md. The same addendum records the OpenCL Android sidecar scaffold, NNAPI/LiteRT research conclusion, and current build/device-verification limits.
+
+## 2026-11-21 peer-slot expansion and policy-learning follow-up
+
+The existing shared-model duplex path is bounded fixed delegation. The target is a model-controlled peer-slot pool, not permanent foreground/background roles.
+
+- Build: slot lifecycle/identity, baseline 2/minimum 2 ready, bounded dynamic add/remove, occupancy/context/KV accounting, typed inbox, cancellation/drain/recovery, resource admission and reward attribution.
+- Cost: additive resident holding reward reduction for extra slots; verified attributable failure penalty multiplier 1.05. Keep success/correctness reward separate.
+- Learn: task partition/merge and assignment first from offline traces; then slot add/remove and occupancy; then typed inbox insertion/consumption; then cost-aware integrated control. The model must learn when not to distribute work.
+- Internal primitives: Toggle Notebook (independent ON/OFF reference items, not a mandatory schedule), Timer (monotonic elapsed/deadline observation), immutable read-only state snapshot (revision/hash-bound, no live mutation). These are separate from TaskTree workflow lifecycle.
+- Current runtime support for arbitrary peer-slot expansion, minimum-two-ready guarantee, occupancy control and these primitives is not claimed.
