@@ -213,6 +213,34 @@ Demo learning / process snapshot:
 
 完了条件: 未見のWeb資料で根拠付き判断・保留を行い、デモtraceから再現可能な行動手順を生成し、snapshotのutility/retention/rewardが数値で評価できる。
 
+#### P4 parallel research track — NCM hierarchy and H-Net Byte/BPE segmentation
+
+This track may proceed as research alongside semantic decomposition, but it does
+not replace the P4 language/evidence/demo gates or change the single shared-GRU
+architecture decision.
+
+1. Use **NCM** as the reference for learned hierarchical/coarse-to-fine
+   representation.
+2. Extract H-Net's dynamic segmentation mechanisms as a separate sequence-processing
+   candidate, and make the path work with both **Byte** and **byte-level BPE** inputs.
+   Byte and BPE must have separate baselines and evaluation results.
+3. First measure Byte, BPE, H-Net-on-Byte, H-Net-on-BPE and NCM-style hierarchy as
+   independent configurations under matched data/model/compute budgets.
+4. Then investigate NCM↔H-Net interoperability: chunk representation alignment,
+   boundary/latent interface, reconstruction, information loss, downstream quality,
+   sequence reduction and compute cost.
+5. Compare replacement, composition and independent use. Do not combine two
+   hierarchical compressors unless ablation shows complementary benefit rather than
+   redundant compression or degraded detail recovery.
+6. Keep all new paths experimental until held-out quality and resource measurements
+   justify promotion. Existing tokenizer/checkpoint contracts remain unchanged until
+   a separately reviewed migration exists.
+
+Completion evidence: reproducible Byte and BPE results, explicit mechanism mapping
+from H-Net to DC-M, NCM interface/ablation results, and a documented adopt/reject/
+defer decision. Research completion does not itself claim trained language
+competence or H-Net/NCM architectural parity.
+
 ### P5 — Dynamic activation / topology learning / MoE ablation
 
 **目的:** 活性率・接続・専門性を動的に制御し、必要な計算だけを選ぶ。
@@ -342,6 +370,7 @@ P2のSceneGraph・synthetic curriculumはP0/P1の完了を待たず並行開発�
 3. P2: meaningful-scale visual holdout/cycle evaluation。
 4. P3: Effective Neuron typed memory adapterとfull state manifest。
 5. P4: semantic decomposition・evidence-based true/false/suspicion・demo snapshot proposal/retention/reward decay。
+   P4並行研究: NCMを階層表現の参照元とし、H-Net由来の動的分割をByte/BPE双方で成立させる。独立baseline後にNCMとの接続・重複・相補性を比較する。
 6. P5: dynamic activation / topology / MoE ablation。
 7. P5完了後: DC-M v1.0全体構造整備・統合回帰・restore/rollback・再現性の一度目の完成判定。
 8. P6: P6学習方法レビューとP5後baselineを参照し、placement/backend/OS isolationを比較・実装。
