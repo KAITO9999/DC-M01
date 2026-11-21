@@ -1,0 +1,89 @@
+name: DC-M01 Native Build CI
+
+on:
+  push:
+    paths:
+      - "native/dc_m01_core/**"
+      - "native/vulkan_gru_infer.cpp"
+      - "native/gru_infer.comp"
+      - ".github/workflows/native-build-ci.yml"
+  pull_request:
+    paths:
+      - "native/dc_m01_core/**"
+      - "native/vulkan_gru_infer.cpp"
+      - "native/gru_infer.comp"
+      - ".github/workflows/native-build-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dcm01-native-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust-native-core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Verify toolchain
+        run: |
+          rustc --version
+          cargo --version
+
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path native/dc_m01_core/Cargo.toml -- --check
+
+      - name: Run edition-2024 tests with wgpu FFI enabled
+        run: cargo test --manifest-path native/dc_m01_core/Cargo.toml --features wgpu-backend
+
+      - name: Build release shared library with wgpu FFI enabled
+        run: cargo build --release --manifest-path native/dc_m01_core/Cargo.toml --features wgpu-backend
+
+      - name: Verify release artifact
+        run: test -s native/dc_m01_core/target/release/libdc_m01_core.so
+
+      - name: Upload Linux native shared library
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dcm01-native-core-linux-x86_64
+          path: native/dc_m01_core/target/release/libdc_m01_core.so
+          if-no-files-found: error
+          retention-days: 7
+
+  vulkan-worker-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Vulkan build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang libvulkan-dev glslang-tools
+
+      - name: Compile Vulkan compute shader
+        run: |
+          mkdir -p build
+          glslangValidator -V native/gru_infer.comp -o build/gru_infer.spv
+          test -s build/gru_infer.spv
+
+      - name: Build and link Vulkan worker
+        run: |
+          clang++ -std=c++17 -O2 -Wall -Wextra -Wno-missing-field-initializers native/vulkan_gru_infer.cpp -o build/vulkan_gru_infer -lvulkan
+          test -x build/vulkan_gru_infer
+
+      - name: Upload Linux Vulkan build artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dcm01-vulkan-linux-x86_64
+          path: |
+            build/gru_infer.spv
+            build/vulkan_gru_infer
+          if-no-files-found: error
+          retention-days: 7

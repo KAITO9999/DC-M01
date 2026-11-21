@@ -378,6 +378,17 @@ impl WgpuVectorExecutor {
         self.timestamp_query_supported
     }
 
+    /// Wait for all previously submitted queue work without forcing a data readback.
+    pub fn wait_idle(&self) -> Result<(), WgpuBackendError> {
+        self.device
+            .poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: Some(Duration::from_secs(30)),
+            })
+            .map_err(|error| WgpuBackendError::Poll(error.to_string()))?;
+        Ok(())
+    }
+
     pub fn set_timestamp_queries(&self, enabled: bool) -> bool {
         if enabled && !self.timestamp_query_supported {
             return false;
@@ -1199,6 +1210,31 @@ pub unsafe extern "C" fn dc_wgpu_last_device_compute_duration_ns(
             0
         }
         None => -2,
+    }
+}
+
+/// # Safety
+/// handle must be a live executor handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dc_wgpu_wait_idle(handle: *const WgpuVectorExecutor) -> i32 {
+    if handle.is_null() {
+        set_wgpu_last_error("null wgpu executor handle");
+        return -1;
+    }
+    let result = catch_unwind(AssertUnwindSafe(|| unsafe { (&*handle).wait_idle() }));
+    match result {
+        Ok(Ok(())) => {
+            set_wgpu_last_error("");
+            0
+        }
+        Ok(Err(error)) => {
+            set_wgpu_last_error(error.to_string());
+            -4
+        }
+        Err(_) => {
+            set_wgpu_last_error("panic while waiting for GPU queue");
+            -5
+        }
     }
 }
 
