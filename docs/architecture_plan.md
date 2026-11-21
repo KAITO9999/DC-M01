@@ -1,5 +1,7 @@
 # Architecture Plan
 
+> **Historical / superseded (2026-11-21):** This document records the 2026-10-29 architecture and numeric-model baseline. It is retained for historical measurements and the original typed-task-state proposal, not as the current architecture or execution plan. Current design authority: `docs/core_design_philosophy.md`; current phase order and completion gates: `docs/2026-11-13_master-implementation-plan.md`; current runtime facts: `docs/ACTIVE_PATH.md`. Older checkpoint sizes, metrics, reward rules and phase suggestions below must not be treated as current values without re-verification.
+
 **最上位の設計思想:** [core_design_philosophy.md](core_design_philosophy.md) を設計判断の正本とする。報酬管理の実装仕様は [2026-10-31_reward_control.md](2026-10-31_reward_control.md) を参照する。本書は言語非依存のtask/state設計、実装段階、次の検証項目、履歴を扱い、長期構想と現状実装を混同しない。
 
 ## Goal
