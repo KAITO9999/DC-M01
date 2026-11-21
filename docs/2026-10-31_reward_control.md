@@ -161,3 +161,16 @@ verified_signalsのevaluator欄は出所を記録する識別子であり、文�
 
 現在のvalidation-loss potentialはタスク全体の学習状態を追うログ・進捗準備金であり、行単位の報酬や正解判定とは別物である。累積残高progress_reward_balanceは0.00以上で非減少、rolloutへ渡すのはprogress_reward_deltaだけとする。同じ成果を複数ステップで繰り返し加算しない。
 
+
+## 2026-11-21 nonlinear pressure and objective curves
+
+The first implementation slice is documented in [nonlinear-curves-and-learning-readiness](2026-11-21_nonlinear-curves-and-learning-readiness.md).
+
+- Resource pressure now uses a bounded queueing-inspired nonlinear occupancy curve and a separate saturating duration curve. The shape steepens near saturation rather than applying a linear cost to all utilization.
+- ResourceFeedbackController accepts optional measured duration_seconds, emits per-metric curve diagnostics, and keeps operating cost, hard budget overrun, execution failure, and policy violation separately attributable.
+- The budgets passed to resource feedback must be per-task assigned budgets. System-wide free RAM/SSD values must not continuously redefine normal occupancy ratios.
+- resolve_occupancy() clamps model-selected occupancy to an assigned interval. A host emergency may raise only the effective upper bound, never the immutable hard ceiling. This helper is not yet wired into peer-slot scheduling.
+- objective_progress_delta() separates positive progress reward from regression penalty with nonlinear curves. A stationary achieved goal emits 0:0; it does not repeatedly mint reward.
+- This nonlinear split is not strict potential-based reward shaping and has no policy-invariance guarantee. Keep it experimental and compare against an unshaped baseline.
+- The existing high-water progress reserve and default training path remain unchanged. No unverified dataset metadata or model self-score can issue reward. The new objective helper awaits a trusted evaluator adapter.
+
