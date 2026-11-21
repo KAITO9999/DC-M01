@@ -46,12 +46,16 @@ class CurvePolicyTests(unittest.TestCase):
         self.assertEqual(result["applied"], 0.7)
         self.assertFalse(result["emergency_override"])
 
-    def test_emergency_may_raise_only_the_upper_bound(self):
-        result = resolve_occupancy(0.95, (0.2, 0.7), hard_ceiling=1.0,
+    def test_emergency_may_raise_or_lower_only_the_upper_bound(self):
+        raised = resolve_occupancy(0.95, (0.2, 0.7), hard_ceiling=1.0,
                                    emergency_ceiling=0.9, emergency=True)
-        self.assertEqual(result["applied"], 0.9)
-        self.assertEqual(result["assigned_minimum"], 0.2)
-        self.assertTrue(result["emergency_override"])
+        lowered = resolve_occupancy(0.95, (0.2, 0.7), hard_ceiling=1.0,
+                                    emergency_ceiling=0.4, emergency=True)
+        self.assertEqual(raised["applied"], 0.9)
+        self.assertEqual(lowered["applied"], 0.4)
+        self.assertEqual(lowered["assigned_minimum"], 0.2)
+        self.assertTrue(raised["emergency_override"])
+        self.assertTrue(lowered["emergency_override"])
 
     def test_pressure_penalty_grows_with_both_load_and_duration(self):
         light = pressure_penalty(0.45, 10)
