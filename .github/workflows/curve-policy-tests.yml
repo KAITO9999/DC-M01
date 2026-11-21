@@ -10,6 +10,9 @@ on:
       - "tests/test_curve_policy.py"
       - "tests/test_resource_feedback.py"
       - "tests/test_candidate_training_profile.py"
+      - "tests/test_attainment_feedback.py"
+      - "src/reward_control.py"
+      - "src/ai/native/train_sft.py"
       - "configs/feature_freeze.json"
       - "configs/feature_freeze_candidate_training.json"
       - ".github/workflows/curve-policy-tests.yml"
@@ -37,3 +40,5 @@ jobs:
         run: python -m unittest discover -s tests -p "test_resource_feedback.py" -v
       - name: Test candidate training permission profile
         run: python -m unittest discover -s tests -p "test_candidate_training_profile.py" -v
+      - name: Test attainment feedback and persistence
+        run: python -m unittest discover -s tests -p "test_attainment_feedback.py" -v
