@@ -373,11 +373,15 @@ class SharedGRUHierarchicalGenerator(nn.Module):
         hidden_dim: int,
         codebook_sizes: Sequence[int],
         max_positions: int = 1024,
+        position_mode: str = "parallel",
     ) -> None:
         super().__init__()
         self.latent_dim = _positive_int(latent_dim, "latent_dim")
         self.hidden_dim = _positive_int(hidden_dim, "hidden_dim")
         self.max_positions = _positive_int(max_positions, "max_positions")
+        if position_mode not in {"parallel", "sequential"}:
+            raise ValueError("position_mode must be parallel or sequential")
+        self.position_mode = position_mode
         if not isinstance(codebook_sizes, Sequence) or isinstance(codebook_sizes, (str, bytes)) or not codebook_sizes:
             raise ValueError("codebook_sizes must be a non-empty sequence")
         self.codebook_sizes = tuple(_positive_int(v, f"codebook_sizes[{i}]") for i, v in enumerate(codebook_sizes))
@@ -401,9 +405,13 @@ class SharedGRUHierarchicalGenerator(nn.Module):
             "hidden_dim": self.hidden_dim,
             "codebook_sizes": list(self.codebook_sizes),
             "max_positions": self.max_positions,
+            "position_mode": self.position_mode,
             "recurrent_core_count": 1,
-            "within_level_parallel_positions": True,
-            "parallelism_semantics": "batched_gru_cell_not_transformer_equivalent",
+            "within_level_parallel_positions": self.position_mode == "parallel",
+            "parallelism_semantics": (
+                "batched_gru_cell_not_transformer_equivalent"
+                if self.position_mode == "parallel" else "shared_gru_cell_sequential_position_unroll"
+            ),
         }
 
     def _frozen_codec_guard(self, codec: MultiscaleResidualVQCodec) -> None:
@@ -437,12 +445,20 @@ class SharedGRUHierarchicalGenerator(nn.Module):
             + self.position_embedding(positions).unsqueeze(0)
             + self.level_embedding.weight[level].view(1, 1, -1)
         )
-        expanded_state = state.unsqueeze(1).expand(-1, level_length, -1).reshape(
-            batch * level_length, self.hidden_dim
-        )
-        hidden = self.shared_core(
-            inputs.reshape(batch * level_length, self.hidden_dim), expanded_state
-        ).reshape(batch, level_length, self.hidden_dim)
+        if self.position_mode == "parallel":
+            expanded_state = state.unsqueeze(1).expand(-1, level_length, -1).reshape(
+                batch * level_length, self.hidden_dim
+            )
+            hidden = self.shared_core(
+                inputs.reshape(batch * level_length, self.hidden_dim), expanded_state
+            ).reshape(batch, level_length, self.hidden_dim)
+        else:
+            recurrent_state = state
+            positions_hidden = []
+            for position in range(level_length):
+                recurrent_state = self.shared_core(inputs[:, position, :], recurrent_state)
+                positions_hidden.append(recurrent_state)
+            hidden = torch.stack(positions_hidden, dim=1)
         return self.output_heads[level](hidden), hidden
 
     def _add_conditioning_codes(
