@@ -72,6 +72,8 @@ jobs:
         run: python -m unittest discover -s tests -p "test_peer_slots.py" -v
       - name: Test duplex peer-slot lifecycle without model runtime
         run: python -m unittest discover -s tests -p "test_duplex_peer_slot_minimal.py" -v
+      - name: Test notebook, timer and immutable snapshot
+        run: python -m unittest discover -s tests -p "test_state_primitives.py" -v
 
   ncm-cpu-tests:
     runs-on: ubuntu-latest
