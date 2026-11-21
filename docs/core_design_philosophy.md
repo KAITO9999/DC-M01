@@ -446,3 +446,39 @@ CPUはメモリ制御・会計・権限・状態統合の基準担当とする�
 ## 16. 最重要終盤目標との接続 (2026-11-10)
 
 メモリベース推論はハードウェア単一依存の回避だけでなく、内部に擬似的な作業世界を構築し、その配置・概念・命令・物理実行先を分離して拡張/効率化余地を確保するために採用する。再利用可能な配置・参照・操作の機能単位を「実効ニューロン」と呼ぶが、機能的仮説上の名称であり、生物/NNニューロンと同一視しない。実行時間/負荷の多角的測定、モデル内部チェックリスト・コマンド連携、安全なsandboxも終盤目標とする。詳細は [TERMINAL_GOALS_memory-world-checklist-hyai.md](TERMINAL_GOALS_memory-world-checklist-hyai.md) を正本とする。
+
+## 17. モデル主導の可変解像度・生成過程制御 (2026-11-21)
+
+DC-Mの自律性は、与えられた固定pipelineの中で次のtokenを選ぶことだけに限定しない。モデルは、課題の状態と評価結果を受けて、**どの解像度・どの階層・どの操作規模を使い、どこから開始し、いつ継続/停止/再訪するか**を学習・提案できる方向を目標とする。
+
+### 17.1 固定階層を唯一の経路にしない
+
+- 階層は情報を整理するための利用可能な構造であり、全タスクに必ず全levelを通す固定工程ではない。
+- モデルは評価済みの操作候補の範囲で、levelのskip、subdivide、expand、shrink、revisit、複数levelの比較を選択できるようにする。
+- 固定level数・固定反復数・固定scheduleは比較baselineおよびfallbackとして残す。モデル主導経路が品質/安定性/資源費用で優位と確認されるまで削除しない。
+- 局所unitから大きいunitへ範囲を拡張するcurriculumを設け、既知のサイズだけでなく未見unit size・長さ・構造への転移を測る。
+
+### 17.2 制御軸を混ぜない
+
+少なくとも以下は別々の状態・action・metricとして扱う。
+
+1. **Representation resolution:** base token、latent/code、局所chunk、macro/global level等の解像度。
+2. **Epistemic state:** observed / inferred / predicted / unknown / contradicted。解像度とは独立。
+3. **Execution depth:** 何段階を使い、skip/subdivide/revisitするか。
+4. **Initial corruption/noise state:** seed、mask/replacement位置、分布、強度。NCMの離散code corruptionを主候補とし、連続latent perturbationは別実験にする。
+5. **Operation scope/granularity:** 対象region・token span・latent group・unit size。ノイズ強度と同義にしない。
+6. **Temporal policy:** schedule、iteration、stop/continue/resume/rollback、foreground/background予算。
+
+これらを一つの「noise level」や一つの階層番号にまとめない。選択と結果を個別に計測できるようにする。
+
+### 17.3 学習のbootstrapとモデル主導への移行
+
+初期学習から無制約な自己選択を要求しない。まず決定的な固定baselineとhost/teacherが提示するbounded candidate actionsで操作結果を観測し、再現可能なtraceを蓄積する。その後、モデルが初期状態・corruption・scope・level遷移・停止を提案し、独立evaluatorの結果から選択方針を改善する段階へ移す。モデルが選択できる範囲は、実測済み候補・型・資源上限の内側から広げる。
+
+### 17.4 Native core・安全境界との整合
+
+- これは表現解像度・操作規模・反復方針の適応であり、実行中にGRUのhidden width/weight shapeをresizeすることではない。Adaptive Widthの変更は既存§7.5の通りjob/checkpoint boundaryで行う。
+- NCMの学習codec/generatorを追加する場合も、Native main coreは単一共有GRUとし、別の常駐Transformerを暗黙に主モデル化しない。並列level predictionとの両立は測定・設計上の未解決点として扱う。
+- Model-adjustable valueとhost immutable boundaryの分類は、master plan §17に従う。認可・外部作用・評価器・quota・停止/復旧・integrityはhost-ownedのままにする。
+
+詳細な学習順・loss・checkpoint/trace契約は `docs/2026-11-15_ncm-semantic-tokenizer-integration.md`、全体の依存と実行順は `docs/2026-11-13_master-implementation-plan.md` を参照。
