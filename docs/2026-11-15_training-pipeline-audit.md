@@ -75,3 +75,15 @@ The current `train_sft.py` path is CPU-only. Existing Vulkan/OpenCL/NNAPI compon
 - `compileall` on the touched training/tokenizer/semantic modules: passed.
 - `git diff --check`: passed.
 - No training job was started; no active checkpoint was promoted or intentionally rewritten.
+
+## 2026-11-21 follow-up — NCM moved into initial learning
+
+The 2026-11-15 sections above remain a dated audit snapshot. The semantic representation decision has since been refined:
+
+- Initial NCM codec/generator learning is now an explicit **P1-NCM** candidate branch, running from the early Native learning period rather than waiting until P4.
+- The first candidate follows the two-stage NCM structure: train a multiscale residual-VQ codec; freeze the selected codec; train a hierarchical generator on clean level codes conditioned on controlled corruption.
+- DC-M must adapt the generator to the single shared-GRU architecture. The NCM paper's Transformer and within-level parallel prediction are reference behavior; GRU readout/parallelization or sequential alternatives require direct comparison.
+- Existing Byte/BPE and token-level SFT remain independent baselines. No existing tokenizer IDs, active checkpoint, dataset split or SFT loss is changed by this decision.
+- Fixed deterministic corruption and fixed scale schedules are the bootstrap baseline. Model-selected initial corrupted state, adaptive scale/scope/strength and early stopping are a later controller-learning stage based on replayable, independently evaluated operation traces.
+- NCM paper-style discrete conditioning-code corruption is not Gaussian noise on token IDs and does not make NCM a diffusion model. Continuous latent noise remains a separate candidate.
+- Global ordering is now defined by the master plan §3/§4/§6; detailed training, losses, source proposals and artifacts are defined by the NCM integration plan. The current implementation remains unchanged until its P1 prerequisites and candidate gates are executed.
