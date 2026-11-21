@@ -97,6 +97,9 @@ class DuplexInferenceTests(unittest.TestCase):
             self.assertEqual(status["status"], "running")
             self.assertTrue(status["shared_model"])
             self.assertEqual(status["model_instances"], 1)
+            slot_state = manager.inspect()["peer_slots"]
+            self.assertEqual(slot_state["counts"]["active"], 1)
+            self.assertEqual(slot_state["counts"]["idle"], 2)
             release.set()
             deadline = time.monotonic() + 2
             while time.monotonic() < deadline:
@@ -106,6 +109,11 @@ class DuplexInferenceTests(unittest.TestCase):
                 time.sleep(0.01)
             self.assertEqual(status["status"], "completed")
             self.assertEqual(status["result"], "background result")
+            self.assertGreaterEqual(status["duration_seconds"], 0.0)
+            self.assertIsNotNone(status["peer_slot_id"])
+            final_slots = manager.inspect()["peer_slots"]
+            self.assertEqual(final_slots["counts"]["active"], 0)
+            self.assertGreaterEqual(final_slots["counts"]["idle"], 2)
             self.assertEqual(len(calls), 1)
             collected = manager.collect_completed()
             self.assertEqual(len(collected), 1)
