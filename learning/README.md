@@ -66,3 +66,13 @@ NCM introduces learned artifacts that must remain tied to the exact base tokeniz
 - **Promotion:** all artifacts remain candidate-only until independent holdout, replay, restore/rollback and resource gates pass. A manifest must bind base tokenizer, codec/codebooks, level definitions, model architecture, config, data split hashes and code revision.
 
 Large latent tensors and repeated per-iteration states should not be committed to Git. Keep content-addressed references and selected checkpoints in the artifact store, with immutable manifests/hashes. Important candidate runs need a separate backup outside the working device; `.gitignore` excludes mutable `learning/experiments/` and checkpoint state, so local presence alone is not a backup. Never mix predicted semantic frames with observed labels or hidden evaluator truth.
+
+## Peer-slot policy and internal model primitives
+
+- Persist policy traces: model revision, slot topology, ready/idle/active/draining counts, occupancy/context/KV allocation, task partition/merge, typed inbox IDs, evaluator evidence, latency and measured resource/thermal cost.
+- Store resident holding cost and verified attributable-failure multiplier separately. Baseline is two slots; additive holding cost applies above baseline, while only attributable verified failures receive 1.05. Do not rewrite historical reward events.
+- Typed inbox content preserves source, parent task, trust class, provenance, expiry and delivery status.
+- Toggle Notebook items persist content, enabled state and optional source/task references. OFF means not selected for current context, not deleted or completed.
+- Timer traces persist purpose, monotonic elapsed measurement, session/boot identity and any wall-clock deadline needed across restart.
+- Immutable snapshots persist revision, timestamp, component versions, scope and hash. Reads do not mutate live state; restore is separate.
+- Large slot/KV states and tensors use content hashes/run artifact IDs rather than Git blobs. Keep source schemas/tests in Git and run artifacts in `learning/experiments/` or designated artifact store.
