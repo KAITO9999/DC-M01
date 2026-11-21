@@ -20,6 +20,7 @@
   },
   "generator": {
     "hidden_dim": 128,
+    "position_mode": "parallel",
     "max_positions": 128,
     "corruption_rates": [0.1, 0.1, 0.15, 0.15, 0.2, 0.2, 0.25, 0.25],
     "corruption_mode": "replace",
