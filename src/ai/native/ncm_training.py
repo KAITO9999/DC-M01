@@ -504,6 +504,8 @@ def train_generator(
 ) -> dict[str, Any]:
     splits, corpus_manifest = _load_splits(args)
     config = _validate_training_options({**dict(raw_config or {}), **vars(args).get("training_overrides", {})})
+    code_revision = _code_revision(args)
+    max_steps = _step_limit(args)
     tokenizer, tensors = _prepare_dataset(splits, config["sequence_length"])
     if tokenizer.vocab_size != ByteTokenizer().vocab_size:
         raise ValueError("generator training requires the immutable ByteTokenizer base path")
