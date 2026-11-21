@@ -1,5 +1,7 @@
 # DC-M01: QAT・コンテキスト記憶・学習フィードバック設計
 
+> **Historical design snapshot (2026-11-21):** QAT settings, tokenizer assumptions and command examples below belong to the 2026-10-29 model/config state. Current QAT availability and parameters must be read from the active source/config and the master plan. Retained for the original chunked-QAT and context-cost rationale.
+
 更新日: 2026-10-29
 
 ## 目的
