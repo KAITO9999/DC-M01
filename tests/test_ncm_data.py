@@ -46,6 +46,15 @@ class NCMDataTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "family leakage"):
                 validate_ncm_splits(train, valid, test)
 
+    def test_source_leakage_is_rejected_even_when_family_ids_differ(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            train = self._write(root, "train.jsonl", [row("train source text", "f1", source="shared-source")])
+            valid = self._write(root, "valid.jsonl", [row("valid source text", "f2", source="shared-source")])
+            test = self._write(root, "test.jsonl", [row("independent test", "f3", source="test-source")])
+            with self.assertRaisesRegex(ValueError, "source leakage"):
+                validate_ncm_splits(train, valid, test)
+
     def test_exact_text_leakage_is_rejected_across_different_families(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
