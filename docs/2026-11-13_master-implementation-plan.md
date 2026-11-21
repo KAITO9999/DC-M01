@@ -79,6 +79,8 @@
 | Qwen vision encoder → SceneGraphをNativeの主視覚経路にする案 | Nativeではvisual patch → 同じGRU → structured targetを採用。外部encoderは教師/比較のみ | 別モデル依存を増やさず、目標の同一GRUを維持 |
 | 画像をRGB再構成するだけの学習を最終目標にする案 | RGB再構成は補助課題。主教師はcontour/region/layer/palette/relationship | アーティストの作画構造を学習対象にするGRU計画と整合 |
 | MoEを必須化または早期削除 | optional baselineとして維持 | 専門家パラメータと動的ニューロン状態は異なる機能 |
+| `docs/architecture_plan.md` / `docs/implementation_status_2026-10-29.md` / `docs/agent_training_plan_2026-10-30.md` の初期アーキテクチャ・status | historical snapshotとして保持し、current authorityから除外 | 数値checkpoint・CLI・初期Phase順は現在のNative/Memory/Provider設計と一致しない。固有の測定・判断履歴は残す |
+| `docs/elite_rl_design.md` / `docs/qat_context_memory_design_2026-10-29.md` / `docs/reward_learning_research_2026-10-29.md` | dated research/design referenceとして保持 | 現行の報酬signal契約・学習経路・QAT有効条件は本書と現行source/configで再確認する |
 | TaskTreeとWorkbenchの両方でtask lifecycleを管理 | TaskTreeを唯一のlifecycle正本、Workbenchをmemory/evidence/proposalへ | MemoryReasoningCoreでの重複task生成・更新は除去済み。Workbench汎用task APIとlegacy ID aliasは互換用に残す |
 | Effective Neuron専用の新しいdevice buffer managerを作る | 既存ResidentMemoryStoreを調査・再利用し、足りないledgerだけを追加 | 既存のlogical ID/backend handle所有権を再利用し重複実装を避ける |
 | SFTを今すぐ全面streaming化 | dataset規模が増えるまでは既存経路を維持。大規模JSONL投入前にbounded streaming化 | 現在の`data/*.jsonl`は各数KB程度で、全面変更の費用が現時点の効果を上回る。学習履歴等の大規模化時に再評価 |
