@@ -1,4 +1,15 @@
-# DC-M01 execution queue — 2026-11-15
+# DC-M01 execution queue
+
+> This is a short-term queue and historical work log. The project-wide order is defined only by `docs/2026-11-13_master-implementation-plan.md`; track designs and durable rules live in their respective specification documents.
+
+## 2026-11-21 priority alignment
+
+1. **NCM initial-learning design is now P1-NCM, not a P4-only research item.** Implement the two-stage candidate route (multiscale codec → frozen-codec hierarchical generator) under the single shared-GRU constraint. H-NetLite remains a separate experiment and is not a substitute for NCM.
+2. **Before NCM training:** preserve Byte/BPE and Stage-A baselines; establish family-held-out test data, source/license manifests, deterministic experiment identity, interruption/resume equivalence, candidate checkpoint restore/rollback and resource preflight. Do not infer these prerequisites are complete from the existence of HNetLite resume support.
+3. **After codec validation:** freeze a candidate codec; compare shared-GRU hierarchical code generation and level-internal parallel/sequential candidates at matched data/token/compute budgets.
+4. **Only after fixed-corruption baselines and replayable traces:** train a model-controlled corruption/scale/stop policy. Keep independent host evaluation and hard resource/permission limits.
+5. **P4 keeps H-Net Byte/BPE segmentation and NCM↔H-Net interoperability**, not first-time NCM training. These require their independent baselines.
+6. Documentation changes do not authorize training, checkpoint promotion, runtime/provider/profile changes or execution. Candidate implementation/training must be separately scheduled against the master plan and actual thermal/resource state.
 
 ## Active
 
@@ -108,3 +119,9 @@ This section supersedes the earlier queued thermal-threshold policy where 40 °C
 - The generic `device` thermal zone is not verified as handset exterior temperature. No verified exterior sensor is available, so the requested 42°C shell-temperature ceiling cannot be claimed as automatically enforced; the controller reports exterior temperature as unknown.
 - Planned output is isolated under `learning/experiments/stage_a_code_only_v2_adaptive_20261116/`; local artifacts remain ignored by Git.
 - The host freeze gate also requires `model.student_training` and `model.weight_mutation`. `scripts/run_stage_a_sft.py` creates a temporary process-scoped copy of `configs/feature_freeze.json`, enables only those two features for the child SFT process, preserves the host/global policy, keeps promotion frozen, and deletes the override on exit.
+
+## 2026-11-21 queue maintenance note
+
+The former `Next execution order` under the 2026-11-15 resumed implementation state is a historical plan for that work period. It must not be read as the current project-wide execution order. Its completed and incomplete outcomes remain useful evidence; new task ordering follows the 2026-11-13 master plan with the P1-NCM update dated 2026-11-21.
+
+No model training, tokenizer migration, checkpoint promotion or source implementation was started as part of this queue/documentation realignment.
