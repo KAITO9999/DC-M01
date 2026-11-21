@@ -662,5 +662,5 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
 
 ### 21.4 学習開始判定
 
-既存SFT CLIによるSFT単独実行は可能だが、今回の変更だけで統合学習全体が開始可能になったとは扱わない。duration telemetry、assigned occupancyのpeer-slot/KV/メモリ/ストレージ経路への接続、独立Evaluator、4-way architecture ablation、checkpoint rollbackを確認してから統合学習へ進む。既定config・checkpoint・tokenizer・optimizer・production promotionは本変更では変更しない。
+既存SFT CLIは存在するが、既定feature-freezeではmodel.student_training/model.weight_mutationが凍結されている。候補学習専用の別profileを追加し、そのprocessだけで明示的にDCM01_FEATURE_FREEZE_PATHを指定すればSFT smoke runを開始できる。既定feature-freezeは変更せず、model.student_promotion/agent.autonomous_toolsは凍結維持。今回の変更だけで統合学習全体が開始可能になったとは扱わない。duration telemetry、assigned occupancyのpeer-slot/KV/メモリ/ストレージ経路への接続、独立Evaluator、4-way architecture ablation、checkpoint rollbackを確認してから統合学習へ進む。既定config・checkpoint・tokenizer・optimizer・production promotionは本変更では変更しない。
 
