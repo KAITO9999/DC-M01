@@ -64,10 +64,10 @@ Integration limit: no trusted per-example evaluator currently feeds the default 
 
 ## 4. Research basis and limits
 
-- Queueing theory: the M/M/1 mean response-time curve steepens as utilization approaches capacity. Reference overview: https://www.sigmobile.org/mobicom/2014/len_kleinrock.pdf. DC-M's multi-resource and thermal behavior is not literally an M/M/1 queue; the implementation uses the curve shape only.
+- Queueing theory: the M/M/1 mean response-time curve steepens as utilization approaches capacity. Reference overview: https://web.mit.edu/dimitrib/www/Queueing_Data_Nets.pdf. DC-M's multi-resource and thermal behavior is not literally an M/M/1 queue; the implementation uses the curve shape only.
 - Potential-based reward shaping: Ng, Harada and Russell (1999), https://people.eecs.berkeley.edu/~pabbeel/cs287-fa09/readings/NgHaradaRussell-shaping-ICML1999.pdf. The policy-invariance condition is not preserved by arbitrary nonlinear positive/negative splitting.
 - Constrained policy optimization: Achiam et al. (ICML 2017), https://proceedings.mlr.press/v70/achiam17a.html. This supports keeping hard constraints separate from the reward objective rather than relying on a single penalty to enforce safety.
-- MoE routing: Switch Transformer, https://arxiv.org/abs/2101.03961; Loss-Free Balancing, https://arxiv.org/abs/2408.15664. Auxiliary balancing losses can interfere with the primary objective; a loss-free bias-adjustment baseline is worth evaluating before tuning the current auxiliary-loss coefficient.
+- MoE routing: Switch Transformer, https://arxiv.org/abs/2101.03961; Loss-Free Balancing, https://arxiv.org/abs/2408.15664; φ-Balancing (2026), https://arxiv.org/abs/2605.15403. Auxiliary balancing losses can interfere with the primary objective; compare the current auxiliary-loss route against bias-adjustment and convex-potential/online-mirror-descent alternatives before tuning the current coefficient.
 
 ## 5. MoE and Effective Neuron: what is real now
 
