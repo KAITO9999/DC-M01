@@ -128,3 +128,8 @@ The existing worker implementation is a bounded fixed-size pool and does not exp
 Build order and learning order are separated in master plan §19.4. Implement slot identity/lifecycle/resource accounting before teaching expansion. Offline task partition/merge learning and trace preparation may proceed alongside P1 code/NCM once shared evaluation and provenance prerequisites exist. Online slot-count/occupancy/inbox policy waits for actual bounded APIs and independent evaluator traces.
 
 The model may insert information for later use into any peer slot's typed inbox; background is not a permanent role or storage class. The model later decides whether and when to consume it. Received context cannot bypass host authorization or evidence validation.
+
+## 2026-11-21 clarification — minimum idle capacity and peer-slot target
+The minimum of two means **two unassigned idle slots in addition to active slots**, not merely two slots total. When active concurrency increases, the pool must expand enough to preserve two idle slots, subject to host resource limits. If the limit prevents that, the host must throttle new admission and safely drain; the model cannot override the limit.
+
+The earlier fixed-role runtime section above is retained as a historical implementation snapshot only. The target is the peer-slot architecture described here and in master plan §19.
