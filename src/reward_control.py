@@ -513,27 +513,34 @@ class RewardCurveController:
             return {**cached, "duplicate": True}
 
         previous_rate = track.get("last_rate")
-        # The first evaluator measurement establishes a baseline; a first
-        # observed full success is still a terminal completion, not a 0:0 event.
-        before = 0.0 if previous_rate is None else float(previous_rate)
+        first_observation = previous_rate is None
+        # The first measured value is a baseline, not fabricated progress from
+        # zero. If that first independent evaluation is already fully successful,
+        # it still receives the one-shot terminal completion reward.
+        before = rate if first_observation else float(previous_rate)
         transition = objective_progress_delta(
             before, rate,
             reward_exponent=float(reward_exponent),
             penalty_exponent=float(penalty_exponent),
             change_tolerance=float(change_tolerance),
-            stagnation_count=int(track.get("stagnation_count", 0)),
+            stagnation_count=0 if first_observation else int(track.get("stagnation_count", 0)),
             stagnation_decay_rate=float(stagnation_decay_rate),
             terminal_success_reward=float(terminal_success_reward),
         )
         terminal_awarded = bool(track.get("terminal_success_awarded", False))
+        terminal_transition = bool(transition["terminal_success"]) or (
+            first_observation and rate == 1.0
+        )
         terminal_reward = (
             float(terminal_success_reward)
-            if transition["terminal_success"] and not terminal_awarded else 0.0
+            if terminal_transition and not terminal_awarded else 0.0
         )
         previous_balance = float(track.get("reward_balance", 0.0))
         progress_reward = float(transition["progress_reward"]) * float(progress_scale)
         regression_penalty = float(transition["regression_penalty"]) * float(regression_scale)
-        stagnation_decay = previous_balance * (1.0 - float(transition["stagnation_multiplier"]))
+        stagnation_decay = 0.0 if first_observation else (
+            previous_balance * (1.0 - float(transition["stagnation_multiplier"]))
+        )
         reward_delta = progress_reward + terminal_reward - regression_penalty - stagnation_decay
         reward_balance = max(0.0, previous_balance + reward_delta)
         result = {
@@ -541,13 +548,14 @@ class RewardCurveController:
             "observation_id": observation_id,
             "achievement_rate": rate,
             "previous_achievement_rate": previous_rate,
-            "achievement_delta": rate - before,
-            "progress_reward": progress_reward,
+            "baseline_established": first_observation,
+            "achievement_delta": 0.0 if first_observation else rate - before,
+            "progress_reward": 0.0 if first_observation else progress_reward,
             "terminal_success": bool(terminal_reward > 0.0),
             "terminal_success_reward": terminal_reward,
             "regression_penalty": regression_penalty,
-            "stagnation_count": int(transition["stagnation_count"]),
-            "stagnation_multiplier": float(transition["stagnation_multiplier"]),
+            "stagnation_count": 0 if first_observation else int(transition["stagnation_count"]),
+            "stagnation_multiplier": 1.0 if first_observation else float(transition["stagnation_multiplier"]),
             "stagnation_decay": stagnation_decay,
             "reward_delta": reward_delta,
             "reward_balance_before": previous_balance,
@@ -558,9 +566,9 @@ class RewardCurveController:
         }
         tracks[key] = {
             "last_rate": rate,
-            "stagnation_count": int(transition["stagnation_count"]),
+            "stagnation_count": 0 if first_observation else int(transition["stagnation_count"]),
             "reward_balance": reward_balance,
-            "terminal_success_awarded": terminal_awarded or bool(transition["terminal_success"]),
+            "terminal_success_awarded": terminal_awarded or terminal_transition,
             "last_observation_id": observation_id,
             "last_result": result,
         }
