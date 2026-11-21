@@ -311,7 +311,8 @@ P3〜P5の実装と並行して、docs/2026-11-13_p6-learning-method-review.md�
 
 ~~~text
 P0 Common action contract / trace / logical Virtual Linux policy
- ├── P1 shared data / holdout / reproducible training prerequisites
+ └── P0.5 peer-slot / occupancy / typed inbox / Notebook / Timer / immutable snapshot
+      └── P1 shared data / holdout / reproducible training prerequisites
  │    ├── P1 Code curriculum (Stage A–D)
  │    └── P1-NCM tokenizer/codec → shared-GRU hierarchical generator
  │          └── model-controlled corruption / scale policy (candidate)
@@ -377,16 +378,17 @@ P2のSceneGraph・synthetic curriculumはP0/P1の完了を待たず並行開発�
 ## 6. 次に実装する順
 
 1. P0: 現vocab26 checkpointに対してByteTokenizer/embedding-output-head拡張と再学習を設計。proposal precision / schema-valid rate / rejection reasonを計測。既存checkpointはcandidate移行と比較が終わるまで保持する。
-2. P1共通前提: Stage-A等の既存データとbaselineを凍結し、source/license・family split・独立test manifest・token budget・中断再開/restoreの検証を揃える。未確認の再開機能を実装済みと仮定しない。
-3. P1 code: Stage Aのmixed SFT baselineとblind generalization windowを確立し、その後Stage B rotating unknown labels、Stage C stability gate、Stage D JS/TS hard challengeと言語予測へ進む。
-4. P1-NCM: Byte基準とBPE比較でmultiscale codecをcandidate学習し、codec holdout/再構成を通過後freeze、single shared-GRUで階層code generatorを学習する。固定corruptionから開始し、traceを蓄積してからモデル主導Noise Policy Controllerを段階的に学習・評価する。各runのdata/code/config/checkpoint lineageを残し、active modelへ自動反映しない。
-5. P2: meaningful-scale visual holdout/cycle evaluation。
-6. P3: Effective Neuron typed memory adapterとfull state manifest。
-7. P4: semantic decomposition・evidence-based support/contradiction/insufficient/source-conflict・demo snapshot proposal/retention/reward decay。H-Net Byte/BPEとNCM接続は独立baseline確立後の並行researchに限定する。
-8. P5: dynamic activation / topology / MoE ablation。
-9. P5完了後: DC-M v1.0全体構造整備・統合回帰・restore/rollback・再現性の一度目の完成判定。
-10. P6: P6学習方法レビューとP5後baselineを参照し、placement/backend/OS isolationを比較・実装。
-11. P7: 統合benchmark / security / migration / final release gate。
+2. **P0.5 peer-slot基盤を先行構築:** 同格slot・baseline pool 2・最低idle 2・動的追加/縮退・占有率/typed inbox・cost accounting・Toggle Notebook/Timer/immutable snapshotを実装し、資源/thermal/復旧を検証。
+3. P1共通前提: Stage-A等の既存データとbaselineを凍結し、source/license・family split・独立test manifest・token budget・中断再開/restoreの検証を揃える。未確認の再開機能を実装済みと仮定しない。
+4. P1 code: Stage Aのmixed SFT baselineとblind generalization windowを確立し、その後Stage B rotating unknown labels、Stage C stability gate、Stage D JS/TS hard challengeと言語予測へ進む。
+5. P1-NCM: Byte基準とBPE比較でmultiscale codecをcandidate学習し、codec holdout/再構成を通過後freeze、single shared-GRUで階層code generatorを学習する。固定corruptionから開始し、traceを蓄積してからモデル主導Noise Policy Controllerを段階的に学習・評価する。各runのdata/code/config/checkpoint lineageを残し、active modelへ自動反映しない。
+6. P2: meaningful-scale visual holdout/cycle evaluation。
+7. P3: Effective Neuron typed memory adapterとfull state manifest。
+8. P4: semantic decomposition・evidence-based support/contradiction/insufficient/source-conflict・demo snapshot proposal/retention/reward decay。H-Net Byte/BPEとNCM接続は独立baseline確立後の並行researchに限定する。
+9. P5: dynamic activation / topology / MoE ablation。
+10. P5完了後: DC-M v1.0全体構造整備・統合回帰・restore/rollback・再現性の一度目の完成判定。
+11. P6: P6学習方法レビューとP5後baselineを参照し、placement/backend/OS isolationを比較・実装。
+12. P7: 統合benchmark / security / migration / final release gate。
 
 P3〜P5を完了する前に大規模な構造再配置を先行させない。P6の実装もP5後のv1.0完成ゲート後に開始する。
 
@@ -553,7 +555,7 @@ operation traceは、initial state/seed、corruption type・distribution・stren
 
 ### 19.1 同格slotと占有率
 - foreground/backgroundの固定役割を廃止し、同一ロード済みモデルの同格inference slotとして扱う。役割はtaskごとに決まり、slotの恒久属性にしない。
-- 基準は2 slot、最低待機slot数も2。モデルは必要に応じて2から追加し、不要なら縮退する。ready/idle/active/drainingを区別し、最低2 slot分の待機余力をhost resource bound内で維持する。
+- 基準poolは2 slot、最低待機数はactive task未割当のidle slot 2枠。active数が増えた際は必要な総slot数も増える。追加・縮退はhost resource bound内でモデルが選択する。ready/idle/active/drainingを区別し、待機余力をready総数で代用しない。
 - モデルはslot数、slot別占有率・context/KV予算、taskの分割/統合、割当、情報投入先を調整できる。占有率はhost定義の下限/上限内に制限し、極端に空けて能力を失う操作と過密化を防ぐ。
 - 1 slotに集約した方が得なtaskは分散しない。追加slotは実際のKV/cache・thread・memory・scheduler資源を消費し、設定値だけ増やした仮想並列を実体として数えない。
 
@@ -589,7 +591,7 @@ P1 code/NCMと並行可能なのは、共通provenance/holdout/resume/checkpoint
 ### 19.5 採用ゲート
 - 1 slot集約、2 slot baseline、3+ slot候補をmatched workload/data/model/compute budgetで比較。
 - p50/p95 latency、throughput、task quality、failure rate、queue wait、idle ratio、resident memory/KV、thermal/power、holding cost、1.05 penalty attributionを計測。
-- 追加slotは品質/遅延/throughput改善が常駐コスト・失敗リスクを上回る場合だけ採用。最低待機2 slotを保てないresource状態では追加を停止し、安全にdrainする。
+- 追加slotは品質/遅延/throughput改善が常駐コスト・失敗リスクを上回る場合だけ採用。最低idle 2 slotを保てないresource状態では新規task受入/追加を制限し、安全にdrainする。
 
 これは計画であり、現行DuplexTaskManagerに動的slot追加、minimum ready 2、占有率制御、typed inbox、1.05 penaltyが実装済みという意味ではない。
 
@@ -619,3 +621,15 @@ P1 code/NCMと並行可能なのは、共通provenance/holdout/resume/checkpoint
 5. verified traceからNotebook/Timer/snapshot利用判断を学習。
 
 TaskTreeは実行するworkflow、Toggle Notebookは任意参照メモ、Timerは時間観測、immutable snapshotは状態参照であり、責務を混ぜない。
+
+### P0.5 — モデル主導peer-slot基盤・内部参照primitive（P1学習開始前の優先構築）
+
+P0の認知操作/trace契約を土台に、P1の本格学習へ入る前に次を構築する。P1学習のデータ準備を止めるのではなく、学習中から同格slotを使い、後続の並行学習を実測traceに基づけるための基盤である。
+
+1. foreground/background固定役割をpeer slotへ置換。baseline pool 2、最低idle 2枠（active taskとは別）、bounded add/remove、drain/cancel/recovery。
+2. slot占有率・context/KV予算・resource/thermal admissionとtyped inboxを実装。モデルがtask割当と情報投入先を選べるようにする。
+3. 常駐holding cost加算と追加slot起因の検証済み失敗penalty x1.05を、成功報酬から分離して既存ledgerへ接続。
+4. Toggle Notebook、Timer、immutable state snapshotを内部モデルの基本primitiveとして提供する。TaskTree/Workbenchの責務は複製しない。
+5. slot/inbox/occupancy/primitiveのtrace・evaluator・再現性テストを用意し、最低idle 2枠を保ったまま実測する。
+
+P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通trace schema準備、task分割/統合・「分散しない」判断のoffline学習はP1共通data/holdout基盤と並行して先行可能。NCM codec/generatorはP1共通前提成立後に開始し、peer-slot上の実行はP0.5で検証済みの範囲に限る。
