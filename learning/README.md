@@ -76,3 +76,12 @@ Large latent tensors and repeated per-iteration states should not be committed t
 - Timer traces persist purpose, monotonic elapsed measurement, session/boot identity and any wall-clock deadline needed across restart.
 - Immutable snapshots persist revision, timestamp, component versions, scope and hash. Reads do not mutate live state; restore is separate.
 - Large slot/KV states and tensors use content hashes/run artifact IDs rather than Git blobs. Keep source schemas/tests in Git and run artifacts in `learning/experiments/` or designated artifact store.
+
+### NCM word/local and answer-visibility curriculum (planned)
+
+- Word and local-span boundaries are derived metadata over the immutable base tokenizer. Store byte offsets, source language, segmenter identity/version, and source/template family.
+- Keep answer-visible and answer-hidden variants in the same training curriculum, but never put hidden evaluator answers into model-facing records.
+- Choose the visible/hidden sampling ratio only from smoothed, independently evaluated per-family success. Preserve a minimum hidden-answer share and report both routes separately.
+- Do not create a second copy of a source/template family across train/valid/test when generating span variants.
+- This curriculum is proposed in docs/2026-11-15_ncm-semantic-tokenizer-integration.md; it is not yet implemented by the current NCM byte-code training runner.
+
