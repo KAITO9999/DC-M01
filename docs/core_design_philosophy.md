@@ -482,3 +482,17 @@ DC-Mの自律性は、与えられた固定pipelineの中で次のtokenを選ぶ
 - Model-adjustable valueとhost immutable boundaryの分類は、master plan §17に従う。認可・外部作用・評価器・quota・停止/復旧・integrityはhost-ownedのままにする。
 
 詳細な学習順・loss・checkpoint/trace契約は `docs/2026-11-15_ncm-semantic-tokenizer-integration.md`、全体の依存と実行順は `docs/2026-11-13_master-implementation-plan.md` を参照。
+
+## 18. 同一モデルslotの自己拡張・占有制御と内部参照primitive (2026-11-21)
+
+同一ロード済みモデルのinference slotはforeground/backgroundの固定階層ではなく同格の実行枠とする。モデルはtaskを分割し、必要ならslotを追加し、各slotへ情報を投入し、結果を統合できる。slotの役割はtaskごとに変わる。
+
+- 基準2 slot、最低待機slot数2。追加・縮退はhost resource bound内でモデルが選択する。
+- 占有率・context/KV予算・task割当・情報投入先もモデルが調整する。ただしhost定義の占有下限と最低待機余力を維持する。
+- 追加slot常駐は加算型の所持報酬低減、追加slot利用に帰属する検証済み失敗は罰へ微小係数1.05を乗算。成功報酬/正確性評価とは別台帳項目にする。
+- 並列化自体を報酬にせず、単一slotへの集約と比較して品質/遅延/資源費用で有利な場合だけ選ぶ。
+- slot間情報はsource/target、parent task、provenance、FACT/OBSERVATION/HYPOTHESIS/INSTRUCTION、期限、予算、配送状態を持つtyped inboxで渡し、未検証内容を事実に昇格させない。
+
+内部の予定表は、必ず実行順を持つschedulerではなく、任意メモを独立ON/OFFできるToggle Notebookへ変更する。OFFは非参照であって削除/完了ではない。TaskTreeが実作業の状態と依存の正本となる。Timerはmonotonic clockベースの経過時間/期限観測primitive、immutable snapshotは指定時点のread-only状態像であり、取得後のlive更新を反映せず、読み取りでlive stateを変更しない。restoreは別権限・別操作とする。
+
+学習はtask分割/統合・割当 → slot追加/縮退・占有率 → typed inbox情報投入/再利用 → resident costとfailure penalty → 統合policyの順。P1 code/NCMと並行できるのはoffline trace準備とslot数に依存しないtask分割/統合学習。slot追加policyのonline接続は実API/計測/host evaluator完成後。詳細はmaster plan §19–20。
