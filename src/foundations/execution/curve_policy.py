@@ -1,0 +1,158 @@
+"""Bounded nonlinear pressure, duration, objective-progress and occupancy curves.
+
+These helpers are policy primitives only. Callers must supply measurements and
+budgets from the assigned workload slice, not global free RAM/storage as a
+normal occupancy target. Emergency ceilings are a separate host-owned path.
+"""
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+
+
+def _finite(value: float, name: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(f"{name} must be a finite number")
+    result = float(value)
+    if not math.isfinite(result):
+        raise ValueError(f"{name} must be finite")
+    return result
+
+
+def convex_pressure(value: float, *, soft_start: float = 0.35,
+                    exponent: float = 2.0, cap: float = 2.0) -> float:
+    """Map normalized occupancy to a convex penalty basis.
+
+    No penalty is charged below soft_start. Above it, the normalized excess is
+    raised to exponent; over-budget values may exceed 1 but are capped.
+    """
+    x = _finite(value, "value")
+    start = _finite(soft_start, "soft_start")
+    power = _finite(exponent, "exponent")
+    ceiling = _finite(cap, "cap")
+    if not 0.0 <= x or not 0.0 <= start < 1.0 or power < 1.0 or ceiling < 1.0:
+        raise ValueError("value >= 0, soft_start in [0, 1), exponent >= 1 and cap >= 1 required")
+    normalized = max(0.0, (x - start) / (1.0 - start))
+    return min(ceiling, normalized ** power)
+
+
+def duration_pressure(pressure: float, elapsed_seconds: float, *,
+                      base_time_constant: float = 120.0,
+                      high_pressure_acceleration: float = 7.0,
+                      exponent: float = 1.15) -> dict[str, float]:
+    """Accumulate pressure cost slowly at low load and faster at high load.
+
+    The time constant shrinks quadratically with pressure. The saturating curve
+    prevents unbounded cost from a long-running but steady task.
+    """
+    p = _finite(pressure, "pressure")
+    elapsed = _finite(elapsed_seconds, "elapsed_seconds")
+    tau = _finite(base_time_constant, "base_time_constant")
+    acceleration = _finite(high_pressure_acceleration, "high_pressure_acceleration")
+    power = _finite(exponent, "exponent")
+    if p < 0.0 or elapsed < 0.0 or tau <= 0.0 or acceleration < 0.0 or power <= 0.0:
+        raise ValueError("pressure/time/acceleration must be non-negative and time constant/exponent positive")
+    p = min(1.0, p)
+    effective_tau = tau / (1.0 + acceleration * p * p)
+    fraction = -math.expm1(-elapsed / effective_tau)
+    return {
+        "time_constant_seconds": effective_tau,
+        "duration_fraction": fraction,
+        "duration_cost": fraction ** power,
+    }
+
+
+def objective_progress_delta(previous: float, current: float, *,
+                             reward_exponent: float = 1.5,
+                             penalty_exponent: float = 1.5) -> dict[str, float | bool]:
+    """Separate nonlinear progress reward and regression penalty.
+
+    Both channels are zero when no progress/regression occurs, including when a
+    fully achieved goal remains achieved. The terminal state is not repeatedly
+    rewarded. Nonlinear exponents intentionally mean this is not strict PBRS
+    and must be validated against an unshaped baseline.
+    """
+    before = _finite(previous, "previous")
+    after = _finite(current, "current")
+    reward_power = _finite(reward_exponent, "reward_exponent")
+    penalty_power = _finite(penalty_exponent, "penalty_exponent")
+    if not 0.0 <= before <= 1.0 or not 0.0 <= after <= 1.0:
+        raise ValueError("objective potentials must be in [0, 1]")
+    if reward_power < 1.0 or penalty_power < 1.0:
+        raise ValueError("curve exponents must be >= 1")
+    delta = after - before
+    gain = max(0.0, delta)
+    regression = max(0.0, -delta)
+    return {
+        "potential_delta": delta,
+        "progress_reward": gain ** reward_power,
+        "regression_penalty": regression ** penalty_power,
+        "at_goal": after == 1.0,
+        "policy_invariance_guaranteed": False,
+    }
+
+
+def resolve_occupancy(requested: float, assigned_interval: Sequence[float], *,
+                      hard_ceiling: float = 1.0,
+                      emergency_ceiling: float | None = None,
+                      emergency: bool = False) -> dict[str, float | bool]:
+    """Clamp normal occupancy to its assigned interval; emergency may raise cap.
+
+    The normal path deliberately does not inspect global RAM, filesystem free
+    space, or storage utilization. Those signals may trigger a host emergency
+    cap change, but must not continuously redefine the assigned interval.
+    """
+    value = _finite(requested, "requested")
+    hard = _finite(hard_ceiling, "hard_ceiling")
+    if (not isinstance(assigned_interval, Sequence) or isinstance(assigned_interval, (str, bytes))
+            or len(assigned_interval) != 2):
+        raise ValueError("assigned_interval must contain [minimum, maximum]")
+    lower = _finite(assigned_interval[0], "assigned_interval.minimum")
+    upper = _finite(assigned_interval[1], "assigned_interval.maximum")
+    if not 0.0 <= lower <= upper <= hard:
+        raise ValueError("assigned interval must satisfy 0 <= minimum <= maximum <= hard ceiling")
+    if emergency and emergency_ceiling is not None:
+        emergency_cap = _finite(emergency_ceiling, "emergency_ceiling")
+        if not upper <= emergency_cap <= hard:
+            raise ValueError("emergency ceiling must be between assigned maximum and hard ceiling")
+        effective_upper = emergency_cap
+    else:
+        effective_upper = upper
+    applied = min(effective_upper, max(lower, value))
+    return {
+        "requested": value,
+        "applied": applied,
+        "assigned_minimum": lower,
+        "assigned_maximum": upper,
+        "effective_maximum": effective_upper,
+        "emergency_override": bool(emergency and emergency_ceiling is not None),
+    }
+
+
+def pressure_penalty(occupancy_ratio: float, elapsed_seconds: float, *,
+                     weight: float = 1.0, soft_start: float = 0.35,
+                     pressure_exponent: float = 2.0,
+                     base_time_constant: float = 120.0,
+                     high_pressure_acceleration: float = 7.0) -> dict[str, float]:
+    """Combine convex occupancy severity with load-dependent duration cost."""
+    w = _finite(weight, "weight")
+    if w < 0.0:
+        raise ValueError("weight must be non-negative")
+    basis = convex_pressure(occupancy_ratio, soft_start=soft_start, exponent=pressure_exponent)
+    duration = duration_pressure(
+        min(1.0, max(0.0, occupancy_ratio)), elapsed_seconds,
+        base_time_constant=base_time_constant,
+        high_pressure_acceleration=high_pressure_acceleration,
+    )
+    # A small instantaneous charge prevents short overload bursts from being free;
+    # sustained pressure then ramps toward the full duration cost.
+    time_multiplier = 0.10 + 0.90 * duration["duration_cost"]
+    penalty = w * basis * time_multiplier
+    return {
+        "occupancy_pressure": basis,
+        "time_constant_seconds": duration["time_constant_seconds"],
+        "duration_fraction": duration["duration_fraction"],
+        "duration_cost": duration["duration_cost"],
+        "time_multiplier": time_multiplier,
+        "penalty": penalty,
+    }
