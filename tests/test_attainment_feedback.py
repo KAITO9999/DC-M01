@@ -34,6 +34,9 @@ class AttainmentFeedbackTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "curve.json"
             controller = RewardCurveController(path, dataset_fingerprint="dataset")
+            baseline = controller.observe_attainment(0.2, observation_id="e0")
+            self.assertTrue(baseline["baseline_established"])
+            self.assertEqual(baseline["progress_reward"], 0.0)
             first = controller.observe_attainment(0.5, observation_id="e1")
             duplicate = controller.observe_attainment(0.5, observation_id="e1")
             self.assertGreater(first["progress_reward"], 0.0)
@@ -49,6 +52,17 @@ class AttainmentFeedbackTests(unittest.TestCase):
             regression = controller.observe_attainment(0.3, observation_id="e4")
             self.assertGreater(regression["regression_penalty"], 0.0)
             self.assertLess(regression["reward_delta"], 0.0)
+
+    def test_first_observation_can_establish_full_success_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            controller = RewardCurveController(Path(tmp) / "curve.json", dataset_fingerprint="dataset")
+            completed = controller.observe_attainment(1.0, observation_id="perfect-first")
+            self.assertTrue(completed["baseline_established"])
+            self.assertTrue(completed["terminal_success"])
+            self.assertGreater(completed["terminal_success_reward"], 0.0)
+            again = controller.observe_attainment(1.0, observation_id="perfect-second")
+            self.assertFalse(again["terminal_success"])
+            self.assertEqual(again["terminal_success_reward"], 0.0)
 
     def test_terminal_success_is_nonzero_once_and_persists(self):
         with tempfile.TemporaryDirectory() as tmp:
