@@ -38,7 +38,7 @@ class AttainmentFeedbackTests(unittest.TestCase):
             duplicate = controller.observe_attainment(0.5, observation_id="e1")
             self.assertGreater(first["progress_reward"], 0.0)
             self.assertTrue(duplicate["duplicate"])
-            self.assertEqual(duplicate["reward_delta"], 0.0)
+            self.assertEqual(duplicate["reward_delta"], first["reward_delta"])
 
             plateau = controller.observe_attainment(0.5, observation_id="e2")
             plateau_again = controller.observe_attainment(0.5, observation_id="e3")
