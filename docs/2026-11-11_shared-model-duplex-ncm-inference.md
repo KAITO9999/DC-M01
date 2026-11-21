@@ -6,7 +6,9 @@ Date: 2026-11-11
 
 Record the Shizuku-Duplex-style asynchronous interaction and the initial NCM-inspired inference-path experiment without loading a second language model. The `NCMInferencePath` described here is a heuristic runtime refinement adapter, not the complete learned NCM architecture. The later P1-NCM codec/generator learning route is specified separately in `docs/2026-11-15_ncm-semantic-tokenizer-integration.md`.
 
-## Runtime architecture
+## Runtime architecture — historical fixed-role implementation snapshot
+
+> The following section records the earlier bounded foreground/delegated-worker implementation. Its role names and fixed worker relationship are historical implementation details, not the current target architecture. The peer-slot target is defined in the 2026-11-21 migration section below.
 
 - One `LlamaServerRunner` process loads the model once.
 - `runtime.parallel_slots` controls independent inference slots backed by that same loaded model.
