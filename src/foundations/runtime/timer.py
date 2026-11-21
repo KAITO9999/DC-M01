@@ -133,7 +133,8 @@ class TimerController:
                 raise ValueError("timer_id already exists")
             if len(timers) >= self.MAX_TIMERS:
                 raise RuntimeError("timer capacity is full")
-            now_mono, now_wall = time.monotonic(), time.time()
+            now_mono = self._now_mono if self._now_mono is not None else time.monotonic()
+            now_wall = self._now_wall if self._now_wall is not None else time.time()
             row = {
                 "timer_id": identity,
                 "purpose": purpose.strip(),
@@ -168,8 +169,8 @@ class TimerController:
         now_monotonic: float | None = None,
         now_wall: float | None = None,
     ) -> dict[str, Any]:
-        mono = time.monotonic() if now_monotonic is None else _finite_nonnegative(now_monotonic, "now_monotonic")
-        wall = time.time() if now_wall is None else _finite_nonnegative(now_wall, "now_wall")
+        mono = (self._now_mono if self._now_mono is not None else time.monotonic()) if now_monotonic is None else _finite_nonnegative(now_monotonic, "now_monotonic")
+        wall = (self._now_wall if self._now_wall is not None else time.time()) if now_wall is None else _finite_nonnegative(now_wall, "now_wall")
         with self._lock:
             row = self._state["timers"].get(timer_id)
             if row is None:
@@ -192,8 +193,8 @@ class TimerController:
         current = self.get(timer_id, now_monotonic=now_monotonic, now_wall=now_wall)
         if current["state"] != "running":
             raise ValueError("only a running timer can be paused")
-        mono = time.monotonic() if now_monotonic is None else float(now_monotonic)
-        wall = time.time() if now_wall is None else float(now_wall)
+        mono = (self._now_mono if self._now_mono is not None else time.monotonic()) if now_monotonic is None else _finite_nonnegative(now_monotonic, "now_monotonic")
+        wall = (self._now_wall if self._now_wall is not None else time.time()) if now_wall is None else _finite_nonnegative(now_wall, "now_wall")
         with self._lock:
             row = self._state["timers"][timer_id]
             remaining = self._remaining(row, mono, wall)
