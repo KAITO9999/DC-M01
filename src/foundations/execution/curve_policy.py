@@ -20,11 +20,12 @@ def _finite(value: float, name: str) -> float:
 
 
 def convex_pressure(value: float, *, soft_start: float = 0.35,
-                    exponent: float = 2.0, cap: float = 2.0) -> float:
+                    exponent: float = 1.25, cap: float = 1.0) -> float:
     """Map normalized occupancy to a convex penalty basis.
 
-    No penalty is charged below soft_start. Above it, the normalized excess is
-    raised to exponent; over-budget values may exceed 1 but are capped.
+    This is a bounded queueing-congestion approximation: excess pressure grows
+    like (x - soft_start) / (1 - x), so the curve steepens sharply near full
+    utilization as in the M/M/1 response-time curve. Over-capacity values saturate.
     """
     x = _finite(value, "value")
     start = _finite(soft_start, "soft_start")
@@ -32,8 +33,11 @@ def convex_pressure(value: float, *, soft_start: float = 0.35,
     ceiling = _finite(cap, "cap")
     if not 0.0 <= x or not 0.0 <= start < 1.0 or power < 1.0 or ceiling < 1.0:
         raise ValueError("value >= 0, soft_start in [0, 1), exponent >= 1 and cap >= 1 required")
-    normalized = max(0.0, (x - start) / (1.0 - start))
-    return min(ceiling, normalized ** power)
+    if x >= 1.0:
+        return ceiling
+    normalized = max(0.0, (x - start) / (1.0 - x))
+    # Normalize the queueing response into [0, 1] for reward accounting.
+    return min(ceiling, (normalized / 10.0) ** power)
 
 
 def duration_pressure(pressure: float, elapsed_seconds: float, *,
