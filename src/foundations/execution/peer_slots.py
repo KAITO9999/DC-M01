@@ -66,10 +66,14 @@ class PeerSlotRegistry:
         self.minimum_idle = minimum_idle
         self.max_slots = max_slots
         self.path = Path(path) if path is not None else None
-        self.hard_ceilings = {
-            key: _number(value, f"hard_ceilings.{key}")
-            for key, value in (hard_ceilings or {}).items()
-        }
+        self.hard_ceilings = {}
+        for key, value in (hard_ceilings or {}).items():
+            if not isinstance(key, str) or not key or len(key) > 64:
+                raise ValueError("hard-ceiling metric names must be non-empty and bounded")
+            ceiling = _number(value, f"hard_ceilings.{key}")
+            if ceiling > 1.0:
+                raise ValueError("normalized hard ceilings must be within [0, 1]")
+            self.hard_ceilings[key] = ceiling
         self._lock = threading.RLock()
         self._state = self._empty()
         if self.path is not None and self.path.is_file():
