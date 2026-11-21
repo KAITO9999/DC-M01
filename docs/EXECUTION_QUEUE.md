@@ -144,3 +144,6 @@ No model training, tokenizer migration, checkpoint promotion or source implement
 6. Integrate slot count, occupancy, assignment and information insertion only after individual controls pass holdout.
 
 Notebook/Timer/snapshot usage learning can follow their API stabilization and does not block initial NCM codec/generator learning. This is a plan update only; runtime workers, scheduler, reward ledger and notebook API were not changed here.
+
+## 2026-11-21 clarification — idle floor
+The required minimum is two **unassigned idle slots**, in addition to any active slots. It is not satisfied by counting active slots as ready capacity. If resources cannot preserve that idle floor, host admission control pauses new assignments and drains safely. The master plan §19–20 is authoritative for the target architecture and build/learning sequence.
