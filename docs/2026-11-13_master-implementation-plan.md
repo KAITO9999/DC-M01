@@ -6,15 +6,18 @@
 
 資料の役割は次の通り。
 
-1. `docs/core_design_philosophy.md` / `docs/TERMINAL_GOALS_memory-world-checklist-hyai.md`: 意図・設計思想・終盤目標・仮説。
-2. **本書**: 現在の実装順、依存関係、採否、完了ゲート。
-3. `docs/2026-11-13_design-implementation-reconciliation.md`: 実装と設計の乖離監査。
-4. `docs/2026-11-11_gru-native-multimodal-rebuild-plan.md`: Native GRU・視覚モデルの詳細設計。
-5. `docs/2026-11-13_effective-neuron-system-plan.md` / `docs/2026-11-13_effective-neuron-research-plan.md`: Effective Neuron研究・実装詳細。
-6. `docs/2026-11-09_memory-first-implementation-roadmap.md`: メモリ・デバイス常駐・演算経路の実装履歴と測定。
-7. `docs/ACTIVE_PATH.md`: 現在の実行入口とActive/Experimental境界。
+1. `docs/core_design_philosophy.md` / `docs/TERMINAL_GOALS_memory-world-checklist-hyai.md`: 意図・設計思想・終盤目標・仮説の正本。
+2. **本書**: 全体の実装順、依存関係、採否、完了ゲート、永続化・成果物所有権の正本。
+3. `docs/ACTIVE_PATH.md`: 現在の実行入口・設定・Active/Experimental境界の運用インベントリ。全体計画の優先順は決めない。
+4. `docs/EXECUTION_QUEUE.md`: 短期の作業キューと時点付き作業記録。古いキュー項目は現行順序の根拠にしない。
+5. `docs/2026-11-13_design-implementation-reconciliation.md` / `docs/2026-11-15_training-pipeline-audit.md` / `docs/2026-11-15_p1-p6-training-research-and-p0-plan.md`: 時点付きの乖離・学習経路監査。後続の更新節と本書で現在状態を補う。
+6. `docs/2026-11-15_ncm-semantic-tokenizer-integration.md`: NCMの表現・初期学習・可変解像度/ノイズ制御の詳細設計。
+7. `docs/2026-11-11_gru-native-multimodal-rebuild-plan.md`: Native共有GRU・視覚モデルの詳細設計。
+8. `docs/2026-11-13_effective-neuron-system-plan.md` / `docs/2026-11-13_effective-neuron-research-plan.md`: Effective Neuron研究・実装詳細。
+9. `docs/2026-11-09_memory-first-implementation-roadmap.md`: メモリ・デバイス常駐・演算経路の実装履歴と測定。
+10. `learning/README.md`: 学習データ・チェックポイント・候補・診断の保存先と資格境界。
 
-古い予定表は設計意図・過去の判断・実験記録として保存する。優先順が本書と異なる場合は本書を優先し、古い文書に「履歴/トラック固有」と明記する。過去の記述を一括削除しない。
+古い予定表・監査スナップショットは、固有の根拠・判断履歴を持つ場合は削除せず「履歴/置換済み」と明示する。現行の判断は正本から参照し、古い内容が実行順や現在状態を上書きしないようにする。
 
 ## 1. 固定するアーキテクチャ判断
 
@@ -151,6 +154,22 @@
 
 完了条件: 各Stageの昇格gateが未見課題・複数言語・複数windowで通過し、コード正答と言語予測の両方が再現可能。Stage Dはhard challengeとunlabeled language predictionの両タスクを評価し、未知のAPI/形式・prompt variationにも汎化すること。
 
+### P1-NCM — 初期Native学習へのNCM接続
+
+**位置づけ:** NCMをP4の意味理解が始まるまで保留せず、Nativeモデルの初期学習段階（P1）から独立したcandidate trackとして学習・検証する。通常のP1 code curriculumと並行可能だが、共有するデータ分割・再現性・評価基盤を先に満たす。既存Byte/BPE tokenizerやactive checkpointを置換する工程ではない。
+
+1. **共通前提:** source/license provenance、problem/template/source-family単位のtrain/valid/test分離、manifest/hash、独立holdout、再開可能なtraining state、候補checkpointとrollbackを確立する。既存Stage-Aデータ・既定configは上書きせず、NCM専用candidate manifest/configを作る。
+2. **階層codecの初期学習:** Byteを基準入力にし、byte-level BPEを別baselineとして比較する。Residual-VQ型のmultiscale encoder/codebook/decoderを候補として学習し、再構成損失・commitment/quantization損失・各解像度での情報保持を別々に記録する。Nested dropout等で粗いlevel単独でも有用な情報を保持できるかを検証する。既存のByte/BPE token IDとNCM code IDは別名前空間にする。
+3. **codec固定後のgenerator学習:** 評価済みcodecを一旦freezeし、cleanな階層code列を教師として、粗いlevelから細かいlevelへ予測するgeneratorを学習する。NCM原論文のTransformerをそのまま追加せず、DC-Mの単一共有GRU制約内でlevel/position条件付けとreadoutを設計する。level内の位置をparallelに予測する構成と、GRUで順次予測する構成は品質・計算量・整合性を比較し、実証前に同等方式とみなさない。
+4. **初期corruption/noise学習:** まず固定・再現可能な離散code corruption（mask/replacement等）と固定scheduleをbaselineにする。入力側のcorrupted conditioning codesからclean target codesを予測させる。これはNCMの離散code corruptionを使う学習経路であり、token IDへGaussian noiseを加えることでも、NCM原論文がdiffusion modelであるという意味でもない。連続latent perturbationは別表現・別ablationとして扱う。
+5. **モデル主導policyへの段階移行:** 初期は固定またはteacher/hostが生成した安全なscale・corruption候補で学習し、候補状態・操作・中間結果・host evaluator・資源費用をtrace化する。baselineが成立した後、Noise Policy Controller候補を学習し、初期corruption状態、分布、強度、scope/unit、level遷移、反復・停止をモデルが選ぶ比率を段階的に増やす。自己評価だけで候補採用しない。
+6. **可変階層の検証:** levelを常に全段通す固定階層を唯一の経路にしない。skip/subdivide/revisit/expand/shrinkをcandidate actionとして評価し、未見の系列長・unit size・タスク構造へ転移するか測る。operation scope、corruption magnitude、distribution、iteration countは独立軸にする。
+7. **採用条件:** Byte/BPE・token-level SFT・固定階層/固定corruptionと同一データ・同一token/compute予算で比較する。再構成品質、per-level code prediction、下流task correctness、semantic consistency、stop calibration、unseen-scale transfer、replay/recovery、latency/memory/computeを測り、複数holdout/seedで改善が再現されるまでcandidateのままにする。
+
+**境界:** NCMのTransformer generatorを採用した論文構成と、DC-Mの単一共有GRUは同一ではない。共有GRUでのlevel内parallel predictionは設計課題であり、未解決なら順次予測等の代替を比較する。NCM codec/generator/noise policyの訓練は未実装で、ここに記した順序は計画である。
+
+完了条件: codecのlossless/controlled reconstruction特性、level別情報量、freeze後generatorのholdout性能、single-GRU適合性、corruption/scale policyの校正、candidateからの復元が再現可能である。P4のsemantic pathがNCMを使う場合は、このゲートを通過したversion/hashだけを参照する。
+
 ### P2 — Visual structured learningを同じGRUへ接続する
 
 **目的:** contour / region / layer / palette / spatial relationを同一GRUで予測する。
@@ -213,33 +232,18 @@ Demo learning / process snapshot:
 
 完了条件: 未見のWeb資料で根拠付き判断・保留を行い、デモtraceから再現可能な行動手順を生成し、snapshotのutility/retention/rewardが数値で評価できる。
 
-#### P4 parallel research track — NCM hierarchy and H-Net Byte/BPE segmentation
+#### P4 parallel research track — H-Net Byte/BPE segmentation and NCM interoperability
 
-This track may proceed as research alongside semantic decomposition, but it does
-not replace the P4 language/evidence/demo gates or change the single shared-GRU
-architecture decision.
+NCMの初期codec/generator学習はP1-NCMで行う。P4では意味表現・Evidence・Demo Learningとの接続、およびH-Netとの相互運用だけを扱う。このtrackはP4の言語/evidence/demo gateを置き換えず、単一共有GRU方針も変更しない。
 
-1. Use **NCM** as the reference for learned hierarchical/coarse-to-fine
-   representation.
-2. Extract H-Net's dynamic segmentation mechanisms as a separate sequence-processing
-   candidate, and make the path work with both **Byte** and **byte-level BPE** inputs.
-   Byte and BPE must have separate baselines and evaluation results.
-3. First measure Byte, BPE, H-Net-on-Byte, H-Net-on-BPE and NCM-style hierarchy as
-   independent configurations under matched data/model/compute budgets.
-4. Then investigate NCM↔H-Net interoperability: chunk representation alignment,
-   boundary/latent interface, reconstruction, information loss, downstream quality,
-   sequence reduction and compute cost.
-5. Compare replacement, composition and independent use. Do not combine two
-   hierarchical compressors unless ablation shows complementary benefit rather than
-   redundant compression or degraded detail recovery.
-6. Keep all new paths experimental until held-out quality and resource measurements
-   justify promotion. Existing tokenizer/checkpoint contracts remain unchanged until
-   a separately reviewed migration exists.
+1. H-Netのdynamic segmentationを独立したsequence-processing候補として抽出し、**Byte**と**byte-level BPE**の両入力で評価する。Byte/BPEは別baselineとする。
+2. Byte、BPE、H-Net-on-Byte、H-Net-on-BPE、P1で学習・検証済みのNCM hierarchyを、同一データ/model/compute budgetで比較する。
+3. NCM↔H-Net interoperabilityは独立baselineの後に限り、chunk representation alignment、boundary/latent interface、reconstruction、information loss、downstream quality、sequence reduction、compute costを検証する。
+4. replacement / composition / independent useを比較する。二つの階層圧縮器は、情報損失や冗長化を超える相補的な改善がablationで確認できる場合だけ組み合わせる。
+5. Semantic Learningへの統合は、P1-NCMで採用ゲートを通過したcodec/generator versionを参照し、予測/観測/evidenceの正本を上書きしない。
+6. 新経路はholdout品質と資源測定で優位が確認されるまでexperimentalに置く。既存tokenizer/checkpoint契約は別途migration reviewなしに変更しない。
 
-Completion evidence: reproducible Byte and BPE results, explicit mechanism mapping
-from H-Net to DC-M, NCM interface/ablation results, and a documented adopt/reject/
-defer decision. Research completion does not itself claim trained language
-competence or H-Net/NCM architectural parity.
+完了証拠: Byte/BPEの再現可能な結果、H-Netから採用する具体機構とDC-M実装の対応、NCM↔H-Net interface/ablation、採用/棄却/保留の根拠。研究完了は、学習済み言語能力やH-Net/NCM完全互換を意味しない。
 
 ### P5 — Dynamic activation / topology learning / MoE ablation
 
@@ -305,17 +309,22 @@ P3〜P5の実装と並行して、docs/2026-11-13_p6-learning-method-review.md�
 
 ~~~text
 P0 Common action contract / trace / logical Virtual Linux policy
- ├── P1 Code curriculum (Stage A–D)
+ ├── P1 shared data / holdout / reproducible training prerequisites
+ │    ├── P1 Code curriculum (Stage A–D)
+ │    └── P1-NCM tokenizer/codec → shared-GRU hierarchical generator
+ │          └── model-controlled corruption / scale policy (candidate)
  └── P2 Visual structured learning (shared GRU)
        └── P3 Effective Neuron ↔ Native state bridge
              └── P4 Natural language / semantic decomposition / demo snapshots
-                   └── P5 Dynamic activation / MoE ablation
-                         └── DC-M v1.0 whole-project completion gate
-                               └── P6 Physical placement / backend / OS isolation
-                                     └── P7 Integrated evaluation / release
+                   ├── P1-NCM adopted hierarchy (only after its gate)
+                   └── H-Net Byte/BPE segmentation and NCM interoperability
+                         └── P5 Dynamic activation / MoE ablation
+                               └── DC-M v1.0 whole-project completion gate
+                                     └── P6 Physical placement / backend / OS isolation
+                                           └── P7 Integrated evaluation / release
 ~~~
 
-P2のSceneGraph・synthetic curriculumはP0/P1の完了を待たず並行開発できる。P4のsnapshot learningはP3のstate bridgeとP0のverified traceを依存とする。P0の論理Virtual Linux policyと実際の任意コード実行は別段階であり、後者はP6のOS isolationと90% benchmarkの両方に依存する。
+P2のSceneGraph・synthetic curriculumはP0/P1の完了を待たず並行開発できる。P1-NCMはP1共通のdata/holdout/reproducibility gateを満たした後、P1 code curriculumと並行してcandidate学習できる。P4のsemantic pathはNCM採用済みhierarchyを任意に利用できるが、未通過のNCM candidateを必須依存にしない。P4のsnapshot learningはP3のstate bridgeとP0のverified traceを依存とする。P0の論理Virtual Linux policyと実際の任意コード実行は別段階であり、後者はP6のOS isolationと90% benchmarkの両方に依存する。
 
 ## 5. 現時点の進捗と今回の差分 (2026-11-13)
 
@@ -365,16 +374,17 @@ P2のSceneGraph・synthetic curriculumはP0/P1の完了を待たず並行開発�
 
 ## 6. 次に実装する順
 
-1. P0: 現vocab26 checkpointに対してByteTokenizer/embedding-output-head拡張と再学習を設計。proposal precision / schema-valid rate / rejection reasonを計測。
-2. P1: Stage Aの教材を少量収集し、mixed SFT baselineとblind generalization windowを作る。その後、Stage B rotating unknown labels、Stage C stability gate、Stage D JS/TS hard challengeと言語予測へ進む。
-3. P2: meaningful-scale visual holdout/cycle evaluation。
-4. P3: Effective Neuron typed memory adapterとfull state manifest。
-5. P4: semantic decomposition・evidence-based true/false/suspicion・demo snapshot proposal/retention/reward decay。
-   P4並行研究: NCMを階層表現の参照元とし、H-Net由来の動的分割をByte/BPE双方で成立させる。独立baseline後にNCMとの接続・重複・相補性を比較する。
-6. P5: dynamic activation / topology / MoE ablation。
-7. P5完了後: DC-M v1.0全体構造整備・統合回帰・restore/rollback・再現性の一度目の完成判定。
-8. P6: P6学習方法レビューとP5後baselineを参照し、placement/backend/OS isolationを比較・実装。
-9. P7: 統合benchmark / security / migration / final release gate。
+1. P0: 現vocab26 checkpointに対してByteTokenizer/embedding-output-head拡張と再学習を設計。proposal precision / schema-valid rate / rejection reasonを計測。既存checkpointはcandidate移行と比較が終わるまで保持する。
+2. P1共通前提: Stage-A等の既存データとbaselineを凍結し、source/license・family split・独立test manifest・token budget・中断再開/restoreの検証を揃える。未確認の再開機能を実装済みと仮定しない。
+3. P1 code: Stage Aのmixed SFT baselineとblind generalization windowを確立し、その後Stage B rotating unknown labels、Stage C stability gate、Stage D JS/TS hard challengeと言語予測へ進む。
+4. P1-NCM: Byte基準とBPE比較でmultiscale codecをcandidate学習し、codec holdout/再構成を通過後freeze、single shared-GRUで階層code generatorを学習する。固定corruptionから開始し、traceを蓄積してからモデル主導Noise Policy Controllerを段階的に学習・評価する。各runのdata/code/config/checkpoint lineageを残し、active modelへ自動反映しない。
+5. P2: meaningful-scale visual holdout/cycle evaluation。
+6. P3: Effective Neuron typed memory adapterとfull state manifest。
+7. P4: semantic decomposition・evidence-based support/contradiction/insufficient/source-conflict・demo snapshot proposal/retention/reward decay。H-Net Byte/BPEとNCM接続は独立baseline確立後の並行researchに限定する。
+8. P5: dynamic activation / topology / MoE ablation。
+9. P5完了後: DC-M v1.0全体構造整備・統合回帰・restore/rollback・再現性の一度目の完成判定。
+10. P6: P6学習方法レビューとP5後baselineを参照し、placement/backend/OS isolationを比較・実装。
+11. P7: 統合benchmark / security / migration / final release gate。
 
 P3〜P5を完了する前に大規模な構造再配置を先行させない。P6の実装もP5後のv1.0完成ゲート後に開始する。
 
@@ -503,3 +513,36 @@ On the same 30/15 Stage-A subset, one epoch, batch 4 and seed, extended CharToke
 
 これは全体設計方針・研究計画であり、既存の固定値がすでにモデル自律変更可能になったことを意味しない。
 
+## 18. 永続化・正本・ソース所有権の規則 (2026-11-21)
+
+この節は、設計判断・実装ソース・実験データ・学習成果物・実行履歴を、失われたり別の意味へ混ざったりしない形で保存するための全体契約とする。
+
+### 18.1 何をどこへ永続化するか
+
+| 情報 | 正本/保存先 | 扱い |
+|---|---|---|
+| 長期設計思想・不変境界 | `docs/core_design_philosophy.md` と終盤目標文書 | 決定と未実装目標を区別。履歴の再話ではなく現在も有効な原則を保持 |
+| 全体実行順・依存・採用ゲート | 本書 | 競合時の唯一の全体優先順 |
+| 現在の実行経路・実装状態 | `docs/ACTIVE_PATH.md` とソース/config/test | 説明文は実コード・実設定に追従し、未確認能力をActiveと書かない |
+| 次の短期作業 | `docs/EXECUTION_QUEUE.md` | 日付付きで更新。完了・置換済み項目は履歴へ移し、全体順を複製しない |
+| 研究/機能の詳細設計 | 各track plan。NCMは `docs/2026-11-15_ncm-semantic-tokenizer-integration.md` | 代表仕様を一箇所に置き、他文書はリンクと要約に留める |
+| 実装契約・再利用可能な挙動 | Git管理のsource、schema、test、versioned config | 実行可能な仕様を文章だけに閉じ込めない。public contractとmigration testを同時に保持 |
+| 入力データと由来 | 原本/取得元を保持し、curated train/valid/testとmanifestを分離 | license、source/version、hash、変換処理、family split、隠し評価ラベルを記録 |
+| 学習済み重み・codebook・optimizer/進捗状態 | run単位のcheckpoint/artifact store | Gitへ巨大binaryを混在させず、immutable run IDとmanifest/hashでsource/config/dataに結び付ける。重要candidateは同一端末外のbackupを別途確保 |
+| 中間状態・policy trace・評価結果 | run単位のexperiment trace/artifact | 再生に必要なseed、状態参照、operation、判断、evaluator、resource costを残す。大きなtensorは重複保存せずcontent-addressed referenceを使う |
+| キャッシュ・一時tensor・再生成可能なindex | local cache/temp | 正本にしない。消えてもsource/config/manifestから再生成できるようにする |
+
+### 18.2 NCMに固有の永続化契約
+
+NCMでは少なくともbase tokenizer identity、multiscale encoder/decoder、各level codebookとlevel定義、generator/GRU/heads、corruption・scale policy、resolved experiment config、dataset split fingerprints、code revision、optimizer/RNG/sampler state、checkpoint lineageを一つのmanifestで結び付ける。codebookだけ、GRU weightsだけ、noise seedだけを単独の有効モデルとして扱わない。
+
+operation traceは、initial state/seed、corruption type・distribution・strength、affected scope/unit size、level transition、iteration、intermediate-state reference、stop/continue/rollback reason、host evaluator outcome、resource costを分けて保持する。予測・観測・評価者だけが持つ正解は混在させない。全iterationの巨大tensorを無条件保存せず、deterministic replayに必要な情報と、評価上意味のある中間checkpointを選択保存する。
+
+### 18.3 履歴整理と削除
+
+- 現行正本と競合する古い実装順・現在状態は、現行正本への参照を追加し「historical snapshot / superseded」と明示する。
+- 古いファイルを削除するのは、唯一の根拠・固有仕様・再現手順・source lineageを持たず、現行正本への参照も不要と確認できた場合に限る。
+- 旧データやcheckpointを消す前に、参照元、rollback用途、再生成可能性、backup/hashを調べる。置換判断を文書に残す。
+- 文章の重複は正本へ集約し、他文書はリンクへ縮退する。意味・根拠・未解決点を移さずに短縮しない。
+
+この節の追加は保存契約の定義であり、backup system・NCM artifact store・新しいsource moduleを実装したという意味ではない。
