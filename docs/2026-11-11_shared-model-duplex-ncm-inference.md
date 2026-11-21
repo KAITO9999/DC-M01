@@ -121,3 +121,10 @@ This document describes the existing duplex runtime and heuristic inference-time
 - The P1-NCM candidate branch separately learns a multiscale codec and a generator over hierarchical codes, then investigates model-directed corruption/scale control. See `docs/2026-11-15_ncm-semantic-tokenizer-integration.md`.
 - The current NCM-inspired inference adapter may remain as a baseline or fallback during the transition. It must not be renamed or described as trained NCM merely because the P1 branch is added.
 - The shared-model duplex mechanism can later host bounded foreground/background NCM candidate exploration, but this does not imply policy learning or autonomous background execution is currently connected.
+
+## 2026-11-21 target migration note — peer slots and learning
+The existing worker implementation is a bounded fixed-size pool and does not expose model-controlled dynamic slot creation, occupancy control, a minimum-two-ready-slot guarantee, or a typed inbox. Those are future build items, not current capabilities.
+
+Build order and learning order are separated in master plan §19.4. Implement slot identity/lifecycle/resource accounting before teaching expansion. Offline task partition/merge learning and trace preparation may proceed alongside P1 code/NCM once shared evaluation and provenance prerequisites exist. Online slot-count/occupancy/inbox policy waits for actual bounded APIs and independent evaluator traces.
+
+The model may insert information for later use into any peer slot's typed inbox; background is not a permanent role or storage class. The model later decides whether and when to consume it. Received context cannot bypass host authorization or evidence validation.
