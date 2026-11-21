@@ -159,3 +159,35 @@ The required minimum is two **unassigned idle slots**, in addition to any active
 
 Focused tests are configured in .github/workflows/curve-policy-tests.yml. The workflow result, full suite, duration-callsite integration, peer-slot admission integration, and combined architecture ablation remain separate gates.
 
+## 2026-11-21 NCM implementation and learning-start readiness
+
+### Implemented source path (candidate-only)
+
+- `src/ai/native/ncm_data.py`: UTF-8 JSONL provenance validation, required license/source/family metadata, per-split exact-text deduplication, pairwise family/source/text leakage rejection and corpus fingerprint manifest.
+- `src/ai/native/ncm_models.py`: multiscale residual-VQ codec, nested level dropout, frozen-codec shared-GRU hierarchical generator, parallel/sequential within-level candidates, deterministic discrete mask/replace corruption and level-weighted loss.
+- `src/ai/native/ncm_training.py`: separate codec and generator stages, frozen codec handoff, per-step atomic resume checkpoints, RNG/sampler state, corpus/config/code-revision binding, candidate-only artifacts and no promotion path.
+- Configs: `configs/experiments/ncm/shared_gru_candidate.json` and `shared_gru_sequential_candidate.json`.
+- Tests: `tests/test_ncm_data.py`, `tests/test_ncm_models.py`, `tests/test_ncm_training.py`. CI covers CPU PyTorch, split/provenance, codec/generator, and resume.
+- The generator conditions on same-level corrupted discrete codes while the loss target remains the clean code sequence. Inference uses a discrete mask condition rather than silently omitting the same-level conditioning path.
+
+### Added learning curriculum proposal
+
+- Word-level spans first, then local phrase/clause/semantic spans, then mixed resolution.
+- Within each level, answer-visible examples become more common when independently evaluated success is low; answer-hidden examples increase as success rises.
+- Keep a non-zero answer-hidden floor, per-family smoothed host-evaluator success, and separate visible/hidden evaluation. Do not use model self-confidence as the scheduling authority.
+- Span segmentation is sidecar metadata over the existing ByteTokenizer; no tokenizer IDs are changed. Japanese requires a versioned morphological segmenter or curated spans, not whitespace splitting.
+- The proposal is documented in `docs/2026-11-15_ncm-semantic-tokenizer-integration.md` and linked from the master plan. It is not wired into training yet.
+
+### Remaining blockers before a meaningful NCM run
+
+1. **No suitable NCM corpus is currently present in Git.** The existing `data/train.jsonl` / `valid.jsonl` are the small numeric-response SFT smoke data and are not a general text corpus or a suitable NCM corpus. The Stage-A code corpus is separately scoped and its upstream per-repository licenses were not fully audited; do not silently reuse it for general text.
+2. Select and document NCM corpus scope (language/domain/task families/sequence lengths), obtain sources with compatible licenses, then create family-and-source-held-out train/valid/test splits and hidden evaluator sidecars.
+3. Complete the matched Byte vs BPE codec baseline and codebook-use/collapse diagnostics before selecting a codec.
+4. Run the codec candidate, validate reconstruction/retention and freeze only a passing candidate. Then compare parallel vs sequential shared-GRU generator under matched compute and data exposure.
+5. Keep fixed corruption and replay traces as the initial baseline. The model-controlled noise/scale/stop policy, duplex exploration, and H-Net↔NCM interoperability remain later experiments and are not blockers for the first codec/generator learning run.
+6. The answer-visibility and word-to-local curriculum needs its own data transform, tests and ablation; it is a planned second axis, not already implemented by the NCM byte-code training path.
+
+### Current verification boundary
+
+The last known successful NCM CPU CI run is `44904197979`, which passed the initial NCM data/model/training tests and focused curve/peer-slot/state tests. Follow-up tests were added for source-level leakage and exact generator resume; their latest run must be checked before treating those additions as verified. No real NCM training run, external corpus acquisition, codec selection, generator selection or checkpoint promotion has occurred.
+
