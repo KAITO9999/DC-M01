@@ -129,7 +129,7 @@ No model training, tokenizer migration, checkpoint promotion or source implement
 ## 2026-11-21 peer-slot / notebook / timer / snapshot priority
 
 ### Build track — implement first
-1. Peer-slot registry/lifecycle: ready/idle/active/draining, baseline 2, minimum 2 ready, bounded model-proposed add/remove, cancellation and recovery.
+1. Peer-slot registry/lifecycle: ready/idle/active/draining, baseline pool 2, minimum 2 unassigned idle slots in addition to active slots, bounded model-proposed add/remove, cancellation and recovery.
 2. Slot occupancy/context/KV accounting, resource/thermal admission, typed inbox with provenance/trust/expiry/result state.
 3. Reward attribution: additive resident holding reward reduction above baseline 2; verified attributable failure penalty multiplier 1.05. Keep correctness reward separate and test no double counting.
 4. Toggle Notebook, Timer and immutable read-only composite snapshot without duplicating TaskTree/Workbench lifecycle.
