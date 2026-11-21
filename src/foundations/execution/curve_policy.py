@@ -68,28 +68,42 @@ def duration_pressure(pressure: float, elapsed_seconds: float, *,
 
 def objective_progress_delta(previous: float, current: float, *,
                              reward_exponent: float = 1.5,
-                             penalty_exponent: float = 1.5) -> dict[str, float | bool]:
-    """Separate nonlinear progress reward and regression penalty.
+                             penalty_exponent: float = 1.5,
+                             change_tolerance: float = 0.002,
+                             stagnation_count: int = 0,
+                             stagnation_decay_rate: float = 0.10,
+                             terminal_success_reward: float = 0.05) -> dict[str, float | bool | int]:
+    """Shape independently verified objective transitions without rewarding stasis.
 
-    Both channels are zero when no progress/regression occurs, including when a
-    fully achieved goal remains achieved. The terminal state is not repeatedly
-    rewarded. Nonlinear exponents intentionally mean this is not strict PBRS
-    and must be validated against an unshaped baseline.
+    The full-goal transition receives a separate, non-zero one-shot terminal
+    success signal; a later 1.0 -> 1.0 observation does not repeat it. Sustained
+    stasis exponentially discounts the carried shaping balance in the stateful
+    controller. Regression is a separate convex penalty. This is deliberately
+    not claimed to be policy-invariant PBRS.
     """
     before = _finite(previous, "previous")
     after = _finite(current, "current")
     reward_power = _finite(reward_exponent, "reward_exponent")
     penalty_power = _finite(penalty_exponent, "penalty_exponent")
+    tolerance = _finite(change_tolerance, "change_tolerance")
+    decay_rate = _finite(stagnation_decay_rate, "stagnation_decay_rate")
+    terminal_reward = _finite(terminal_success_reward, "terminal_success_reward")
     if not 0.0 <= before <= 1.0 or not 0.0 <= after <= 1.0:
         raise ValueError("objective potentials must be in [0, 1]")
     if reward_power < 1.0 or penalty_power < 1.0:
         raise ValueError("curve exponents must be >= 1")
+    if tolerance < 0.0 or decay_rate < 0.0 or terminal_reward < 0.0:
+        raise ValueError("tolerance, decay rate and terminal reward must be non-negative")
+    if isinstance(stagnation_count, bool) or not isinstance(stagnation_count, int) or stagnation_count < 0:
+        raise ValueError("stagnation_count must be a non-negative integer")
+
     delta = after - before
-    # Reward is the increase in a convex closeness score. The terminal goal
-    # itself is deliberately neutral: task-success reward is a separate signal.
+    stagnant = abs(delta) <= tolerance
+    next_stagnation_count = stagnation_count + 1 if stagnant else 0
+    stagnation_multiplier = math.exp(-decay_rate * next_stagnation_count) if stagnant else 1.0
+    terminal_success = after == 1.0 and before < 1.0
     closeness_gain = max(0.0, after ** reward_power - before ** reward_power)
-    progress_reward = 0.0 if after == 1.0 else closeness_gain
-    # Regression is the increase in convex distance-to-goal cost.
+    progress_reward = 0.0 if terminal_success else closeness_gain
     before_distance = (1.0 - before) ** penalty_power
     after_distance = (1.0 - after) ** penalty_power
     regression_penalty = max(0.0, after_distance - before_distance)
@@ -97,6 +111,11 @@ def objective_progress_delta(previous: float, current: float, *,
         "potential_delta": delta,
         "progress_reward": progress_reward,
         "regression_penalty": regression_penalty,
+        "terminal_success_reward": terminal_reward if terminal_success else 0.0,
+        "terminal_success": terminal_success,
+        "stagnant": stagnant,
+        "stagnation_count": next_stagnation_count,
+        "stagnation_multiplier": stagnation_multiplier,
         "at_goal": after == 1.0,
         "policy_invariance_guaranteed": False,
     }
