@@ -197,3 +197,114 @@ or unverified model memory into the training corpus.
 7. **End-to-end evaluation**: compare against existing Byte/Hybrid baseline under equal budgets.
 
 No active training data or existing checkpoints are rewritten by this plan.
+
+## Model-directed noise control and scale curriculum (research proposal, 2026-11-21)
+
+This is an exploratory extension around the planned NCM hierarchy, not a claim
+that the cited NCM paper itself defines a diffusion process. Keep the learned
+multiscale semantic representation and the noise-manipulation mechanism as
+separable components until experiments show that they should be coupled.
+
+### Objective
+
+Make the model learn not only how to refine a noisy representation, but also
+which initial noise state to start from, how strongly and at what granularity to
+manipulate it, when to stop, and when to change the operation scale. The target
+is model-controlled noise initialization and iterative noise operations, rather
+than a permanently fixed externally selected noise schedule.
+
+### Scale-changing curriculum
+
+Expose the model to a curriculum that progressively expands the unit or spatial /
+sequence extent affected by a noise operation:
+
+1. Begin with small, local units so the model can observe the effect of a
+   controlled change.
+2. Increase the operation unit in stages, eventually covering larger coherent
+   regions or representations. Record the exact unit size, scope and affected
+   structure at every stage.
+3. Include transitions between scales, not only fixed-scale examples, so the
+   model must recognize what changes when the operation moves from local to
+   larger units.
+4. Evaluate whether the model learns scale-independent control and transfer to
+   unseen unit sizes, rather than memorizing a finite set of predefined scales.
+
+The curriculum must define what "unit" means for each representation (for
+example, token span, latent group, spatial patch or semantic chunk). Do not
+conflate increasing the operation's scope with increasing noise magnitude:
+scope, magnitude, distribution and schedule are separate control variables.
+
+### Interruptible and adaptive operation
+
+The model should be able to:
+
+- stop an operation early when its current state is sufficient or further
+  manipulation is predicted to reduce quality;
+- continue, resume or roll back from a recorded intermediate state;
+- change operation granularity or strength during a run;
+- compare alternative operation paths and select one based on observed
+  intermediate results.
+
+Record each operation as a trace containing initial state/seed, noise
+distribution and magnitude, affected scope/unit size, operation count,
+intermediate state references, stop/continue decision, reason, evaluator
+result and resource cost. The model's self-assessment is a proposal; external
+quality/evidence evaluators remain independent.
+
+### Foreground/background iterative control
+
+Use the shared-model duplex concept as a scheduling opportunity, not as a
+requirement for a second resident model:
+
+- Foreground work performs the current task and consumes or evaluates the
+  currently selected representation.
+- Bounded background work explores alternative initial noise states, scales,
+  strengths or operation sequences.
+- Results are compared against the same task objective and resource budget.
+  Only useful, verified candidates are promoted to the foreground path.
+- Background exploration must be interruptible and must not block foreground
+  progress or bypass host quotas.
+
+Repeated cycles should let the model update its choice from observed outcomes.
+The intended progression is from externally fixed noise initialization toward
+the model selecting an appropriate **starting noise state** and then controlling
+subsequent operations itself.
+
+### Required controls and ablations
+
+Keep the following independently observable and adjustable: initial noise
+state/seed, distribution, magnitude, operation scope, scale transition,
+iteration count, stop criterion and foreground/background budget.
+
+Compare at minimum:
+
+- fixed initial noise and fixed schedule;
+- model-selected initial noise with otherwise fixed operations;
+- adaptive stop/continue with fixed initial noise;
+- adaptive scope/scale with fixed magnitude;
+- combined model-controlled initialization and operation policy;
+- foreground-only versus bounded foreground/background exploration.
+
+Use identical data splits and compute budgets where comparisons require them.
+Measure task quality, calibration of stop decisions, reconstruction or
+generation consistency, transfer to unseen scales, failure recovery, latency,
+memory and total compute. Test whether a larger operation unit actually improves
+generalization; do not assume that it does.
+
+### Adoption gates and current status
+
+1. Define representation-specific noise semantics and deterministic replay.
+2. Establish fixed-noise/fixed-schedule baselines.
+3. Implement traceable intermediate states and interrupt/resume/rollback.
+4. Train and evaluate scale selection and early-stop decisions independently.
+5. Evaluate model-selected initial noise state under equal-compute held-out tests.
+6. Add bounded duplex exploration and measure whether it improves quality or
+   search efficiency over foreground-only operation.
+7. Adopt only components with repeatable held-out benefit and no unacceptable
+   regression in stability, compute or recovery.
+
+This remains a research proposal. It does not imply that current NCMInferencePath
+or the current TinyCharGRU performs diffusion, predicts noise states, or has
+learned adaptive noise control. Existing checkpoints and tokenizer IDs are not
+changed by this plan.
+
