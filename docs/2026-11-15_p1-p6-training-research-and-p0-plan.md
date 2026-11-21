@@ -2,7 +2,7 @@
 
 ## 0. この資料の位置づけ
 
-- 全体の実装順序と完了判定の正本は `docs/2026-11-13_master-implementation-plan.md`。
+- 全体の実装順序と完了判定の正本は `docs/2026-11-13_master-implementation-plan.md`。2026-11-21にNCM初期学習をP1-NCMへ接続したため、本資料内の2026-11-15時点のP1〜P6表・順序は時点付きsnapshotとして扱い、後続のNCM gateと最新の全体順はmaster planを参照する。
 - 本資料は、P1〜P6で使う学習ソース・データ契約・学習設定・評価・再現性・運用UIを横断して監査し、P0を安全に開始するための実装順と研究根拠をまとめる。
 - 既存の作業ツリーにある変更は上書きしない。既存のActive Path、実験設定、job、checkpoint、data manifestを正本として扱う。
 - 研究値はDC-M01に対する直接的な最適値ではない。実験設計・仮説・失敗条件を作る根拠として使用する。
@@ -228,3 +228,9 @@ No candidate is declared superior for DC-M01 solely from published results. The 
 The current src/ tree already has canonical packages but still contains 73 root-level Python modules, large multi-responsibility files and compatibility/experimental paths. An AST snapshot identified static fan-in/fan-out candidates, but dynamic imports and external entrypoints mean that static counts are not deletion or migration authorization.
 
 Immediate work is an ownership map, entrypoint map, compatibility/experimental inventory and import/runtime call graph. Physical reorganization and large-file splits remain at the P5 -> DC-M v1.0 completion gate, with per-hub public API, CLI, schema, checkpoint, Android distribution, tests and rollback impact plans.
+
+## 2026-11-21 follow-up — P1-NCM planning dependency
+
+This document's detailed tables and readiness statements describe the 2026-11-15 audit point; they are not silently rewritten as current runtime facts. The global plan now adds P1-NCM: train a multiscale residual-VQ codec, freeze it, then train a single-shared-GRU-compatible hierarchical generator, followed by model-controlled discrete corruption/scale policy learning from verified traces. The required data, holdout, resume, lineage, comparison and adoption gates are specified in the master plan and `docs/2026-11-15_ncm-semantic-tokenizer-integration.md`.
+
+The presence of `NCMInferencePath`, semantic candidate-record utilities or HNetLite does not satisfy these gates. No NCM model source or run artifact is claimed as implemented by this planning update.
