@@ -133,3 +133,15 @@ DC-Mの「メモリを単なる履歴置き場ではなく、状態・接続・�
 - Asifuzzaman et al., *A Survey on Processing-in-Memory Techniques*, (2023): https://doi.org/10.1016/j.memori.2022.100022
 - Gilbert et al., *Scalability Limitations of Processing-in-Memory using Real System Evaluations*, ACM (2024): https://doi.org/10.1145/3639046
 
+
+## 2026-11-21 curve-policy and combined-learning clarification
+
+The shared nonlinear curve policy and current readiness boundary are recorded in [nonlinear-curves-and-learning-readiness](2026-11-21_nonlinear-curves-and-learning-readiness.md).
+
+- Latent MoE and Effective Neuron remain distinct mechanisms. MoE selects learned expert parameter banks; Effective Neuron controls a logical state/connection graph and execution sparsity. The combined variant is an ablation target, not an already integrated layer.
+- TinyCharGRU currently has a real optional LatentExpertPool forward path. The 2026-11-06 paired experiment found the parameter-matched dense FFN ahead on the tiny numeric holdout, so MoE remains opt-in and must earn adoption on family-held-out tasks and matched compute budgets.
+- EffectiveNeuronRuntime remains the CPU reference. NativeMemoryStateBridge is a host-approved typed state bridge, not an autograd-compatible learned recurrent layer. Do not describe it as part of the GRU's differentiable hidden-state update.
+- Threshold calibration and topology rewiring helpers exist. The missing work is a reproducible runner that emits dense / effective-neuron / MoE / combined reports with identical dataset lineage, seed, update budget, and evaluation.
+- The nonlinear occupancy and duration curves are separate from the model's quality objective. Resource penalties must not be used as a substitute for hard host limits; assigned occupancy windows remain stable except for explicit emergency upper-cap changes.
+- Objective progress/regression curves are not connected to model self-assessment. Only independent evaluator signals may enter a future learning adapter.
+
