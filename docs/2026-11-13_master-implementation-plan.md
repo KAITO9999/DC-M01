@@ -382,6 +382,7 @@ P2のSceneGraph・synthetic curriculumはP0/P1の完了を待たず並行開発�
 3. P1共通前提: Stage-A等の既存データとbaselineを凍結し、source/license・family split・独立test manifest・token budget・中断再開/restoreの検証を揃える。未確認の再開機能を実装済みと仮定しない。
 4. P1 code: Stage Aのmixed SFT baselineとblind generalization windowを確立し、その後Stage B rotating unknown labels、Stage C stability gate、Stage D JS/TS hard challengeと言語予測へ進む。
 5. P1-NCM: Byte基準とBPE比較でmultiscale codecをcandidate学習し、codec holdout/再構成を通過後freeze、single shared-GRUで階層code generatorを学習する。固定corruptionから開始し、traceを蓄積してからモデル主導Noise Policy Controllerを段階的に学習・評価する。各runのdata/code/config/checkpoint lineageを残し、active modelへ自動反映しない。
+   - 追加カリキュラム案: 一語単位→局所span→混合解像度の順で粒度を拡張する。各stage内では独立評価の成功率が低いほど答えあり例を増やし、成功率が上がるほど答えなし例を増やす。答えなしの最低比率を残し、回答・正解ラベルはモデル入力から隔離する。詳細とablation条件は docs/2026-11-15_ncm-semantic-tokenizer-integration.md の Answer-visibility and word-to-local curriculum を参照。
 6. P2: meaningful-scale visual holdout/cycle evaluation。
 7. P3: Effective Neuron typed memory adapterとfull state manifest。
 8. P4: semantic decomposition・evidence-based support/contradiction/insufficient/source-conflict・demo snapshot proposal/retention/reward decay。H-Net Byte/BPEとNCM接続は独立baseline確立後の並行researchに限定する。
