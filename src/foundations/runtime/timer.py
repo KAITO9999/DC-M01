@@ -120,7 +120,10 @@ class TimerController:
             self._state["revision"] += 1
             self._save()
 
-    def create(self, purpose: str, duration_seconds: float, *, timer_id: str | None = None) -> dict[str, Any]:
+    def create(
+        self, purpose: str, duration_seconds: float, *, timer_id: str | None = None,
+        now_monotonic: float | None = None, now_wall: float | None = None,
+    ) -> dict[str, Any]:
         duration = _finite_nonnegative(duration_seconds, "duration_seconds")
         if not isinstance(purpose, str) or not purpose.strip() or len(purpose) > 512:
             raise ValueError("purpose must be a non-empty bounded string")
@@ -133,8 +136,8 @@ class TimerController:
                 raise ValueError("timer_id already exists")
             if len(timers) >= self.MAX_TIMERS:
                 raise RuntimeError("timer capacity is full")
-            now_mono = self._now_mono if self._now_mono is not None else time.monotonic()
-            now_wall = self._now_wall if self._now_wall is not None else time.time()
+            now_mono = time.monotonic() if now_monotonic is None else _finite_nonnegative(now_monotonic, "now_monotonic")
+            now_wall_value = time.time() if now_wall is None else _finite_nonnegative(now_wall, "now_wall")
             row = {
                 "timer_id": identity,
                 "purpose": purpose.strip(),
@@ -142,9 +145,9 @@ class TimerController:
                 "duration_seconds": duration,
                 "remaining_seconds": duration,
                 "started_monotonic": now_mono,
-                "deadline_wall": now_wall + duration,
+                "deadline_wall": now_wall_value + duration,
                 "session_id": self.session_id,
-                "created_at_wall": now_wall,
+                "created_at_wall": now_wall_value,
                 "reconciled_after_restart": False,
             }
             timers[identity] = row
@@ -169,8 +172,8 @@ class TimerController:
         now_monotonic: float | None = None,
         now_wall: float | None = None,
     ) -> dict[str, Any]:
-        mono = (self._now_mono if self._now_mono is not None else time.monotonic()) if now_monotonic is None else _finite_nonnegative(now_monotonic, "now_monotonic")
-        wall = (self._now_wall if self._now_wall is not None else time.time()) if now_wall is None else _finite_nonnegative(now_wall, "now_wall")
+        mono = time.monotonic() if now_monotonic is None else _finite_nonnegative(now_monotonic, "now_monotonic")
+        wall = time.time() if now_wall is None else _finite_nonnegative(now_wall, "now_wall")
         with self._lock:
             row = self._state["timers"].get(timer_id)
             if row is None:
