@@ -390,3 +390,106 @@ The detail in this document is the NCM design/learning specification. Global ord
 - H-Net reference implementation: https://github.com/goombalab/hnet
 
 The NCM paper is a research reference, not evidence that DC-M's shared-GRU adaptation or model-directed corruption controller already works. Evaluate the DC-M-specific adaptation independently.
+
+## Answer-visibility and word-to-local curriculum (proposal, 2026-11-21)
+
+This is a task-supervision curriculum layered over the NCM representation/generator
+track. It is not part of the original NCM paper and must not be conflated with
+discrete-code corruption or the later model-controlled noise policy.
+
+### Two independent curriculum axes
+
+**A. Segmentation granularity**
+
+1. **Word-unit stage:** begin with one lexical/morphological word as the smallest
+   supervised unit. Preserve the surrounding sentence/document context and store
+   byte offsets, source span, language and segmenter identity/version. The target is
+   to align, reconstruct or classify the word in context, not to train isolated
+   dictionary lookup.
+2. **Local-unit stage:** combine adjacent words into coherent local spans such as
+   phrases, clauses or short semantic units. Preserve boundaries and overlap/context
+   links so local reconstruction does not erase dependencies across spans.
+3. **Mixed-resolution stage:** mix word and local spans, then expose transitions
+   between them. The model must learn when a local span is sufficient and when it
+   needs finer word detail or broader context.
+
+The existing ByteTokenizer remains the byte-level base. Segmentation is stored as
+versioned span metadata and supervision masks; it does not silently change token IDs
+or rewrite the tokenizer vocabulary. Japanese segmentation must use a declared
+morphological/linguistic segmenter or curated spans; whitespace splitting is not a
+valid Japanese word tokenizer. Every derived span retains source offsets and
+family/source lineage.
+
+**B. Answer visibility**
+
+Each task example has one evaluator-owned target and two model-facing variants:
+
+- **Answer-visible:** provide a verified reference answer or worked example as
+  context. The supervised target must test a distinct operation (e.g. explanation,
+  correction, comparison, transformation or next-step reasoning), not reward
+  copying the supplied answer verbatim.
+- **Answer-hidden:** omit the answer from model input. The reference target remains
+  available to the loss/evaluator pipeline, but the answer and evaluator labels are
+  not serialized into model-facing context.
+
+The two variants are mixed within each curriculum stage. Let s_hat be a smoothed,
+independently evaluated success rate for the relevant task-family and unit scale.
+The answer-visible sampling probability should increase as success falls and
+decrease as success rises:
+
+    p_visible = clamp(p_floor + gain * (1 - s_hat), p_floor, p_ceiling)
+
+The answer-hidden probability is 1 - p_visible. Keep a non-zero answer-hidden
+floor even when success is low, so the model does not become dependent on hints.
+Do not tune this ratio from model self-confidence or training loss alone. Use a
+held-out host evaluator, a smoothed per-family estimate (e.g. Beta-binomial
+posterior), minimum sample count and bounded update cadence. If the evaluation
+window is too small or unavailable, retain the previous schedule rather than
+reacting to noise.
+
+This is a curriculum proposal, not a fixed numeric ratio. Determine p_floor,
+p_ceiling, gain, minimum evidence and update cadence through an ablation against
+fixed 50:50, answer-visible-only and answer-hidden-only controls. Report success
+separately for visible/hidden variants and by task family; aggregate success must
+not conceal a collapse in the answer-hidden route.
+
+### Order and promotion
+
+1. Establish the word-unit baseline with a fixed answer-visible/answer-hidden mix.
+2. Increase answer-hidden exposure only when independently evaluated hidden-answer
+   success improves without degrading answer-visible quality.
+3. Introduce local spans after word-boundary reconstruction/alignment is stable.
+4. Mix word and local spans and adjust answer visibility using the per-family
+   held-out success estimate.
+5. Test unseen sources, unseen templates and boundary perturbations. Promote a
+   curriculum change only when the hidden-answer path improves or remains stable
+   under matched data/compute budgets.
+
+The NCM codec/generator's clean-code targets and corrupted-code inputs remain
+separate from answer visibility. Do not leak answer-bearing text into the corrupted
+conditioning state for an answer-hidden example. The independent evaluator retains
+the answer and source truth. Keep all variants of one source/template family in the
+same split.
+
+### Research basis and limitations
+
+- Bengio et al., *Curriculum Learning* (ICML 2009): motivates an ordered sequence
+  of training distributions, from simpler units/tasks toward richer ones. It does
+  not establish that this exact word-to-local schedule is optimal.
+  https://doi.org/10.1145/1553374.1553380
+- Bengio et al., *Scheduled Sampling for Sequence Prediction with Recurrent Neural
+  Networks* (NeurIPS 2015): motivates gradually reducing reliance on ground-truth
+  previous tokens to narrow train/inference mismatch. It is not identical to
+  answer-visible/answer-hidden sampling.
+  https://arxiv.org/abs/1506.03099
+- Duckworth et al., *Parallel Scheduled Sampling* (2019): a possible parallel
+  sequence-training comparison for the shared-GRU route.
+  https://arxiv.org/abs/1906.04331
+- Huszár, *How (not) to Train your Generative Model: Scheduled Sampling, Likelihood,
+  Adversary?* (2015): documents theoretical objections to scheduled sampling.
+  Therefore scheduled sampling is a comparator/inspiration, not an assumed
+  correctness guarantee.
+  https://arxiv.org/abs/1511.05101
+
+The proposed schedule requires its own held-out ablation. It is not implemented in
+ncm_training.py yet, and no training data has been transformed by it.
