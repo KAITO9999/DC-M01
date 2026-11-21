@@ -1,5 +1,7 @@
 # DC-M01 implementation status — 2026-10-29
 
+> **Historical status snapshot (2026-11-21):** The implementation list and verification counts below describe 2026-10-29/30 only. They must not be used as the current feature/status inventory. See `docs/ACTIVE_PATH.md` for current runtime facts and `docs/2026-11-13_master-implementation-plan.md` for current phase gates. Retained as dated evidence/history.
+
 ## Implemented
 
 ### UI and inference route
