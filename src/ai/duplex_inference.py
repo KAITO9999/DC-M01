@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from src.foundations.execution.peer_slots import PeerSlotRegistry
+from src.foundations.execution.resource_feedback import ResourceFeedbackController
 
 
 class NCMInferencePath:
@@ -164,7 +165,11 @@ class DuplexTaskManager:
     """Bounded background jobs using the same injected model callable."""
     def __init__(self, chat: Callable[...,dict[str,Any]], *, max_workers:int=1, max_pending:int=4,
                  generation:dict[str,Any]|None=None, reasoning:str="off", max_result_bytes:int=4096,
-                 slot_registry:PeerSlotRegistry|None=None):
+                 slot_registry:PeerSlotRegistry|None=None,
+                 slot_resource_intervals:dict[str,tuple[float,float]]|None=None,
+                 resource_budgets_provider:Callable[[str,str],dict[str,Any]]|None=None,
+                 resource_usage_provider:Callable[[str,str,float],dict[str,Any]]|None=None,
+                 resource_feedback:ResourceFeedbackController|None=None):
         if not callable(chat): raise TypeError("chat must be callable")
         if isinstance(max_workers,bool) or not isinstance(max_workers,int) or not 1<=max_workers<=3:
             raise ValueError("max_workers must be in [1, 3]")
@@ -180,6 +185,18 @@ class DuplexTaskManager:
         if slot_registry is not None and slot_registry.max_slots < max_workers + 2:
             raise ValueError("slot_registry.max_slots must support active workers plus two idle slots")
         self.slot_registry = slot_registry or PeerSlotRegistry(max_slots=max_workers + 2)
+        if slot_resource_intervals is not None and not isinstance(slot_resource_intervals, dict):
+            raise TypeError("slot_resource_intervals must be a mapping when provided")
+        self.slot_resource_intervals = dict(slot_resource_intervals or {})
+        if resource_budgets_provider is not None and not callable(resource_budgets_provider):
+            raise TypeError("resource_budgets_provider must be callable")
+        if resource_usage_provider is not None and not callable(resource_usage_provider):
+            raise TypeError("resource_usage_provider must be callable")
+        if resource_feedback is not None and not isinstance(resource_feedback, ResourceFeedbackController):
+            raise TypeError("resource_feedback must be ResourceFeedbackController")
+        self.resource_budgets_provider = resource_budgets_provider
+        self.resource_usage_provider = resource_usage_provider
+        self.resource_feedback = resource_feedback or ResourceFeedbackController()
         self.pool=ThreadPoolExecutor(max_workers=max_workers,thread_name_prefix="dc-m-duplex")
         self.lock=threading.RLock(); self.tasks={}; self.closed=False
 
@@ -226,7 +243,9 @@ class DuplexTaskManager:
         outcome = "failed"
         options=dict(self.generation); options["max_tokens"]=min(int(options.get("max_tokens",192)),256)
         try:
-            lease = self.slot_registry.reserve(task_id)
+            lease = self.slot_registry.reserve(
+                task_id, assigned_intervals=self.slot_resource_intervals
+            )
             with self.lock:
                 if task_id in self.tasks:
                     self.tasks[task_id].update(peer_slot_id=lease["slot_id"],updated_at=time.time())
@@ -257,9 +276,39 @@ class DuplexTaskManager:
                     )
                 except Exception as exc:  # noqa: BLE001 - preserve lease inconsistency in task status
                     release_error = f"{type(exc).__name__}: {str(exc)[:240]}"
+            feedback = None
+            if lease is not None and self.resource_budgets_provider is not None:
+                try:
+                    budgets = self.resource_budgets_provider(task_id, lease["slot_id"])
+                    if not isinstance(budgets, dict):
+                        raise TypeError("resource budget provider must return a mapping")
+                    usage = (
+                        self.resource_usage_provider(task_id, lease["slot_id"], elapsed)
+                        if self.resource_usage_provider is not None else {}
+                    )
+                    if not isinstance(usage, dict):
+                        raise TypeError("resource usage provider must return a mapping")
+                    measured_usage = dict(usage)
+                    if "wall_time" not in measured_usage and "wall_time" in budgets:
+                        measured_usage["wall_time"] = elapsed
+                    feedback = self.resource_feedback.evaluate(
+                        task_id=task_id,
+                        quality_verified=False,
+                        quality_reward=0.0,
+                        usage=measured_usage,
+                        budgets=budgets,
+                        execution_success=(outcome == "completed"),
+                        failure_kind=None if outcome == "completed" else "execution_error",
+                        duration_seconds=elapsed,
+                    )
+                except Exception as exc:  # noqa: BLE001 - report telemetry failure without inventing measurements
+                    feedback = {"error": f"{type(exc).__name__}: {str(exc)[:240]}",
+                                "verification_status": "unavailable"}
             with self.lock:
                 if task_id in self.tasks:
                     self.tasks[task_id]["duration_seconds"] = elapsed
+                    if feedback is not None:
+                        self.tasks[task_id]["resource_feedback"] = feedback
                     if release_error is not None:
                         self.tasks[task_id]["slot_release_error"] = release_error
                         self.tasks[task_id]["status"] = "failed"
