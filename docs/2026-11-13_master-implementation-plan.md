@@ -694,3 +694,35 @@ The NCM plan now includes word-unit → local-span → mixed-resolution supervis
 
 No real NCM corpus was acquired, no NCM training job was launched, no codec/generator was selected, and no candidate was promoted. P1-NCM is now implementation-ready at the pipeline level, but data-ready and model-quality-ready gates remain open.
 
+## 2026-11-21 P0.5 / reward / NCM implementation follow-up
+
+### P0.5 primitives now present
+
+- PeerSlotRegistry implements persisted slot identities/states, baseline pool 2, minimum 2 unassigned idle slots, bounded add/remove/drain proposals with host approval, safe drain/recovery, assigned occupancy intervals with host emergency upper-cap override, typed inbox provenance/trust/expiry, holding cost and independently attributed extra-slot failure multiplier 1.05.
+- DuplexTaskManager leases those slots for same-model background inference, records elapsed duration, accepts injected resource budget/usage providers, and passes measured duration to ResourceFeedbackController. Focused integration tests verify assigned intervals and measured duration.
+- ToggleNotebook, TimerController and ImmutableSnapshotStore are implemented with persistence, OFF-without-delete semantics, monotonic/reboot reconciliation, immutable hash-verified snapshots and host-CAS restore. Their primitive tests pass.
+- Latest focused workflow 44904783108 also passed the peer-slot, duplex integration and state primitive test jobs.
+
+### P0.5 integration limits — do not mark fully complete
+
+- DuplexTaskManager still uses a fixed-size ThreadPoolExecutor. Registry-level add/remove proposals do not dynamically resize the live worker pool.
+- The model-facing proposal → host approval → executor reconfiguration loop is not connected to the normal Native provider/tool-selection path.
+- Assigned occupancy is enforced by the peer-slot accounting API, but it is not yet tied to a concrete KV-cache allocator or every physical RAM/SSD allocation path.
+- Notebook/Timer/snapshot primitives are not yet exposed as a complete model-facing context API, and their use has not been trained from verified traces.
+- Therefore P0.5's source primitives and bounded background-task integration are implemented, but the full model-controlled dynamic peer-slot runtime and learning gate remain open.
+
+### Reward/attainment update
+
+- RewardCurveController.observe_attainment() now pays a separate terminal success reward exactly once on first 100% attainment, including when the first observation is already 100%.
+- Repeated attainment plateaus decay the carried shaping balance; measured regression applies a separate convex penalty. Duplicate observation IDs are idempotent. The non-decreasing high-water reserve remains separate.
+- This is a tested controller API; a trusted independent evaluator must still supply the attainment observations. It is not yet wired as a general evaluator/reward consumer for every learning path.
+- The requested 18–19 band remains unconfigured because its unit/scale is not yet defined. The existing attainment contract is normalized to [0,1]; do not assume that 18–19 means 18–19/20 or 18–19 percent without an explicit scale.
+
+### P1-NCM candidate path update
+
+- NCM codec/generator source, Byte baseline configs, family/source/text leakage gate, deterministic discrete corruption, candidate-only artifacts, immutable code revision binding, atomic resume, and codec/generator exact-resume tests are implemented.
+- NCM CPU CI and focused project tests passed in run 44904783108. See docs/2026-11-15_ncm-semantic-tokenizer-integration.md and docs/EXECUTION_QUEUE.md.
+- A word-unit → local-span → mixed-resolution curriculum and success-adaptive answer-visible/answer-hidden mix have been added as a documented proposal, not a live training transform.
+- No suitable general NCM corpus exists in the current Git data directory; its existing JSONL is numeric-response smoke data. Real data sourcing/license review/split construction, matched Byte-vs-BPE baseline, codec training/selection and generator comparison remain open.
+- Thus **the NCM training pipeline can start once a valid corpus is supplied**, but no meaningful NCM training run has started and no model-quality result is claimed.
+
