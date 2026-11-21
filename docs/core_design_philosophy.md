@@ -467,7 +467,7 @@ DC-Mの自律性は、与えられた固定pipelineの中で次のtokenを選ぶ
 3. **Execution depth:** 何段階を使い、skip/subdivide/revisitするか。
 4. **Initial corruption/noise state:** seed、mask/replacement位置、分布、強度。NCMの離散code corruptionを主候補とし、連続latent perturbationは別実験にする。
 5. **Operation scope/granularity:** 対象region・token span・latent group・unit size。ノイズ強度と同義にしない。
-6. **Temporal policy:** schedule、iteration、stop/continue/resume/rollback、foreground/background予算。
+6. **Temporal/resource policy:** schedule、iteration、stop/continue/resume/rollback、slot count/occupancy、context/KV budget、minimum idle capacity。
 
 これらを一つの「noise level」や一つの階層番号にまとめない。選択と結果を個別に計測できるようにする。
 
