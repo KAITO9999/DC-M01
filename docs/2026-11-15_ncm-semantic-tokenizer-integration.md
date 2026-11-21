@@ -86,6 +86,41 @@ implementation, and add focused compatibility and behavior tests. Preserve the
 existing reserved IDs, byte fallback, manual-token approval flow, and checkpoint
 restoration contract unless a separately reviewed migration explicitly changes them.
 
+### Planned extraction: NCM hierarchy + H-Net dual-input path
+
+The next research/implementation track separates the source of hierarchical
+representation from the source of dynamic segmentation:
+
+- **Hierarchical representation:** use NCM as the reference for the learned
+  multiscale / coarse-to-fine representation. Do not assume H-Net's chunk hierarchy
+  defines NCM's semantic levels.
+- **Dynamic segmentation:** extract the relevant H-Net mechanisms so they can be
+  evaluated with both **Byte** and **byte-level BPE** inputs. Treat these as two
+  explicit input-path variants, not as a claim that one tokenizer subsumes the other.
+- **NCM interoperability:** investigate whether H-Net-produced chunk representations
+  can feed, align with, or supervise NCM's multiscale representation. Compare
+  composition against replacement and against independent baselines. Avoid stacking
+  two compression hierarchies by default; demonstrate complementary information or
+  measurable quality/compute benefit before combining them.
+
+Research and validation order:
+
+1. Establish Byte and BPE baselines with identical data splits, model capacity,
+   training budget and evaluation.
+2. Isolate the H-Net routing/boundary, chunking and reconstruction mechanisms needed
+   for each input path. Record any mechanism that cannot be transferred directly.
+3. Evaluate H-Net-style dynamic segmentation independently on Byte and BPE.
+4. Evaluate NCM-style hierarchical representation independently of H-Net chunking.
+5. Test NCM↔H-Net interfaces only after the independent paths have baselines:
+   representation alignment, information loss, sequence/compute reduction,
+   downstream quality, and reconstruction/generation behavior.
+6. Keep the winning or complementary configuration experimental until held-out
+   results show a repeatable advantage. Preserve the existing tokenizer IDs,
+   byte fallback, checkpoint compatibility and manual-token approval contract.
+
+This is a planned research direction, not an implemented feature or a claim of
+H-Net/NCM parity. No active checkpoint or training corpus is migrated by this plan.
+
 ## Tokenizer implementation status
 
 - Existing Char, Byte and HybridByte paths remain supported.
