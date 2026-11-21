@@ -113,3 +113,33 @@ python -m src.ai.native.train_sft \
 The current experiment config points to the 80/20 numeric-response random-holdout dataset and is a pipeline smoke test, not evidence of general language competence. Do not add --promote-best. The command above was documented but not executed.
 
 The integrated MoE + Effective Neuron + objective-shaped learning program is not yet ready to start as one combined run.
+
+## 3.1 Stateful attainment controller follow-up (2026-11-21)
+
+The pure transition helper intentionally returns zero shaping reward on the transition
+that reaches 100%, but the stateful RewardCurveController.observe_attainment() now
+adds a separate one-shot terminal_success_reward (default 0.05). It persists
+terminal_success_awarded, so a first observation already at 100% or a later
+transition to 100% is paid once, while repeated observations at 100% are not paid
+again. The full-completion path is therefore not 0:0 in the stateful controller.
+
+The same stateful path:
+- decays the carried shaping reward balance during repeated attainment plateaus;
+- adds a separate convex regression penalty when independently evaluated attainment
+  falls;
+- treats the first non-terminal observation as a baseline, not invented progress
+  from zero;
+- makes a repeated observation_id idempotent and rejects reuse with a different
+  score;
+- preserves the separate high-water progress reserve.
+
+Focused tests for one-shot completion, plateau decay, regression and persistence are
+in tests/test_attainment_feedback.py and are included in the current focused CI
+workflow.
+
+The requested "18–19" attainment band has not been encoded as a numeric default:
+the scale/unit of that band was not present in the controller contract, whose
+attainment input is normalized to [0,1]. Do not silently assume a 20-point scale or
+reinterpret it as 18–19 percent. Add a bounded target band only after its scale is
+explicitly defined.
+
