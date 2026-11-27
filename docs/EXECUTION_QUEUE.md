@@ -2,15 +2,6 @@
 
 > This is a short-term queue and historical work log. The project-wide order is defined only by `docs/2026-11-13_master-implementation-plan.md`; track designs and durable rules live in their respective specification documents.
 
-## 2026-11-21 priority alignment (historical baseline; superseded by 2026-11-28)
-
-1. **NCM initial-learning design is now P1-NCM, not a P4-only research item.** Implement the two-stage candidate route (multiscale codec → frozen-codec hierarchical generator) under the single shared-GRU constraint. H-NetLite remains a separate experiment and is not a substitute for NCM.
-2. **Before NCM training:** preserve Byte/BPE and Stage-A baselines; establish family-held-out test data, source/license manifests, deterministic experiment identity, interruption/resume equivalence, candidate checkpoint restore/rollback and resource preflight. Do not infer these prerequisites are complete from the existence of HNetLite resume support.
-3. **After codec validation:** freeze a candidate codec; compare shared-GRU hierarchical code generation and level-internal parallel/sequential candidates at matched data/token/compute budgets.
-4. **Only after fixed-corruption baselines and replayable traces:** train a model-controlled corruption/scale/stop policy. Keep independent host evaluation and hard resource/permission limits.
-5. **P4 keeps H-Net Byte/BPE segmentation and NCM↔H-Net interoperability**, not first-time NCM training. These require their independent baselines.
-6. Documentation changes do not authorize training, checkpoint promotion, runtime/provider/profile changes or execution. Candidate implementation/training must be separately scheduled against the master plan and actual thermal/resource state.
-
 ## Active (integrated 2026-11-28)
 
 1. **P0 — protocol-capable action boundary:** reconcile tokenizer/output-head/checkpoint readiness; verify strict proposal schema, Gateway rejection, pending trace, host decision and evidence. Autonomous chat selection and arbitrary execution remain frozen until their gates pass.
@@ -25,6 +16,15 @@
 10. **P5 → v1.0 → P6 → P7:** whole-project structure/lineage/rollback/regression gate before physical backend/OS isolation work; finish with integrated quality/resource/security/release evaluation.
 
 **Parallel work allowed:** SI-0 and track-level license/source audits; P1 dataset curation; PEA0/LE0/FA0 contract audits; offline task-split/merge examples. Parallel work does not waive P0/P0.5/P1 gates for model training, autonomous execution or peer-slot dispatch.
+
+## 2026-11-21 priority alignment (historical baseline; superseded by 2026-11-28)
+
+1. **NCM initial-learning design is now P1-NCM, not a P4-only research item.** Implement the two-stage candidate route (multiscale codec → frozen-codec hierarchical generator) under the single shared-GRU constraint. H-NetLite remains a separate experiment and is not a substitute for NCM.
+2. **Before NCM training:** preserve Byte/BPE and Stage-A baselines; establish family-held-out test data, source/license manifests, deterministic experiment identity, interruption/resume equivalence, candidate checkpoint restore/rollback and resource preflight. Do not infer these prerequisites are complete from the existence of HNetLite resume support.
+3. **After codec validation:** freeze a candidate codec; compare shared-GRU hierarchical code generation and level-internal parallel/sequential candidates at matched data/token/compute budgets.
+4. **Only after fixed-corruption baselines and replayable traces:** train a model-controlled corruption/scale/stop policy. Keep independent host evaluation and hard resource/permission limits.
+5. **P4 keeps H-Net Byte/BPE segmentation and NCM↔H-Net interoperability**, not first-time NCM training. These require their independent baselines.
+6. Documentation changes do not authorize training, checkpoint promotion, runtime/provider/profile changes or execution. Candidate implementation/training must be separately scheduled against the master plan and actual thermal/resource state.
 
 ## Ordering / constraints
 
