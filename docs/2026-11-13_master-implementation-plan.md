@@ -633,3 +633,113 @@ P0の認知操作/trace契約を土台に、P1の本格学習へ入る前に次�
 5. slot/inbox/occupancy/primitiveのtrace・evaluator・再現性テストを用意し、最低idle 2枠を保ったまま実測する。
 
 P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通trace schema準備、task分割/統合・「分散しない」判断のoffline学習はP1共通data/holdout基盤と並行して先行可能。NCM codec/generatorはP1共通前提成立後に開始し、peer-slot上の実行はP0.5で検証済みの範囲に限る。
+
+## 21. 追加研究トラック統合・全体実行順の再決定 (2026-11-28)
+
+### 21.1 この更新の効力
+
+本節は2026-11-28に追加された独立研究予定6件を、既存の全体計画へ統合した現在の優先順である。旧§6「次に実装する順」と docs/EXECUTION_QUEUE.md の2026-11-21時点のActive項目を、本節の順序で置き換える。
+
+- P0〜P7の全体phaseと既存の完了条件は維持する。新規研究trackのP0/P1等の番号はtrack内の順序であり、DC-M全体のphase番号ではない。
+- 単一共有GRU、TaskTree唯一のworkflow lifecycle、Workbenchのtyped memory/evidence、host-owned evaluator・permission・hard limit・rollbackを変更しない。
+- 6件はすべて現時点でPLAN ONLY。予定書の追加はコード実装・データ取得・学習・実行・checkpoint昇格の許可や完了を意味しない。
+- 各trackの詳細手順・研究根拠・成果物案は個別文書を正本とし、本節では依存関係と全体順だけを定める。
+
+### 21.2 統合対象と役割
+
+| Track | 統合上の役割 | 主な依存 |
+|---|---|---|
+| [Self-Improvement / Active Learning](2026-11-28_self-improvement-learning-track.md) | Curiosity、Learning Signal、失敗診断、VOC、task curriculumを横断する制御・評価track。独立agent群や第二reward ledgerは作らない | SI-0はsource audit後に開始可能。SI-2はP0 trace、SI-3は安定したholdout probe、SI-5のmodel proposerはP0 protocol readiness |
+| [Coconut](2026-11-28_research-track-coconut-continuous-thought.md) | 同一GRUのcontinuous latent thought feedbackを検証する基本baseline | P1共通data/reproducibility gate、TinyCharGRUのstate/embedding契約 |
+| [LaRA-VLA](2026-11-28_research-track-lara-vla-iterative-latent-action.md) | latent stateを離散action proposal前に反復更新するaction-oriented ablation | P0 protocol-capable checkpoint、Action Gateway/trace、Coconut等との共通latent adapter比較 |
+| [Latent ECoT](2026-11-28_research-track-latent-ecot-efficiency.md) | explicit reasoningから段階的latentizationへの移行とaction-oriented効率の再現調査 | upstream license/reproducibility audit、Coconut/LaRA baseline。独立moduleを最初から作らない |
+| [PEARL](2026-11-28_research-track-pearl-predictive-embedding.md) | 検証済み視覚tool trajectoryの予測表現へのinternalization | P2 visual quality、画像tool trajectory corpus、P0/P1 provenance/evaluator |
+| [FlowAgent](2026-11-28_research-track-flowagent-tool-planning.md) | 長期tool taskのstate-conditioned plan prior、引数grounding、replan/stop | P0 protocol/trace、P1 provenance・family split。flow prior前にnon-flow baseline |
+
+### 21.3 重複を避ける統合判断
+
+1. **Self-Improvementは共有制御層として扱う。** LearningRewardLedger、Learning Signal IR、ResourceFeedbackController、CuriosityController、TaskTree、Workbench、VerifiedToolTraceStoreを再利用する。新しいreward ledger、task lifecycle、memory database、resource governorを作らない。ComputeAllowanceは既存の実資源hard limit/telemetryの所有者を確認してから契約化し、報酬残高を実行予算へ読み替えない。
+2. **Coconut / LaRA / Latent ECoTは同じlatent-reasoning系の比較群とする。** まずCoconutの最小feedback基線を定義し、LaRAの反復更新をaction proposal課題で比較する。Latent ECoTは段階的latentization・VQ action representationの差分があるかを後から検証する。3方式を同時に積み重ねず、共通adapter・同一GRU・同一holdout・matched computeでablationする。独立した改善が確認できなければ個別moduleは採用しない。
+3. **PEARLはlatent thought生成とは別目的。** 既知・閉世界の画像処理だけを対象にし、tool resultの教師はhost/evaluatorが検証したtrajectoryに限定する。最新Web情報・外部DB・曖昧/低信頼/分布外の処理はinternalizeせず、既存tool経路へfallbackする。
+4. **FlowAgentはplan priorであり実行権限ではない。** latent planをtool APIへ直結しない。既存Action Gateway、typed proposal、allowlist、host approval、trace、verificationを必ず通す。peer slotで並列subtaskを扱う場合のみP0.5のslot/inbox gateを追加依存とする。初期single-slot評価はP0.5の完了を待つ必要はない。
+5. **P1-NCMの正本仕様を維持する。** canonicalなP1-NCMはByte/BPE baseline → multiscale codec candidate → codec freeze → single-shared-GRU hierarchical generator → fixed discrete corruption baseline → model-controlled noise/scale policyの順で評価する。直近に実装したBLT-D/NCM/H-Net diffusion経路は別candidateとして隔離し、このcanonical routeと品質・表現・計算量・checkpoint互換性を比較する。BLT-Dの実装をもってResidual-VQ codec/generator計画やP1-NCM全体を完了扱いしない。
+6. **H-Netの用途を分離する。** BLT-D内のlearned segmentation、P4のByte/BPE segmentation、NCM hierarchyとのinteroperabilityを同一機能とみなさない。独立baseline後にのみcomposition/replacementを比較し、情報損失・downstream quality・compute costの改善が確認できた組合せだけを採用する。
+7. **ライセンス未確定の外部実装はreference-only。** 特にLatent ECoTとFlowAgentは予定書に記載されたroot licenseの不明/未設定を解消するまでコード・重み・データを取り込まない。PEARL/LaRAのMIT/Apache-2.0表記も、上流vendor・dataset・checkpoint・依存素材を個別確認する。
+
+### 21.4 更新後の全体クリティカルパス
+
+以下が現在の実行順である。独立trackの調査・データ準備は、明記した依存を満たす範囲で並行できるが、後段の学習・統合を先行させない。
+
+1. **P0 — protocol-capable Native action boundaryを成立させる。**
+   - 現行TinyCharGRU checkpointのJSON protocol vocabulary不足を解消するcandidate tokenizer/output-head/checkpoint経路を設計・評価する。
+   - schema-valid proposal、Gateway拒否、pending trace、host decision、verification/evidenceの観測可能性を確認する。
+   - 通常chat loopの自律tool selection、command、write、Remote実行は別ゲート通過まで凍結する。
+2. **P0.5 — peer-slot / internal reference primitivesを構築する。**
+   - slot identity/lifecycle、baseline pool 2、active taskとは別のminimum idle 2、bounded add/remove、drain/cancel/recovery。
+   - occupancy/context/KV/resource admission、typed inbox、holding costとattributable failure x1.05の分離計上。
+   - Toggle Notebook、Timer、immutable composite snapshot。
+   - race/deadlock/starvation、stale/trust、restore、thermal/resource、1/2/3+ slot matched-workloadを検証する。
+   - P0.5が未完了でも、共通data準備とsingle-slot研究は進められる。動的slot policyのonline学習・並列subtask統合は完了後に限る。
+3. **P1共通gate — data/reproducibility foundationを確定する。**
+   - source/license/provenance、problem/template/source-family split、independent holdout、manifest/hash、deterministic run identity、interruption/resume equivalence、candidate restore/rollback、resource preflight。
+   - 既存dataset/checkpointを上書きせず、候補はrun単位で隔離する。
+4. **P1 Code / P1-NCM — 比較可能な基線を作る。**
+   - Code Stage A baselineとblind generalizationを先に確立し、合格後にB→C→Dへ進む。
+   - NCMはcanonical codec→freeze→generator→fixed corruption→policyの順で段階評価する。
+   - BLT-D/NCM/H-Net diffusion candidateはcanonical P1-NCMとmatched data/computeで比較し、採用/保留/棄却を記録する。いずれもactive checkpointへ自動昇格しない。
+5. **P2 — visual structured learningのmeaningful holdoutを成立させる。**
+   - SceneGraph exact/sequence/relationship、未見seed・shape・occlusion、image→structure→render cycleを評価する。
+   - PEARLはPEA0のsource/license/task auditを並行可能。PEA1以降のtrajectory corpus・predictor学習はP2 qualityとverified image-tool trajectoryが揃ってから。
+6. **P3 — Effective Neuron ↔ Native state bridgeのfull restore/evaluationを閉じる。**
+   - typed adapter、version/evidence/rollback、full manifest、component codec、end-to-end restart/restoreを検証する。
+7. **P4 — semantic/evidence/demo learningを実証する。**
+   - verified source evidence、support/refute/insufficient/conflict/time-sensitive、semantic task holdout、demo snapshot reproductionを評価する。
+   - Self-Improvementのfailure lessonはP0 traceとWorkbenchを使って先行prototypeできるが、P4 semantic evidenceとの責務重複を避け、full integrationはこのphaseで行う。
+8. **P5 — dynamic activation/topology/MoEをmatched ablationする。**
+   - Dense / Effective Neuron / MoE / combinedを同一data/seed/computeで比較し、winnerを自動決定しない。
+9. **P5後 — DC-M v1.0 whole-project structure/restore/regression gate。**
+   - Active Path固定、ownership map、lineage、rollback、full tests、品質/資源/安全評価。巨大hub分割は個別impact reviewと承認後のみ。
+10. **P6 — physical placement/backend/OS-enforced isolation。**
+    - P5後のv1.0 baselineに対して実backend dispatch・transfer/sync・OS isolation/quota・adversarial testsを検証する。
+11. **P7 — integrated evaluation/release。**
+    - 全task family holdout、quality/latency/resource/security、migration/rollbackを統合評価する。
+
+### 21.5 横断trackの実施順と並行条件
+
+**A. Self-Improvement (SI-0 → SI-6)**
+1. SI-0 source-of-truth/reward-path auditを最初に実施する。0:0表示の実consumer、reward/penalty/progress/costのcall path、budgetの実所有者を特定し、既存台帳の意味を変えない。
+2. SI-1 ComputeAllowance/VOCはSI-0後。既存host resource manager・telemetry・hard capとの所有境界を確定し、正のVOCなら未消費budgetがあっても進め、負ならbudgetが残っていても止まるpolicyを検証する。
+3. SI-2 failure taxonomy/causal diagnosisはP0 verified traceを再利用する。観測事実・仮説・反証test・verified correctionを区別する。
+4. SI-3 learnability/LPMはstable probeとfamily-heldoutが確立した後。raw novelty、epistemic/aleatoric uncertainty、learning progress、transfer、costを分離して比較する。
+5. SI-4 lesson memoryはWorkbench/specialist memoryを再利用し、SI-2の独立検証を経たlessonのみをFACTまたはtraining candidateへ昇格する。
+6. SI-5 Proposer/Guide/Solverはまずoffline candidate generationとhost evaluatorで行う。Native proposer接続はP0 protocol readiness後。自己承認・自己採点のみのPASSは禁止。
+7. SI-6は個別ablation・holdout・rollbackが揃った後に統合する。長時間handset trainingやfree-running background workerは前倒ししない。
+
+**B. Latent reasoning / action family**
+1. Coconut C0 baseline/state contractとC1 I/O候補をP1共通gate後に実施する。hidden-state continuationだけをCoconutと呼ばない。
+2. LaRA LARA0/LARA1のaction contract・explicit baselineはP0後に準備できる。LARA2/LARA3のiterative latent adapterはCoconutと同一GRU/adapter候補を再利用して比較する。
+3. Latent ECoT LE0 license/reproducibility auditは先行可能。LE1 task translation以降はCoconut/LaRAの基線後に行い、8-stage curriculum/VQ action tokenizerが追加価値を示す場合だけcandidate化する。
+4. No-thought / explicit CoT / Coconut / iterative latent / staged latentを同一holdout・matched computeで比較し、最終task quality・action correctness・latency・memoryを評価する。独立優位がなければ単一の採用経路へ統合または保留する。
+
+**C. PEARL**
+1. PEA0 task/license/reproducibility auditと決定的なvisual task選定はP2と並行可能。
+2. PEA1 verified expert trajectory corpusは実際のtool operation/result/evaluator/evidenceが存在してから作る。synthetic v3を実trajectoryと偽らない。
+3. PEA2 predictor/target・stop-gradient・loss分離・collapse/leakage診断をcandidate-onlyで実装する。
+4. PEA3/PEA4はclosed-world visual taskのdownstream qualityが直接改善した場合のみ、対象範囲を限定して採用する。外部freshness依存のtoolは内部化しない。
+
+**D. FlowAgent**
+1. FA0 capability/tool/state contract auditはP0と並行できる。
+2. FA1 verified trajectory datasetとFA2 direct next-action SFT / retrieval / heuristic / no-tool baselineを先に成立させる。
+3. FA3 flow-matching plan priorはFA2 baseline後。短いbounded horizonから開始する。
+4. FA4 grounding/execution/replanはAction Gateway・host approval・state revision・verificationを維持して行う。
+5. FA5 matched computeのclosed-loop評価後に採用判断する。peer-slot並列化のみP0.5 gateに依存する。
+
+### 21.6 次の短期作業
+
+1. GitHub予定書と現行source/config/testの差分を照合し、P0・P0.5・P1共通gateの実装済み/未実装/未検証を更新する。
+2. SI-0を実施し、reward/progress/resource cost/budgetの実consumerと所有者を図示する。
+3. P0 protocol-capable checkpointの最小candidate経路とP0.5 build trackの未完了項目を切り分ける。
+4. P1共通gateの不足だけを閉じ、BLT-D/NCM/H-Net candidateとcanonical P1-NCMのmatched comparison planを作る。
+5. Coconut/LaRA/Latent ECoT/PEARL/FlowAgentは各trackの最初のaudit/baseline以外を先行実装しない。学習開始は共通gateと個別完了条件を満たした後とする。
+
+**現在の判定:** 6 trackの統合と全体順序の再決定を完了。P0〜P7や各研究trackの実装・学習・昇格を完了したという意味ではない。
