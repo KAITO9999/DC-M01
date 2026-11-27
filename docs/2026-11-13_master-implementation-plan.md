@@ -734,12 +734,37 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
 4. FA4 grounding/execution/replanはAction Gateway・host approval・state revision・verificationを維持して行う。
 5. FA5 matched computeのclosed-loop評価後に採用判断する。peer-slot並列化のみP0.5 gateに依存する。
 
-### 21.6 次の短期作業
+### 21.6 次の短期作業（2026-11-28 source reconciliation後）
 
-1. GitHub予定書と現行source/config/testの差分を照合し、P0・P0.5・P1共通gateの実装済み/未実装/未検証を更新する。
-2. SI-0を実施し、reward/progress/resource cost/budgetの実consumerと所有者を図示する。
-3. P0 protocol-capable checkpointの最小candidate経路とP0.5 build trackの未完了項目を切り分ける。
-4. P1共通gateの不足だけを閉じ、BLT-D/NCM/H-Net candidateとcanonical P1-NCMのmatched comparison planを作る。
-5. Coconut/LaRA/Latent ECoT/PEARL/FlowAgentは各trackの最初のaudit/baseline以外を先行実装しない。学習開始は共通gateと個別完了条件を満たした後とする。
+1. **P0を最優先で閉じる。** 現行vocab26 checkpointに対するtokenizer/output-head candidate設計、protocol coverage、schema-valid proposal、拒否理由、pending traceを検証する。既存checkpointは保持し、自動昇格しない。
+2. **P0.5 buildをP0の契約に接続する。** DuplexTaskManagerをpeer-slotと誤認せず、slot identity/lifecycle・minimum idle 2・typed inbox・occupancy・Notebook/Timer/snapshotの不足を実装単位へ分ける。
+3. **SI-0を低負荷で並行実施する。** 0:0表示の実consumer、reward/progress/efficiency/resource cost/budgetの所有者を追跡し、式や台帳を先に変更しない。
+4. **P1共通gateを整える。** 現行の数値文字列80/20 task familyからCode/NCMへ飛ばず、source/license/family split/holdout/manifest/resume/restore/resource preflightを先に確立する。
+5. **P1-NCM比較の正本を確定する。** canonical Residual-VQ codec→freeze→shared-GRU generator→fixed corruptionを基準にする。ローカルで作成したBLT-D/NCM/H-Net diffusion候補はGitHub mainに対応ファイルがまだ見つからないため、同期・差分・architecture compatibilityを確認するまではlocal experimental扱いとする。
+6. **研究trackはauditから開始する。** Coconut/LaRA/Latent ECoT/PEARL/FlowAgentはlicense・task・baseline auditまでを先行可能とし、データ生成・学習・runtime接続は各依存gate後に行う。
 
-**現在の判定:** 6 trackの統合と全体順序の再決定を完了。P0〜P7や各研究trackの実装・学習・昇格を完了したという意味ではない。
+### 21.7 GitHub mainの実装状態照合 (2026-11-28)
+
+以下はGitHub mainの実ファイルとACTIVE_PATH記載を照合したスナップショットであり、ローカルTermux作業ツリーの未同期変更を含むとは限らない。
+
+| 項目 | GitHub mainで確認できた状態 | 判定 |
+|---|---|---|
+| P0 action protocol | NativeActionDecoderは明示的propose_actionのみ。provider statusはmodel_tool_selection_connected=false、action_execution_enabled=false。現行TinyCharGRU checkpointはvocab26でJSON必須文字が不足しfail-closed | 未完了 |
+| Verified trace | VerifiedToolTraceStoreはaccepted + executed + PASS + evidenceを学習適格条件にするが、ACTIVE_PATHではlive model/tool loop未接続・実trace corpus未収集と記録 | 基盤あり、運用未完了 |
+| P0.5 peer-slot | DuplexTaskManagerは同一モデルを使うbounded ThreadPoolExecutor。slot identity/state、baseline pool 2 + minimum idle 2、typed inbox、occupancy/KV制御は確認できない | 未完了 |
+| P1 data | ACTIVE_PATHの現行active datasetは数値文字列の単一task family（80/20）。外部コードcorpusの採用・独立holdout・本格SFTは未完了 | 共通gate未達 |
+| P1-NCM | NCMInferencePathはcoarse/structure/detail/verificationのprompt refinement。Residual-VQ codec、learned hierarchical generator、discrete corruption controllerはmainに存在しない。HNetLiteは別のbyte-sequence実験 | 未完了 |
+| P2 visual | 小規模synthetic smoke/evaluatorは存在するが、meaningful-scale・広いholdout・cycle consistencyは未達 | 未完了 |
+| P3 state bridge | CPU cached-generation observerとbridge snapshot primitiveは存在するが、全componentのproduction codecとend-to-end full restore/restartは未完了 | 部分実装 |
+| P4 semantic/demo | semantic/evidence/demo primitivesは存在するが、external corpus・SFT・blind holdoutによる性能実証は未完了 | 部分実装 |
+| P5 topology | threshold/topology/ablation primitivesは存在するが、実モデル4-way ablationとenergy/thermal評価は未完了 | 部分実装 |
+| P6 placement/isolation | compute-side early sliceは存在するが、hardware GPU/NPU dispatch、OS-enforced sandbox、quota/adversarial proofは未完了 | 部分実装 |
+| BLT-D/NCM/H-Net diffusion | 直近のローカル作業で作成したとされるファイル群（blt_diffusion.py等）はGitHub mainの指定pathで404。mainへの反映は確認できない | local candidate / main未同期 |
+
+**解釈上の注意:**
+- 404はGitHub mainの指定pathにファイルが存在しないことを示す。別branch・別path・Termuxローカル作業ツリーまで不存在と断定しない。
+- DuplexTaskManagerのworker数制限やCPUThreadBudget slotはpeer-slot identity/lifecycle/inboxを意味しない。
+- NCMInferencePathの存在をlearned NCM codec/generatorの存在と混同しない。
+- この照合は実装・学習の完了を示すものではなく、以後の優先順を誤らないための状態基準である。
+
+**現在の判定:** 6 trackの統合と全体順序の再決定、およびGitHub mainの主要gate状態照合を完了。P0〜P7や各研究trackの実装・学習・昇格を完了したという意味ではない。
