@@ -36,7 +36,9 @@ GitHub mainのrepository treeは640 files、約7.5 MiB。内訳は `src/` 200 fi
 
 server側にはparallel slots、slot state保存、prompt cache、continuous batching、MTP型 speculative decoding等の機能がある。したがって、Qwenの第一候補は独自にGGUF runtimeを作ることではなく、実際のbuild/deviceが持つ既存backend・cache・batch経路を測定して有効利用すること。
 
-QwenのGated DeltaNet/recurrent stateとKV stateはllama.cpp側の内部所有である。DC-Mの `qwen35_state.py` / `qwen35_cache.py` はCPU上の状態演算・保存形式の候補であり、llama.cpp内部stateを現在のDC-M PlacementLedgerで動的に移動・共有しているわけではない。Qwen stateをNative GRU hidden stateと同一視したり、そのままコピー可能と扱わない。
+QwenのGated DeltaNet/recurrent stateとKV stateは、active external providerではllama.cpp側の内部slot stateとして所有される。DC-Mには既に `src/ai/native/hybrid_state_adapter.py` があり、HuggingFace互換のQwen3.5 cache objectを受けて、layer別conv/recurrent/KV stateをsource dtypeのraw binary + fingerprint/shape/hash manifestとして保存し、MemoryWorkbenchへtyped placement metadataを登録できる。これは実在するstate capture/restoreの足場であり、単なる計画ではない。
+
+ただし、`src/ai/external/provider.py` はこのadapterをimportせず、active `LlamaServerRunner` はloopback HTTP / slot save+restoreを使用する。adapterが受け取るのは互換cache objectであり、llama.cpp内部slot stateを直接取り出して渡す標準接続は確認できない。またWorkbench placementは保存ファイル・metadataの登録であり、PlacementLedger/ResidentMemoryStoreが物理RAM/VRAM/NPU間に状態を移動することと同じではない。したがって次の候補は「Qwen state adapterを新設」ではなく、既存adapterのschema/restore契約をllama.cpp slot-state境界へ接続可能か調査すること。Qwen stateをNative GRU hidden stateと同一視したり、そのままコピー可能と扱わない。
 
 ### 2.2 Qwenのmemory/context構築
 
@@ -65,6 +67,12 @@ attention有効時は別のcached attention pathへ分岐する。このpathはG
 これはGPU計算量だけでなく、process launch・device/pipeline初期化・host-visible memory・dispatchごとの同期を含む固定費が発生する根拠である。特に小さなGRUでは、単にGPU kernelを速くするだけでは改善幅が限定される可能性がある。
 
 batch backendも存在するが、1 batch requestごとの外部process起動とVulkan初期化は残る。独立したrequest間のbatchingには価値があるが、同じGRU系列のstepはrecurrent dependencyがあるため、同一sequence内tokenを無条件に並列化できない。
+
+### 2.6 Qwen hybrid state adapterの既存足場
+
+`src/ai/native/hybrid_state_adapter.py` は単なるQwen state計算primitiveではない。cache objectのlayer種別に応じてlinear-attention layerのconv/recurrent state、full-attention layerのkey/value cacheを抽出し、dtype・shape・backend・byte size・SHA-256をmanifestへ記録する。保存はatomic staging directory経由で、restore時にmodel fingerprint・layer layout・各segmentのintegrity・live cacheのshape/dtypeを検証する。各segmentはMemoryWorkbenchへ `QWEN35_STATE_SEGMENT` typed placementとして登録される。
+
+これは状態を**保存・復元・記述**する足場であり、状態をGPUからCPUへ物理移動するdevice schedulerではない。また現在のexternal provider / LlamaServerRunnerがこのcache objectを渡す接続は見つからない。llama.cpp側slot snapshotはversion/model/context/slotに結びつくopaque snapshotであり、両形式の間に直接互換性があるとは仮定しない。接続候補は、llama.cppのslot save/restoreを主経路に残したまま、外部state manifestと整合するmetadata・ownership・recovery transactionを共通化できるか、という範囲から始める。
 
 ### 2.5 NumPy CPU GRU
 
@@ -286,7 +294,7 @@ Kernelだけの速さでは採用しない。外部providerとNative GRUはモ�
 
 ## 8. 監査で確認した主な既存資産
 
-- Qwen: persistent llama-server, GGUF IQ4_NL, MTP option, prompt cache, parallel slots, slot save/restore, mmproj path.
+- Qwen: persistent llama-server, GGUF IQ4_NL, MTP option, prompt cache, parallel slots, opaque slot save/restore, mmproj path, plus separate Qwen35HybridStateAdapter for compatible cache objects (not wired to the llama.cpp provider).
 - Native GRU: shared PyTorch GRU, explicit hidden-state `forward_step`, `generate_cached`, NumPy export/input-projection precompute, standalone Vulkan inference, Vulkan batch inference, generation state cache.
 - Memory: MemoryWorkbench, TaskTree, FTS5SessionIndex, BM25, MMR, cold history, demonstration store, context budget and compression helpers.
 - Compute: WorkloadDescriptor, WorkloadAwareScheduler, WorkloadPerformanceLedger, ComputePlacementPlanner, PlacementLedger, ResidentMemoryStore, ResourceGovernor, resource awareness, OpenCL vector executor, Rust WGPU resident vector executor.
