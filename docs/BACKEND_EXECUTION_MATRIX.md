@@ -367,7 +367,8 @@ This implementation is isolated on `npu-generic-tensor-adapter`; it does not alt
 - Adds a named multi-input/multi-output LiteRT graph request with bounded `float32`, `int32`, `int8`, `bool`, and `int64` tensors, static shapes up to rank eight, and named TFLite signatures. Model, tensor counts, names, shape, dtype and payload sizes are validated on both sides.
 - Exposes `LiteRTTensorGraphExecutor` from `src/foundations/compute/litert_npu_sidecar.py`. It is a task-local adapter callable by the existing `WorkloadAwareScheduler` and `ComputePlacementPlanner`; the separate `compiled_tensor_graph` capability family does not promote NPU for TinyCharGRU/Qwen `model_inference`.
 - `runtime_backends.detect_backends()` probes the already-running APK service and reports `LiteRT_CPU/GPU/NPU` separately from the legacy `NPU_Runtime`. It does not start the APK service.
-- The APK retains named input/output TensorBuffers in its existing bounded model-session cache. Per-request tensor values still cross the local socket.
+- The APK retains named input/output TensorBuffers in its existing bounded model-session cache. The TFLite model itself is uploaded once per client/cache lifetime, stored under a SHA-256-derived private cache name, and referenced by digest on subsequent calls. A dedicated cache-miss status triggers one inline re-upload; old APKs fall back to the established inline operation.
+- Model-file cache is capped at three entries and avoids evicting files backing active compiled sessions. Per-request tensor values still cross the local socket; this does not provide zero-copy state or an NPU-resident recurrent-state handle.
 
 ### Evidence boundary / remaining work
 
