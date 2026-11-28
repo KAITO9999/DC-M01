@@ -530,6 +530,7 @@ internal class LiteRTNpuSidecar(
         val modelDigest = MessageDigest.getInstance("SHA-256").digest(modelBytes)
             .joinToString("") { "%02x".format(it.toInt() and 0xff) }
         val graphSignature = buildString {
+            append(request.signature).append("#")
             request.inputs.forEach { tensor ->
                 append(tensor.name).append(':').append(tensor.dtype.name)
                     .append(':').append(tensor.shape.joinToString("x")).append(';')
@@ -564,7 +565,7 @@ internal class LiteRTNpuSidecar(
                     writeWireTensor(session.namedInputBuffers.getValue(tensor.name), tensor)
                 }
                 val inferenceStartedAt = SystemClock.elapsedRealtimeNanos()
-                session.model.run(session.namedInputBuffers, session.namedOutputBuffers)
+                session.model.run(session.namedInputBuffers, session.namedOutputBuffers, request.signature)
                 val inferenceMs = (SystemClock.elapsedRealtimeNanos() - inferenceStartedAt) / 1_000_000.0
 
                 val outputs = request.outputNames.map { name ->
@@ -700,14 +701,14 @@ internal class LiteRTNpuSidecar(
             compiled = CompiledModel.create(modelFile.absolutePath, options, runtimeEnvironment)
 
             request.inputs.forEach { tensor ->
-                val actual = compiled.getInputTensorType(tensor.name)
+                val actual = compiled.getInputTensorType(tensor.name, request.signature)
                 validateTensorContract(tensor.name, actual, tensor.dtype, tensor.shape)
-                inputBuffers[tensor.name] = compiled.createInputBuffer(tensor.name)
+                inputBuffers[tensor.name] = compiled.createInputBuffer(tensor.name, request.signature)
             }
             request.outputNames.forEach { name ->
-                val actual = compiled.getOutputTensorType(name)
+                val actual = compiled.getOutputTensorType(name, request.signature)
                 val (dtype, shape) = tensorContract(actual)
-                outputBuffers[name] = compiled.createOutputBuffer(name)
+                outputBuffers[name] = compiled.createOutputBuffer(name, request.signature)
                 outputSpecs[name] = dtype to shape
             }
             return ModelSession(
