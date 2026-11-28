@@ -1,6 +1,6 @@
 # DC-M01 execution queue
 
-## 2026-11-29 Burn-first execution order (PLAN ONLY; supersedes earlier Burn/StarPU ordering)
+## 2026-11-29 Runtime implementation order (in progress; supersedes earlier Burn/StarPU ordering)
 
 **Decision:** Burn and StarPU/DARTS are complementary layers, not alternatives. Burn executes tensor/kernel operations; StarPU schedules coarse task DAGs and data locality; DARTS provides locality-aware scheduling. Build the Burn CPU substrate and StarPU CPU codelet adapter together early, then connect them through a bounded execution interface. Do not dispatch per-token/per-neuron tasks; retain Python/NumPy as correctness oracle until matched parity and resource gates pass.
 
@@ -12,13 +12,13 @@
 6. B5 adds autodiff/training and quantization only where supported; QAT is not assumed.
 7. B6 promotes components individually after parity, restore, resource and end-to-end gates. Default-path replacement and OS isolation remain subject to P5→v1.0→P6.
 
-Detailed sequence: `docs/2026-11-29_burn-first-native-execution-plan.md`. This is a schedule update only; no Burn source code or runtime has yet been implemented.
+Detailed sequence: `docs/2026-11-29_burn-first-native-execution-plan.md`. Implementation status: the PeerSlotPool and DuplexTaskManager integration are present on the work branch; Burn/StarPU source integration has not started.
 
 > This is a short-term queue and historical work log. The project-wide order is defined only by `docs/2026-11-13_master-implementation-plan.md`; track designs and durable rules live in their respective specification documents.
 
-## 2026-11-29 unified architecture and immediate execution pointer (PLAN ONLY)
+## 2026-11-29 unified architecture and implementation pointer (in progress)
 
-**Current next action:** complete the P0 protocol-capable candidate/trace gate. Current checkpoints remain unchanged; create a separate candidate lineage with the required structured-output vocabulary, strict schema validation, fail-closed tests and pending approval trace. Autonomous execution stays disabled. After P0 acceptance, proceed to P0.5 peer-slot foundation, then P1 common data/reproducibility gate.
+**Current next action:** diagnose the focused peer-slot CI failure and complete P0 protocol-capable candidate/trace gate. Current checkpoints remain unchanged; create a separate candidate lineage with the required structured-output vocabulary, strict schema validation, fail-closed tests and pending approval trace. Autonomous execution stays disabled. After P0 acceptance, proceed to P0.5 peer-slot foundation, then P1 common data/reproducibility gate.
 
 **Do not advance these candidates ahead of their gates:**
 - H-Net × NCM unified codec/generator and residual-safe composition: P1-NCM independent baselines first; formal H-Net Byte/BPE interoperability and composition remain P4.
@@ -31,7 +31,7 @@ This queue pointer is documentation only; it does not authorize code, training, 
 ## Active (integrated 2026-11-28)
 
 1. **P0 — protocol-capable action boundary (not complete):** current main exposes explicit propose_action only; model_tool_selection_connected=false and action_execution_enabled=false. The vocab26 checkpoint lacks required JSON characters and fails closed. Preserve current checkpoints while building/testing a protocol-capable candidate.
-2. **P0.5 — peer-slot build track (not present in current main):** DuplexTaskManager is a bounded fixed worker pool, not peer-slot. Implement slot identity/lifecycle, baseline total 2 slots: reception/idle 1 + execution 1; no separate minimum-idle floor, bounded add/remove/drain/recovery, occupancy/context/KV accounting, typed inbox, separated holding cost/attributable x1.05 failure event, Toggle Notebook, Timer and immutable snapshot. Test races, stale/trust, restore, thermal/resource and 1/2/3+ slot matched workloads before dynamic slot policy learning.
+2. **P0.5 — peer-slot build track (partially implemented on this branch):** added PeerSlotPool with base total 2 slots (reception/idle 1 + execution 1), bounded extra execution slots, ownership-safe acquire/release, drain-on-removal, failed-slot recovery and detached snapshot. DuplexTaskManager now uses the slot pool and preserves the reception slot. Still open: typed inbox, occupancy/context/KV/resource admission, thermal admission, holding cost/attributable x1.05 failure events, Toggle Notebook, Timer, immutable composite snapshot, and race/stale/trust/restore/resource tests. Focused CI run failed without step logs; no tests are claimed passed.
 3. **P1 common data gate (not complete):** current active data is a single numeric-string task family (80/20); establish source/license/provenance, family-disjoint train/valid/test, independent holdout, manifest/hash, deterministic run identity, resume equivalence, candidate restore/rollback and resource preflight before long training.
 4. **SI-0 source-of-truth audit (parallel, low-load):** identify the actual reward:penalty 0:0 consumer and ownership of reward, progress, efficiency, resource cost and compute allowance. Reuse existing ledgers/controllers; do not change formulas before reproducing the path.
 5. **SI-1/SI-2 foundations:** after SI-0, define host-owned VOC/ComputeAllowance separately from reward and add failure taxonomy to existing verified traces. Do not create another trace store or task lifecycle.
