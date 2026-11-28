@@ -9,6 +9,8 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+from src.foundations.execution.peer_slots import PeerSlotPool
+
 
 class NCMInferencePath:
     """Difficulty-gated, iterative refinement adapter (not the learned NCM model)."""
@@ -172,6 +174,9 @@ class DuplexTaskManager:
             raise ValueError("max_result_bytes must be in [256, 16384]")
         self.chat,self.max_workers,self.max_pending=chat,max_workers,max_pending
         self.generation,self.reasoning,self.max_result_bytes=dict(generation or {}),reasoning,max_result_bytes
+        # max_workers is the bounded execution-slot ceiling. The base pool still
+        # starts with exactly one reception slot and one execution slot.
+        self.slot_pool=PeerSlotPool(max_execution_slots=max_workers)
         self.pool=ThreadPoolExecutor(max_workers=max_workers,thread_name_prefix="dc-m-duplex")
         self.lock=threading.RLock(); self.tasks={}; self.closed=False
 
@@ -212,9 +217,22 @@ class DuplexTaskManager:
         with self.lock:
             row=self.tasks.get(task_id)
             if row is None or self.closed:return
-            row.update(status="running",updated_at=time.time())
-        options=dict(self.generation); options["max_tokens"]=min(int(options.get("max_tokens",192)),256)
+        slot = None
         try:
+            # A queued task waits for an execution slot; the reception slot is
+            # never acquired by background work and remains available for input.
+            slot = self.slot_pool.acquire(task_id)
+            if slot is None:
+                with self.lock:
+                    if task_id in self.tasks:
+                        self.tasks[task_id].update(status="cancelled",updated_at=time.time())
+                return
+            with self.lock:
+                row=self.tasks.get(task_id)
+                if row is None or self.closed:
+                    return
+                row.update(status="running",slot_id=slot["slot_id"],updated_at=time.time())
+            options=dict(self.generation); options["max_tokens"]=min(int(options.get("max_tokens",192)),256)
             from src.foundations.execution.cpu_thread_budget import (
                 get_cpu_thread_budget,
             )
@@ -231,6 +249,9 @@ class DuplexTaskManager:
         except Exception as exc:  # noqa: BLE001 - retain any backend failure for asynchronous status polling
             with self.lock:
                 if task_id in self.tasks:self.tasks[task_id].update(status="failed",error=f"{type(exc).__name__}: {str(exc)[:240]}",updated_at=time.time())
+        finally:
+            if slot is not None:
+                self.slot_pool.release(slot["slot_id"],task_id)
 
     def poll(self,task_id:str)->dict[str,Any]|None:
         if not isinstance(task_id,str) or not task_id:raise ValueError("task_id must be a non-empty string")
@@ -254,7 +275,14 @@ class DuplexTaskManager:
                 if row["status"] in counts:counts[row["status"]]+=1
             return {"enabled":not self.closed,"shared_model":True,"model_instances":1,
                     "worker_count":self.max_workers,"max_pending":self.max_pending,
-                    "counts":counts,"task_count":len(self.tasks)}
+                    "counts":counts,"task_count":len(self.tasks),
+                    "slot_pool":self.slot_pool.snapshot()}
+
+    def add_execution_slot(self)->str:
+        return self.slot_pool.add_execution_slot()
+
+    def remove_execution_slot(self,slot_id:str)->str:
+        return self.slot_pool.remove_execution_slot(slot_id)
 
     def close(self,*,wait:bool=False)->None:
         with self.lock:
@@ -262,4 +290,5 @@ class DuplexTaskManager:
             self.closed=True
             for row in self.tasks.values():
                 if row["status"]=="pending":row.update(status="cancelled",updated_at=time.time())
+        self.slot_pool.close()
         self.pool.shutdown(wait=wait,cancel_futures=True)
