@@ -131,7 +131,7 @@ Importance axesは個別保持し、低頻度だけでS/AをC/Dへ降格しな�
 - 永続snapshotの統合・alias・圧縮でcanonical IDを再利用しない。参照更新/rollback計画と旧ID→new ID mapを保存する。
 - P3 full state bridge前はrequest/run-local ephemeral cacheから始める。persistent restoreはP3 snapshot manifest / restart / rollback gate後。
 
-## 5. Effective Neuron activation/placement × Burn × StarPU/DARTS
+## 5. Effective Neuron activation/placement × Burn (StarPU/DARTS deferred)
 
 ### 5.1 部分決定論的な動的割当
 
@@ -151,12 +151,11 @@ Importance axesは個別保持し、低頻度だけでS/AをC/Dへ降格しな�
 
 ### 5.2 BurnとStarPU/DARTSの担当
 
-- **Burn:** tensor/kernel execution、CPU/GPU等のbackend、Rust native inference候補。GRU hidden-state step API、checkpoint/weight conversion、dtype/numeric parityをadapterで確認する。BurnのDevice選択を上位のmodel policyに露出しない。QATはtarget versionで実装・検証されるまで未対応扱いを維持する。
-- **StarPU:** task DAG、dependency、worker/codelet、data handle/replica、transfer、prefetch、coherence、asynchronous schedulingの候補。
-- **DARTS:** data-aware unlock、transfer locality、future-use-aware evictionを比較するtask scheduler。ResourceGovernor、ResourceBudgetVector、model task intent、logical ID ownerを置き換えない。
-- **Effective Neuron:** logical state / topology / activation planの正本。選択されたneuron groupやsubgraphをcoarse taskへ投影し、実行結果をstate versionへ反映する。
+- **Burn:** DC-Mの先行構築対象。tensor/kernel execution、CPU/GPU等のbackend、Rust native inferenceを担当する。まずCPU substrateと安定したNative operationを構築し、GRU hidden-state step/checkpoint adapterはP3 state contract後に接続する。BurnのDevice選択を上位model policyへ露出しない。QATはtarget versionで実装・検証されるまで未対応扱いを維持する。
+- **Effective Neuron:** logical state / topology / activation planの正本。選択されたneuron groupやsubgraphをBurn側のoperationへ投影し、実行結果をstate versionへ反映する。
+- **StarPU/DARTS:** optional deferred task/data scheduling layer。Burnと比較する対象ではなく、Burnの構築・利用に必須でもない。後日coarse task scheduling/data localityの実測ボトルネックが残った場合だけ検討する。
 
-Burnは計算kernel候補、StarPUはtask scheduling候補であり、直接互換を仮定しない。StarPU codeletからBurn operationを呼び出す最小CPU経路、device buffer/stream/queue共有が可能な経路、transfer/syncの所有権を順に検証する。Burn Vulkan/wgpuとStarPU GPU worker間の直接interopは別のcompatibility gateを通す。
+Python execution pathは移行中のcorrectness oracle/fallbackとして維持し、componentごとにBurnへ移行する。Burn Vulkan/wgpuの実device interop、transfer/syncの所有権は独立したcompatibility gateを通す。
 
 ### 5.3 粒度・実行制約
 
@@ -168,14 +167,14 @@ Burnは計算kernel候補、StarPUはtask scheduling候補であり、直接互�
 
 ### 5.4 統合順序と採否
 
-1. 既存Effective Neuron CPU SoA/CSR、event/dense/auto、snapshotのparity・API・call pathを監査。
-2. StarPU 1.5.0 DARTSを独立task-DAG/out-of-core benchmarkで再現（RB-5）。
-3. Burn CPU inference/GRU state adapterとcheckpoint/numeric parityを単独確認（RB-6）。
-4. StarPU CPU codelet内でBurn CPU operationを呼ぶadapterを作り、identity/ownership/cancel/failure/restoreを確認。
-5. coarse-grained Effective Neuron activation groupsをdata handleへ写像し、DARTS locality/prefetch/evictionと既存DC-M pathを比較。
-6. device backendはsupported interopが実証された組合せだけ追加する。
-7. Dense / Effective Neuron / MoE / MoE+Effective Neuronをmatched workload・seed・compute budgetで評価し、quality、active density、transfer/sync、memory、p50/p95 latency、throughput、thermal/energy、rollbackを比較する。
-8. P5→DC-M v1.0 gate前はdesign/source audit/CPU-only prototypeの準備に留め、default runtimeを置換しない。実placement/OS isolationはP6で解禁する。
+1. Burn B0: existing source/call path/ownership audit。
+2. Burn B1: isolated CPU substrate and deterministic tensor fixtures, alongside P1 common data work。
+3. Burn B2: port stable Native operations one at a time; Python remains correctness oracle/fallback。
+4. Burn B3: connect stateful shared GRU only after the P3 Native state/checkpoint bridge is stable。
+5. Burn B4-B5: add device backends and training/autodiff/quantization one at a time, gated by actual backend/version support。
+6. Burn B6: promote components individually after parity, restore, resource and end-to-end acceptance; default-path replacement remains behind P5→v1.0→P6。
+7. StarPU/DARTS is deferred and optional; no Burn-vs-StarPU comparison. Consider it only if later measurements show a coarse task/data-locality bottleneck.
+8. Effective Neuron/MoE ablations remain their own model-quality study and are not prerequisites for building Burn.
 
 ## 6. 計算・コード作業の委託とfallback learning
 
