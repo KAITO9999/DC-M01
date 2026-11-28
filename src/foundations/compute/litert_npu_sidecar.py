@@ -647,6 +647,7 @@ def build_tensor_graph_executor_map(
     client: LiteRTNpuSidecarClient | None = None,
     signature: str = "",
     profile: bool = False,
+    freeze_policy=None,
 ) -> dict[str, Callable[[], list[TensorOutput]]]:
     """Build only the explicit scheduler executors confirmed by the live sidecar.
 
@@ -671,8 +672,16 @@ def build_tensor_graph_executor_map(
         raise ValueError("OPTRACE profiling can only be used with the NPU candidate")
 
     shared_client = client if client is not None else LiteRTNpuSidecarClient()
+    if freeze_policy is None:
+        from src.foundations.runtime.feature_freeze import FeatureFreezeController
+        freeze_policy = FeatureFreezeController()
+    if not callable(getattr(freeze_policy, "is_frozen", None)):
+        raise TypeError("freeze_policy must expose is_frozen(feature)")
     executors: dict[str, Callable[[], list[TensorOutput]]] = {}
     for backend in normalized:
+        feature = {"GPU": "compute.gpu.execute", "NPU": "compute.npu.execute"}.get(backend)
+        if feature is not None and freeze_policy.is_frozen(feature):
+            continue
         adapter = LiteRTTensorGraphExecutor(backend, client=shared_client)
         if adapter.probe()["ready"]:
             executors[backend] = adapter.as_callable(
