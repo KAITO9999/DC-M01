@@ -118,7 +118,8 @@ batch backendも存在するが、1 batch requestごとの外部process起動と
 2. IQ4_NL model onlyでtext promptをsmoke testし、実backendとoffloaded layers/operationsを記録。
 3. Qwen3.5 hybrid recurrent pathの長短prompt、生成、slot save/restore、mmprojを順に追加。
 4. CPU-only / OpenCL / mixed executionを、同じQwen weight・quant・context・samplingで比較。
-5. 速度が悪い場合はbackendを強制せずAUTO/CPUへ戻す。
+5. profileで有効な `draft-mtp` も別条件として測り、plain decodingより速いことを確認する。2026-11-22のupstream issueはQwen3.5 hybrid GDNで別方式のdraft-model speculationにstate save/restore・replay負荷が生じた報告であり、DC-MのMTPと同一方式・同一結果とは扱わないが、推測decodeを常に有利と仮定しない根拠になる。
+6. 速度が悪い場合はbackendを強制せずAUTO/CPUへ戻す。
 
 **良くなる可能性:** 既存GGUF IQ4_NL資産を変換せず、Adreno GPUで一部/多くの演算を高速化。新しいmodel runtimeへの移行リスクを減らす。
 
