@@ -38,6 +38,7 @@
 | D21 | `docs/2026-11-13_architecture-audit.md`, `docs/2026-11-15_architecture-and-context-replacement-audit.md` | Older dated architecture/code audits; treat exact current status as superseded where source has since changed |
 | D22 | `src/ai/native/hybrid_state_adapter.py`, `src/qwen35_state.py`, `src/qwen35_cache.py` | Qwen3.5-compatible recurrent/conv/KV state primitives and fingerprinted capture/restore into Workbench placement metadata; not connected to llama.cpp slot internals |
 | D23 | `docs/2026-11-29_integrated-runtime-reasoning-architecture.md` | Cross-cutting integration order and ownership boundaries for Burn/StarPU/DARTS/Effective Neuron, H-Net/Mamba-3/NCM/RQ-MoE, LRT/DiffuPlan/CID, labelled snapshots and delegated compute/fallback |
+| D24 | `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md` | Unified H-Net/NCM latent graph, generation-safe residual path, and staged Burn × StarPU/DARTS replacement procedure |
 
 ## 2. Existing inference/runtime implementations
 
@@ -362,3 +363,8 @@
 - Official implementation: https://github.com/HazyResearch/ncm
 - DC-M use: paper-faithful multiscale residual-VQ codec and coarse-to-fine generator objective; keep the Transformer generator as an isolated external/non-resident reproduction baseline while separately testing the single-shared-GRU adaptation and any Mamba-3 backbone variant.
 - Limitations: upstream results are not DC-M reproduction. Keep codec/codebook, same-level parallel prediction, corruption conditioning, level schedule and decoder fidelity explicit. Do not silently label a sequential adaptation as exact NCM.
+
+
+## 10. Unified integration schedule pointer (2026-11-29)
+
+The detailed current integration and next-step procedure is `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md`. This is a schedule/design reference only; upstream research results remain separate from DC-M reproduced evidence.
