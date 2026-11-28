@@ -82,7 +82,7 @@ class MainActivity : Activity() {
                 .plus("For a faster import, create a minimal archive in Termux with: python scripts/prepare_qualcomm_npu_runtime.py --qairt-archive /path/to/QAIRT.zip --output /path/to/dcm01-qairt-v81-runtime.zip --accept-qualcomm-license. ")
                 .plus("Select that minimal ZIP above (the full SDK ZIP is not accepted). Only the five SM8850 / Hexagon-v81 QNN HTP libraries are copied into this app's private storage; the archive is not uploaded. If replacing a runtime after an NPU run, force-stop this app first.\n\n")
                 .plus("Inference: NPU, GPU and CPU are explicit requests. A failed NPU request is not silently retried on another backend. ")
-                .plus("The NPU request contains only the NPU accelerator; unsupported operations fail instead of falling back to CPU/GPU. OPTRACE is available for deeper Qualcomm-side profiling.\n\n")
+                .plus("The NPU accelerator is requested explicitly, but LiteRT 2.3.2 may add CPU support for partially compiled graphs. A successful run does not prove every operator ran on HTP; use Qualcomm OPTRACE for placement evidence. No separate retry is made on GPU or CPU.\n\n")
                 .plus("Security: both local sockets accept only the installed Termux application's UID. No TCP listener, shell, arbitrary file path or caller-supplied kernel is exposed.")
             textSize = 14f
             setPadding(24, 24, 24, 24)
