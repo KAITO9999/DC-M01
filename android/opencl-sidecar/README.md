@@ -139,6 +139,29 @@ executors = build_tensor_graph_executor_map(
 
 Use `tensor_outputs_equivalent(actual, expected, atol=..., rtol=...)` for a named output comparison: integer/boolean outputs are exact, while float32 uses explicit absolute/relative tolerance. The scheduler still requires its configured number of successful parity-verified measurements before it selects an accelerator; mere NPU enumeration does not produce a speed reward.
 
+To seed the existing ledger for a newly exported graph, run paired CPU-reference and accelerator samples through `WorkloadAwareScheduler.execute_and_observe()`. Keep the inputs, signature, model hash and workload descriptor fixed across each pair:
+
+```python
+for _ in range(3):
+    cpu = scheduler.execute_and_observe(
+        workload,
+        "CPU",
+        executors["CPU"],
+        output_equivalent=lambda _output: True,
+    )
+    npu = scheduler.execute_and_observe(
+        workload,
+        "NPU",
+        executors["NPU"],
+        output_equivalent=lambda output: tensor_outputs_equivalent(
+            output, cpu["output"], atol=1e-5, rtol=1e-4,
+        ),
+    )
+```
+
+Only the paired NPU measurements whose outputs match the CPU run are eligible for the existing scheduler's three-sample qualification. Failed executions and mismatches remain in the ledger as failures; they do not receive speed reward. After qualification, `ComputePlacementPlanner.dispatch_workload()` can use the same executor map and existing commit/rollback hooks.
+
+
 The same adapter can provide a zero-argument callable for DC-M's existing `WorkloadAwareScheduler` / `ComputePlacementPlanner.dispatch_workload()` path:
 
 ```python
