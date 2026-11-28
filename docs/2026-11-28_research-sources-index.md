@@ -295,7 +295,7 @@
 6. For new source references, link to the exact paper or official repository, not a search-result mirror.
 
 
-## 8. Reasoning-process and tool-interaction research
+## 8. Integrated representation / reasoning-process / tool-interaction research
 
 ### S32 — Continuous Interaction Diffusion (CID)
 
