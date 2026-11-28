@@ -1,5 +1,19 @@
 # DC-M01 execution queue
 
+## 2026-11-29 Burn-first execution order (PLAN ONLY; supersedes earlier Burn/StarPU ordering)
+
+**Decision:** construct the Burn execution path first; no Burn-vs-StarPU comparison is scheduled. Burn is the planned Rust tensor/kernel executor. StarPU/DARTS is deferred as an optional coarse task/data scheduler and is not a prerequisite.
+
+1. B0 source/call-path/ownership audit starts immediately.
+2. B1 isolated Burn CPU substrate is built alongside P1 common data/reproducibility work; it does not change the active Python path.
+3. B2 ports stable Native operations one at a time, preserving Python as a correctness oracle/fallback.
+4. B3 connects the stateful shared GRU after the P3 Native state/checkpoint contract is stable.
+5. B4 adds device backends one at a time after CPU correctness; Android/Adreno is a separate real-device gate.
+6. B5 adds autodiff/training and quantization only where supported; QAT is not assumed.
+7. B6 promotes components individually after parity, restore, resource and end-to-end gates. Default-path replacement and OS isolation remain subject to P5→v1.0→P6.
+
+Detailed sequence: `docs/2026-11-29_burn-first-native-execution-plan.md`. This is a schedule update only; no Burn source code or runtime has yet been implemented.
+
 > This is a short-term queue and historical work log. The project-wide order is defined only by `docs/2026-11-13_master-implementation-plan.md`; track designs and durable rules live in their respective specification documents.
 
 ## 2026-11-29 unified architecture and immediate execution pointer (PLAN ONLY)
@@ -8,8 +22,8 @@
 
 **Do not advance these candidates ahead of their gates:**
 - H-Net × NCM unified codec/generator and residual-safe composition: P1-NCM independent baselines first; formal H-Net Byte/BPE interoperability and composition remain P4.
-- Burn × StarPU/DARTS: source/API/license/ownership audit may run early; implementation and default-path replacement remain P6 after P5→DC-M v1.0.
-- Burn is a tensor/kernel executor candidate; StarPU/DARTS is a coarse task/data runtime candidate. They are complementary, not interchangeable. Retire old execution/scheduling paths only after matched end-to-end parity/performance and rollback.
+- Burn: follow B0-B6 in `docs/2026-11-29_burn-first-native-execution-plan.md`; B0-B2 are allowed before P5→v1.0 because they build an isolated CPU path without switching defaults. GRU stateful integration and device/default-path promotion remain dependency-gated.
+- StarPU/DARTS: deferred optional scheduler/data layer. No Burn-vs-StarPU comparison is planned; do not block Burn on StarPU. Consider it only if a later measured coarse scheduling/data-locality bottleneck justifies it.
 
 Detailed design and acceptance steps: `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md`.
 This queue pointer is documentation only; it does not authorize code, training, checkpoint promotion, runtime switching or arbitrary code execution.
@@ -31,7 +45,7 @@ This queue pointer is documentation only; it does not authorize code, training, 
 13. **Model-facing ResourceState + ResourceBudgetVector (PLAN ONLY):** expose CPU/GPU/NPU compute budgets, host/device memory, transfer/I/O, residency, generation, data location, pressure, model-attributable usage, soft headroom, burst reserve, cost rate and confidence. Remove single `selected_backend` as the model-facing decision primitive; the model adjusts computation plan, concurrency, granularity, precision, cache/prefetch and pause/defer behavior within Host hard ceilings. Reuse PlacementLedger/ResidentMemoryStore/ResourceGovernor; no duplicate placement or governor.
 14. **QAT-aligned numeric benchmark feedback (PLAN ONLY):** add normalized/quantized model-facing ResourceState features for memory, transfer, compute, latency percentiles, throughput, occupancy cost and quality; fake-quantize the feature path with matching STE only in a separate ablation. Preserve raw measurements, units, sample counts and provenance. Do not quantize host safety limits or verified outcome labels. Keep resource-feature quantization separate from weight/activation QAT; current Burn official docs state QAT is unsupported.
 15. **P6 inference-first replacement gate (PLAN ONLY):** compatibility is not a goal by itself. If both Qwen inference (including actual GGUF/IQ4_NL model paths) and Native shared-GRU inference load/run/restore correctly and are faster than the matched current paths, allow broad replacement of frameworks, executors, kernels, memory managers, schedulers and backend routing; keep only compatibility adapters that real consumers need. The Resource Budget Autonomy track's matched evaluation/rollback gate is additionally required before retiring the old single-backend selection path. Verify Qwen and GRU independently, then test co-residency/alternating/concurrent workloads. Compare matched model/weights/quantization/input length/batch/hardware and quality; include load/startup, transfer, sync and end-to-end latency, throughput, P50/P95/P99, peak RAM/VRAM, transfer bytes and sustained thermal/power. Require Qwen holdout quality/output integrity and GRU hidden-state/cache/full-sequence + checkpoint restore parity. Preserve raw benchmark evidence, model/checkpoint lineage and rollback, but do not retain a slower legacy runtime solely for internal compatibility.
-16. **Resource Budget Autonomy (PLAN ONLY):** follow `docs/2026-11-28_resource-budget-autonomy-track.md` RB-0→RB-7. RB-0/RB-1 ownership/attribution audit can run alongside SI-0/P6 research. RB-2/3 establish per-domain budgets and model-facing ResourceState, RB-4 adds slow-rising scope-local occupancy cost through existing Learning Signal IR/VOC, RB-5 evaluates DARTS after P5→v1.0, RB-6 integrates Burn under the staged migration/QAT constraints, and RB-7 retires single-backend selection only after matched evaluation and rollback. Do not implement a second governor, resource ledger, or placement database.
+16. **Resource Budget Autonomy (PLAN ONLY):** follow `docs/2026-11-28_resource-budget-autonomy-track.md` RB-0→RB-7. RB-0/RB-1 ownership/attribution audit can run alongside SI-0/P6 research. RB-2/3 establish per-domain budgets and model-facing ResourceState, RB-4 adds slow-rising scope-local occupancy cost through existing Learning Signal IR/VOC, Burn B0-B2 are constructed early; B3 follows the P3 state bridge; later device/promotion gates follow P5→v1.0→P6. RB-5 StarPU/DARTS is deferred and optional; RB-7 retires single-backend selection only after matched evaluation and rollback. Do not implement a second governor, resource ledger, or placement database.
 17. **Cross-cutting replacement audit + source index (PLAN ONLY):** see `docs/2026-11-28_crosscutting-replacement-audit.md` and `docs/2026-11-28_research-sources-index.md`. Highest-value candidates are persistent Native Vulkan GRU execution, Adreno OpenCL verification for Qwen IQ4_NL, NumPy GRU CPU fallback comparison, exact context-token budget work reduction and model-facing data-access/placement features. ExecuTorch/Burn/Candle/StarPU remain candidate-specific; do not replace default paths before P5→v1.0/P6 matched-quality, restore, performance and rollback gates. No code/config/checkpoint/provider change is authorized by these documents alone.
 
 **Parallel work allowed:** SI-0 and track-level license/source audits; P1 dataset curation; PEA0/LE0/FA0 contract audits; offline task-split/merge examples. Parallel work does not waive P0/P0.5/P1 gates for model training, autonomous execution or peer-slot dispatch.
