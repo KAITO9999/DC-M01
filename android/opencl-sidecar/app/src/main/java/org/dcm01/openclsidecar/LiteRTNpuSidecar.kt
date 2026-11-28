@@ -755,7 +755,7 @@ internal class LiteRTNpuSidecar(
         val modelBytes = request.modelBytes
 
         if (request.modelReference) {
-            if (!destination.isFile || destination.length() !in 1..MAX_MODEL_BYTES.toLong()) {
+            if (!destination.isFile || destination.length() !in 1L..MAX_MODEL_BYTES.toLong()) {
                 verifiedModelFiles.remove(digest)
                 destination.delete()
                 throw ModelCacheMissException("cached TFLite model is missing; resend model bytes")
@@ -786,7 +786,7 @@ internal class LiteRTNpuSidecar(
                 try {
                     temporary.outputStream().use { it.write(modelBytes) }
                     if (!temporary.renameTo(destination)) {
-                        throw IOException("could not atomically commit the TFLite model cache file")
+                        throw IOException("could not commit the TFLite model cache file")
                     }
                 } finally {
                     temporary.delete()
@@ -816,7 +816,7 @@ internal class LiteRTNpuSidecar(
     private fun pruneCachedModelFiles() {
         val directory = File(context.cacheDir, "dcm01-models")
         val files = directory.listFiles().orEmpty()
-            .filter { it.isFile && it.name.endsWith(".tflite") }
+            .filter { it.isFile && it.name.matches(Regex("[0-9a-f]{64}\\.tflite")) }
             .sortedBy { it.lastModified() }
         val activeDigests = modelSessions.values.mapNotNull { it.modelDigest }.toSet()
         var excess = files.size - MAX_CACHED_MODEL_FILES
