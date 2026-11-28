@@ -590,6 +590,100 @@ class LiteRTTensorGraphExecutor:
 
 
 
+def tensor_outputs_equivalent(
+    actual: Sequence[TensorOutput],
+    expected: Sequence[TensorOutput],
+    *,
+    atol: float = 1e-5,
+    rtol: float = 1e-4,
+) -> bool:
+    """Compare named graph outputs with exact integer and tolerance-based float parity."""
+    for name, value in (("atol", atol), ("rtol", rtol)):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise TypeError(f"{name} must be a finite non-negative number")
+        if not math.isfinite(float(value)) or value < 0:
+            raise ValueError(f"{name} must be a finite non-negative number")
+    if not isinstance(actual, Sequence) or not isinstance(expected, Sequence):
+        return False
+    if len(actual) != len(expected):
+        return False
+    for candidate, reference in zip(actual, expected):
+        if not isinstance(candidate, TensorOutput) or not isinstance(reference, TensorOutput):
+            return False
+        if (
+            candidate.name != reference.name
+            or candidate.dtype != reference.dtype
+            or candidate.shape != reference.shape
+            or len(candidate.values) != len(reference.values)
+        ):
+            return False
+        if candidate.dtype == "float32":
+            for candidate_value, reference_value in zip(candidate.values, reference.values):
+                if (
+                    isinstance(candidate_value, bool)
+                    or isinstance(reference_value, bool)
+                    or not isinstance(candidate_value, (int, float))
+                    or not isinstance(reference_value, (int, float))
+                ):
+                    return False
+                left, right = float(candidate_value), float(reference_value)
+                if not math.isfinite(left) or not math.isfinite(right):
+                    return False
+                if abs(left - right) > float(atol) + float(rtol) * abs(right):
+                    return False
+        elif candidate.values != reference.values:
+            return False
+    return True
+
+
+def build_tensor_graph_executor_map(
+    model: str | Path | bytes,
+    input_tensors: Sequence[TensorInput],
+    output_names: Sequence[str],
+    *,
+    accelerator_candidates: Sequence[str] = ("CPU", "NPU"),
+    client: LiteRTNpuSidecarClient | None = None,
+    signature: str = "",
+    profile: bool = False,
+) -> dict[str, object]:
+    """Build only the explicit scheduler executors confirmed by the live sidecar.
+
+    One shared client is used so the model SHA-256 upload cache is shared across
+    CPU/GPU/NPU candidates. The returned zero-argument callables describe one
+    concrete workload invocation; create a new map when its tensor inputs change.
+    """
+    if not isinstance(accelerator_candidates, Sequence) or isinstance(
+        accelerator_candidates, (str, bytes),
+    ):
+        raise TypeError("accelerator_candidates must be a sequence")
+    normalized = []
+    for candidate in accelerator_candidates:
+        if not isinstance(candidate, str) or candidate.upper() not in _TENSOR_ACCELERATOR_OPERATIONS:
+            raise ValueError("accelerator candidates must be CPU, GPU, or NPU")
+        value = candidate.upper()
+        if value not in normalized:
+            normalized.append(value)
+    if not normalized:
+        raise ValueError("at least one accelerator candidate is required")
+    if profile and any(candidate != "NPU" for candidate in normalized):
+        raise ValueError("OPTRACE profiling can only be used with the NPU candidate")
+
+    shared_client = client or LiteRTNpuSidecarClient()
+    executors: dict[str, object] = {}
+    for backend in normalized:
+        adapter = LiteRTTensorGraphExecutor(backend, client=shared_client)
+        if adapter.probe()["ready"]:
+            executors[backend] = adapter.as_callable(
+                model,
+                input_tensors,
+                output_names,
+                profile=profile,
+                signature=signature,
+            )
+    return executors
+
+
+
 __all__ = [
     "MAX_FRAME_BYTES",
     "MAX_MODEL_BYTES",
@@ -613,5 +707,7 @@ __all__ = [
     "OP_THERMAL",
     "LiteRTNpuSidecarClient",
     "LiteRTTensorGraphExecutor",
+    "tensor_outputs_equivalent",
+    "build_tensor_graph_executor_map",
     "LiteRTNpuSidecarError",
 ]
