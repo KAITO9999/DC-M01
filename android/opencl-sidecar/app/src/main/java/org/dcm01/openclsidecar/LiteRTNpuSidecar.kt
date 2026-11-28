@@ -848,7 +848,7 @@ internal class LiteRTNpuSidecar(
         try {
             val options = when (accelerator) {
                 Accelerator.NPU -> CompiledModel.Options(
-                    QualcommNpuRuntimePolicy.strictAcceleratorSet(Accelerator.NPU),
+                    QualcommNpuRuntimePolicy.requestedAcceleratorSet(Accelerator.NPU),
                 ).apply {
                         qualcommOptions = CompiledModel.QualcommOptions(
                             logLevel = if (profile) {
