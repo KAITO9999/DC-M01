@@ -410,7 +410,7 @@ P2のSceneGraph・synthetic curriculumはP0/P1の完了を待たず並行開発�
 ## 6. 次に実装する順
 
 1. P0: 現vocab26 checkpointに対してByteTokenizer/embedding-output-head拡張と再学習を設計。proposal precision / schema-valid rate / rejection reasonを計測。既存checkpointはcandidate移行と比較が終わるまで保持する。
-2. **P0.5 peer-slot基盤を先行構築:** 同格slot・baseline pool 2・最低idle 2・動的追加/縮退・占有率/typed inbox・cost accounting・Toggle Notebook/Timer/immutable snapshotを実装し、資源/thermal/復旧を検証。
+2. **P0.5 peer-slot基盤を先行構築:** 同格slot・baseline total 2 slots (reception/idle 1 + execution 1)・最低idle 2・動的追加/縮退・占有率/typed inbox・cost accounting・Toggle Notebook/Timer/immutable snapshotを実装し、資源/thermal/復旧を検証。
 3. P1共通前提: Stage-A等の既存データとbaselineを凍結し、source/license・family split・独立test manifest・token budget・中断再開/restoreの検証を揃える。未確認の再開機能を実装済みと仮定しない。
 4. P1 code: Stage Aのmixed SFT baselineとblind generalization windowを確立し、その後Stage B rotating unknown labels、Stage C stability gate、Stage D JS/TS hard challengeと言語予測へ進む。
 5. P1-NCM: Byte基準とBPE比較でmultiscale codecをcandidate学習し、codec holdout/再構成を通過後freeze、single shared-GRUで階層code generatorを学習する。固定corruptionから開始し、traceを蓄積してからモデル主導Noise Policy Controllerを段階的に学習・評価する。各runのdata/code/config/checkpoint lineageを残し、active modelへ自動反映しない。
@@ -586,7 +586,7 @@ operation traceは、initial state/seed、corruption type・distribution・stren
 ## 19. モデル主導の同一モデルslot拡張・占有経済 (2026-11-21)
 
 ### 19.1 同格slotと占有率
-- slotは同一ロード済みモデルを共有する実行枠として管理し、ready/idle/active/drainingを区別する。**基本Poolは合計2枠**で、内訳は「ユーザー入力・新規指示を受け付ける受付/待機枠1」と「タスクを処理する実行枠1」。受付/待機枠は基本Pool内の1枠であり、実行枠とは別に最低Idle 2枠を追加要求しない。
+- slotは同一ロード済みモデルを共有する実行枠として管理し、ready/idle/active/drainingを区別する。**基本Poolは合計2枠**で、内訳は「ユーザー入力・新規指示を受け付ける受付/待機枠1」と「タスクを処理する実行枠1」。受付/待機枠は基本Pool内の1枠であり、実行枠とは別に受付/待機1枠を追加要求しない。
 - 追加slotは基本2枠を超える場合に限り、host resource bound内でモデルが提案しHostがadmitする。実行中task数に応じて総slot数を増やせるが、受付/待機枠を消費して入力受付を停止させない。draining/cancel/recoveryを備え、slotの役割・状態遷移をTaskTreeへ二重記録しない。
 - モデルはslot数、slot別占有率・context/KV予算、taskの分割/統合、割当、情報投入先を調整できる。占有率はhost定義の下限/上限内に制限し、極端に空けて能力を失う操作と過密化を防ぐ。
 - 1 slotに集約した方が得なtaskは分散しない。追加slotは実際のKV/cache・thread・memory・scheduler資源を消費し、設定値だけ増やした仮想並列を実体として数えない。
@@ -604,7 +604,7 @@ operation traceは、initial state/seed、corruption type・distribution・stren
 
 ### 19.4 構築順と学習順を分ける
 **構築 (build track) — 最初に実装する経路**
-1. slot identity/state、**基本Pool合計2（受付/待機1＋実行1）**、追加slotのbounded dynamic add/remove、drain/cancel/recovery、slot別資源計測。最低Idle 2枠を基本Pool外に追加する仕様は採用しない。
+1. slot identity/state、**基本Pool合計2（受付/待機1＋実行1）**、追加slotのbounded dynamic add/remove、drain/cancel/recovery、slot別資源計測。受付/待機1枠を基本Pool外に追加する仕様は採用しない。
 2. 占有率・context/KV予算制御、typed inbox、重複task/相互待ち/古い情報の誤投入防止。
 3. reward ledgerへ追加slotの加算型holding costと失敗時1.05係数を別eventとして接続し、二重計上テスト。
 4. Toggle Notebook、Timer、immutable state snapshotを内部primitiveとして実装。
@@ -658,11 +658,11 @@ TaskTreeは実行するworkflow、Toggle Notebookは任意参照メモ、Timer�
 
 P0の認知操作/trace契約を土台に、P1の本格学習へ入る前に次を構築する。P1学習のデータ準備を止めるのではなく、学習中から同格slotを使い、後続の並行学習を実測traceに基づけるための基盤である。
 
-1. foreground/background固定役割をpeer slotへ置換。baseline pool 2、最低idle 2枠（active taskとは別）、bounded add/remove、drain/cancel/recovery。
+1. foreground/background固定役割をpeer slotへ置換。baseline total 2 slots (reception/idle 1 + execution 1)、受付/待機1枠（active taskとは別）、bounded add/remove、drain/cancel/recovery。
 2. slot占有率・context/KV予算・resource/thermal admissionとtyped inboxを実装。モデルがtask割当と情報投入先を選べるようにする。
 3. 常駐holding cost加算と追加slot起因の検証済み失敗penalty x1.05を、成功報酬から分離して既存ledgerへ接続。
 4. Toggle Notebook、Timer、immutable state snapshotを内部モデルの基本primitiveとして提供する。TaskTree/Workbenchの責務は複製しない。
-5. slot/inbox/occupancy/primitiveのtrace・evaluator・再現性テストを用意し、最低idle 2枠を保ったまま実測する。
+5. slot/inbox/occupancy/primitiveのtrace・evaluator・再現性テストを用意し、受付/待機1枠を保ったまま実測する。
 
 P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通trace schema準備、task分割/統合・「分散しない」判断のoffline学習はP1共通data/holdout基盤と並行して先行可能。NCM codec/generatorはP1共通前提成立後に開始し、peer-slot上の実行はP0.5で検証済みの範囲に限る。
 
@@ -710,7 +710,7 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
    - schema-valid proposal、Gateway拒否、pending trace、host decision、verification/evidenceの観測可能性を確認する。
    - 通常chat loopの自律tool selection、command、write、Remote実行は別ゲート通過まで凍結する。
 2. **P0.5 — peer-slot / internal reference primitivesを構築する。**
-   - slot identity/lifecycle、baseline pool 2、active taskとは別のminimum idle 2、bounded add/remove、drain/cancel/recovery。
+   - slot identity/lifecycle、baseline total 2 slots (reception/idle 1 + execution 1)、active taskとは別のone protected reception/idle slot、bounded add/remove、drain/cancel/recovery。
    - occupancy/context/KV/resource admission、typed inbox、holding costとattributable failure x1.05の分離計上。
    - Toggle Notebook、Timer、immutable composite snapshot。
    - race/deadlock/starvation、stale/trust、restore、thermal/resource、1/2/3+ slot matched-workloadを検証する。
@@ -776,7 +776,7 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
 ### 21.6 次の短期作業（2026-11-28 source reconciliation後）
 
 1. **P0を最優先で閉じる。** 現行vocab26 checkpointに対するtokenizer/output-head candidate設計、protocol coverage、schema-valid proposal、拒否理由、pending traceを検証する。既存checkpointは保持し、自動昇格しない。
-2. **P0.5 buildをP0の契約に接続する。** DuplexTaskManagerをpeer-slotと誤認せず、slot identity/lifecycle・minimum idle 2・typed inbox・occupancy・Notebook/Timer/snapshotの不足を実装単位へ分ける。
+2. **P0.5 buildをP0の契約に接続する。** DuplexTaskManagerをpeer-slotと誤認せず、slot identity/lifecycle・one protected reception/idle slot・typed inbox・occupancy・Notebook/Timer/snapshotの不足を実装単位へ分ける。
 3. **SI-0を低負荷で並行実施する。** 0:0表示の実consumer、reward/progress/efficiency/resource cost/budgetの所有者を追跡し、式や台帳を先に変更しない。
 4. **P1共通gateを整える。** 現行の数値文字列80/20 task familyからCode/NCMへ飛ばず、source/license/family split/holdout/manifest/resume/restore/resource preflightを先に確立する。
 5. **P1-NCM比較の正本を確定する。** canonical Residual-VQ codec→freeze→shared-GRU generator→fixed corruptionを基準にする。ローカルで作成したBLT-D/NCM/H-Net diffusion候補はGitHub mainに対応ファイルがまだ見つからないため、同期・差分・architecture compatibilityを確認するまではlocal experimental扱いとする。
@@ -800,7 +800,7 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
 |---|---|---|
 | P0 action protocol | NativeActionDecoderは明示的propose_actionのみ。provider statusはmodel_tool_selection_connected=false、action_execution_enabled=false。現行TinyCharGRU checkpointはvocab26でJSON必須文字が不足しfail-closed | 未完了 |
 | Verified trace | VerifiedToolTraceStoreはaccepted + executed + PASS + evidenceを学習適格条件にするが、ACTIVE_PATHではlive model/tool loop未接続・実trace corpus未収集と記録 | 基盤あり、運用未完了 |
-| P0.5 peer-slot | DuplexTaskManagerは同一モデルを使うbounded ThreadPoolExecutor。slot identity/state、baseline pool 2 + minimum idle 2、typed inbox、occupancy/KV制御は確認できない | 未完了 |
+| P0.5 peer-slot | DuplexTaskManagerは同一モデルを使うbounded ThreadPoolExecutor。slot identity/state、baseline total 2 slots (reception/idle 1 + execution 1) + one protected reception/idle slot、typed inbox、occupancy/KV制御は確認できない | 未完了 |
 | P1 data | ACTIVE_PATHの現行active datasetは数値文字列の単一task family（80/20）。外部コードcorpusの採用・独立holdout・本格SFTは未完了 | 共通gate未達 |
 | P1-NCM | NCMInferencePathはcoarse/structure/detail/verificationのprompt refinement。Residual-VQ codec、learned hierarchical generator、discrete corruption controllerはmainに存在しない。HNetLiteは別のbyte-sequence実験 | 未完了 |
 | P2 visual | 小規模synthetic smoke/evaluatorは存在するが、meaningful-scale・広いholdout・cycle consistencyは未達 | 未完了 |
