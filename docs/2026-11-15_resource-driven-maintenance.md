@@ -110,3 +110,17 @@ Thermal-policy update (2026-11-16): battery temperature around 40 °C is now a p
 - Missing Android Thermal API telemetry is treated as degraded observability: keep training available at a capped 75% admission scale with at least 250 ms cooldown, rather than interpreting a disconnected sidecar as a cool device.
 - Battery 40 °C remains a throttle boundary, not a stop condition. Critical resource pressure, free storage below 4 GiB, and Android ThermalStatus.SHUTDOWN remain hard stops; lesser Android thermal states progressively throttle.
 - Focused regression coverage verifies dynamic affinity/allocation scaling, preserved distribution ratio, generic-device throttling, missing-sidecar fallback, and no battery-40 °C stop. Main SFT checks every five batches and before each REINFORCE step; the shared helper is `src/foundations/execution/training_load_policy.py`.
+
+## 2026-11-28 Resource Budget Autonomy integration target (PLAN ONLY)
+
+The existing ResourceGovernor snapshot bridge remains the current implemented behavior. Its compute utilization is system-wide/SoC telemetry, and its sustained high-load occupancy penalty is not yet attributed to DC-M's own processes or task IDs. The current CPUThreadBudget integration is cooperative CPU admission/Affinity, not OS CPU-time quota and not a GPU/NPU budget.
+
+The new target is documented in `docs/2026-11-28_resource-budget-autonomy-track.md`:
+
+- Keep this module as the owner of system pressure and thermal-aware soft admission guidance; do not create a parallel resource governor.
+- Separate global pressure from DC-M-attributable per-domain occupancy, and keep CPU/GPU/NPU/memory/transfer measurements in their own units.
+- Provide ResourceBudgetVector (soft budget, hard ceiling, burst reserve, usage, headroom, confidence) to the model. The model then adjusts compute plan, parallelism, granularity, precision, cache/prefetch and deferral; do not route the model through a single `selected_backend` choice.
+- Connect gradual occupancy cost to existing Learning Signal IR / REWARD_DECAY and VOC, not to verified-failure PENALTY or correctness reward.
+- OS quotas/device-specific enforcement are separate adapters and may only be claimed where actual permissions and enforcement are tested. Unknown GPU/NPU attribution remains unknown.
+
+This is a future migration plan, not a change to the current snapshot bridge, runtime, thresholds, or default scheduler.
