@@ -497,5 +497,32 @@ class LiteRTNpuSidecarClientTests(unittest.TestCase):
         self.assertTrue(client._tensor_model_reference_supported)
 
 
+    def test_scheduler_executor_map_respects_compute_feature_freeze(self):
+        class FakeClient:
+            def probe(self):
+                return {
+                    "backend": "LiteRT",
+                    "cpu_available": True,
+                    "npu_available": True,
+                    "available_accelerators": ["CPU", "NPU"],
+                    "gpu_execution_fully_confirmed": False,
+                }
+
+        class FrozenNpuPolicy:
+            @staticmethod
+            def is_frozen(feature):
+                return feature == "compute.npu.execute"
+
+        executors = build_tensor_graph_executor_map(
+            b"model",
+            [TensorInput("hidden", "float32", (1,), [0.5])],
+            ["state"],
+            accelerator_candidates=("CPU", "NPU"),
+            client=FakeClient(),
+            freeze_policy=FrozenNpuPolicy(),
+        )
+        self.assertEqual(set(executors), {"CPU"})
+
+
 if __name__ == "__main__":
     unittest.main()
