@@ -121,3 +121,25 @@ No external dataset rows were downloaded or merged during this review. These rem
 3. Check overlap against current train/valid/test and synthetic demonstrations before splitting.
 4. Independently verify numerical answers and tool-call schema/action compatibility.
 5. Keep external data in a separate candidate corpus; never merge it into active splits automatically.
+
+
+## Initial capability acquisition source catalogue (2026-11-28)
+
+The HTTP source links and suitability metadata are indexed in **`configs/learning_data_sources.json`**. This is a reference catalogue, not an active training manifest or a network-enabled downloader.
+
+### Recommended order
+
+1. **P0 — BabyLM 2026 Strict-Small:** first English base-language acquisition candidate for a small model. It provides 10M tokens of curated text from child-directed speech, spoken dialogue, fiction, subtitles and simple Wikipedia. The dataset card declares MIT and pins the reviewed source revision in the catalogue. Use it only through a raw-text/causal-next-token path; it is not compatible with the current completion-only JSONL SFT loader.
+2. **P0 — SFT-General-Japanese-60K:** Japanese instruction-following candidate for a later SFT phase. It is not a base pretraining corpus. It has a train-only publication layout and a `messages` structure, so pin the exact revision, retain upstream attribution, make family-level splits and convert the schema before use.
+3. **P1 — GSM8K:** mathematical word-problem candidate. The training JSONL is 7,473 rows and 4,166,206 bytes; its published test split is 1,319 rows and must remain evaluation-only. The current acquisition broker permits at most 5,000 rows and expects `prompt` plus `completion` or `answer`, so this source needs partitioning and a `question`→`prompt` adapter. Verify final numeric answers independently.
+4. **P1 — TinyPython Tasks:** task-description-to-Python-function candidate to complement the existing GitHub-CC0 code-continuation corpus. It is synthetic and publisher-supplied as one train split; sample it by task family/teacher provenance and independently execute generated test cases. The current dataset card and viewer/repository totals disagree, so reconcile the revision and file inventory before acquisition.
+5. **P2 — Japanese Function Calling Trial:** schema/format reference only. It is a 50-row public trial, but its tool schemas do not match DC-M's host allowlist. Prefer the already-generated DC-M-local tool demonstration v2 for actual tool behavior.
+
+### Curriculum boundary
+
+- Start with broad, clean language-form acquisition, then add Japanese instruction behavior, and only then specialize into arithmetic, code and tool-use curricula.
+- Do not combine raw-text next-token data, instruction SFT, mathematical solutions and tool traces into one undifferentiated pool. Keep task family, objective, language, provenance and split boundaries explicit.
+- BabyLM is English-only; it does not solve the need for a comparable Japanese base-language corpus. SFT-General-Japanese is a later instruction-tuning candidate, not a substitute for Japanese base pretraining.
+- The existing Native training entry `src/ai/native/train_sft.py` reads `prompt`/`completion` JSONL and uses completion-only loss. Raw text pretraining, messages conversion and code/math adapters are separate prerequisites.
+- Current external HTTP acquisition remains frozen and has no approved transport. `configs/acquisition_sources.json` therefore remains the executable allowlist (currently empty); do not put reference-only, oversized, or schema-incompatible datasets into that allowlist.
+- No source in this catalogue has been downloaded, approved, promoted or added to active `train`/`valid`/`test` splits. Each remains candidate/reference-only until revision pinning, license/provenance review, deduplication, source-family split, independent verification and a matched baseline experiment pass.
