@@ -69,6 +69,7 @@ NCMの要点はlevel順の粗→細生成と、同一level内の全position予�
 ### 3.1 機能分担
 
 - **LRT (Latent Recurrent Thoughts):** base latentを反復的にbounded residual refinementする。DC-M Nativeへ適用する場合は、同じ共有GRUのstate/updateを再利用するadaptationを第一候補とし、独立したsecond resident reasonerを追加しない。原論文構成のfaithful reproductionとは区別する。
+  LRTは既存のCoconut / LaRA / Latent ECoT系latent-reasoning trackへ無条件に積み重ねず、同じ課題・品質・compute予算で代替方式として比較する。NCM→LRTも独立ablationとし、二重の反復refinementを常時併用しない。
 - **DiffuPlan:** 新しいFactや制約によって変更が必要になったplan/thought領域を選び、影響範囲だけを再構成する候補。TaskTreeの正式workflow状態を直接上書きせず、revision proposalとして扱う。
 - **CID phase 1:** 内部推論中にtyped information requestを発行し、read-only toolが実行されている間も推論を継続する候補。結果はFact/evidenceとして戻し、関連stateのrevisionを促す。
 - **AP-MDM:** 任意位置のunmask/remask/insert/deleteを行うthought-state editor候補として残すが、今回の第一構成には必須化しない。NCM/H-Netの表現機構やTaskTreeを置換しない。
