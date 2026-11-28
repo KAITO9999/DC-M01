@@ -537,3 +537,17 @@ For any teacher distillation or continual fine-tuning, preserve a frozen referen
 ### H. Completion evidence
 
 The P1-NCM collapse/retention gate is complete only when the selected codec candidate has per-level metrics, multi-seed/holdout evidence, deterministic replay/restore, generator/corruption comparisons, and an explicit adopt/reject/defer decision. Until then, NCM remains candidate-only; current NCMInferencePath and HNetLite do not satisfy this gate.
+
+
+## 2026-11-29 unified H-Net × NCM representation and residual contract
+
+**Status: PLAN ONLY.** Detailed sequence and acceptance gates: `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md`.
+
+- Treat H-Net Encoder, Main Network and Decoder as functional stages of one architecture, not three independent resident models. NCM is the central learned multiscale latent codec/generator connected through a shared latent/boundary contract.
+- Preserve separate identities for source token IDs, H-Net chunk/boundary IDs and NCM code IDs. Adapter metadata must retain source length, chunk boundaries, valid masks and reversible source-span mapping.
+- Compare independent hierarchy, aligned hierarchy and nested/adaptive hierarchy. H-Net chunking and NCM residual-VQ levels are not equivalent and must not be blindly stacked.
+- H-Net residual/bypass is a complementary information path, but not a free-generation shortcut. Codec reconstruction may use encoder residuals for reconstruction supervision. Conditional generation may use residuals only for already observed prompt/prefix spans. Free generation cannot receive target/future encoder residuals.
+- Target-side residual detail must be encoded as a generated auxiliary NCM residual-code target or reconstructed by a decoder correction conditioned only on generated NCM codes, generated boundaries and valid prompt context. Train/inference masks must match; add target-residual leakage tests.
+- Keep paper-faithful NCM Transformer generation as a separate external reproduction baseline. The Native candidate continues to use the shared GRU unless a separately approved architecture decision changes that invariant.
+- Compare H-Net-only, NCM-only, composition without target residual, observed-prefix residual, generated residual-code prediction and generated-code-conditioned correction. Joint fine-tuning follows stable independent baselines only.
+- Mamba-3 and RQ-MoE remain separate ablations; do not bundle them into the first H-Net/NCM composition.
