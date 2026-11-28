@@ -34,7 +34,8 @@ The cross-cutting design is recorded in `docs/2026-11-29_integrated-runtime-reas
 
 ### INT-1 — H-Net / Mamba-3 / NCM / RQ-MoE comparisons
 - Preserve the paper-faithful NCM Transformer generator and current Native single-shared-GRU candidate as distinct baselines.
-- Compare H-Net and Mamba-3 sequence modules, a separate Mamba-3 NCM-generator adaptation, and RQ-MoE residual quantization by staged ablation.
+- Compare the NCM codec/generator and RQ-MoE quantizer variants after the P1 common data gate; keep paper-faithful Transformer NCM as an isolated external/non-resident reference only. H-Net + Mamba-3 source/architecture audit and standalone reference comparison may proceed separately, while full H-Net Byte/BPE training, NCM interoperability and H-Net→NCM composition remain under the master P4 gate.
+- Compare a separate Mamba-3 NCM-generator adaptation by staged ablation without labelling it paper-faithful NCM.
 - Preserve NCM level-wise coarse-to-fine generation and same-level parallel positions; a recurrent Mamba path is not "NCM-equivalent" unless its parallel semantics and matched-quality benefit are verified.
 - Training waits for P1 common provenance, holdout, deterministic replay and resource gates.
 
