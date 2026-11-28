@@ -30,6 +30,7 @@ internal data class LiteRTWireTensor(
 
 internal data class LiteRTTensorGraphRequest(
     val modelBytes: ByteArray,
+    val signature: String,
     val inputs: List<LiteRTWireTensor>,
     val outputNames: List<String>,
 )
@@ -42,11 +43,19 @@ internal object LiteRTTensorProtocol {
     const val MAX_FRAME_BYTES = 12 * 1024 * 1024 + 8
 
     fun decodeRequest(payload: ByteArray): LiteRTTensorGraphRequest {
-        require(payload.size in 9..MAX_FRAME_BYTES) { "tensor graph request size is invalid" }
+        require(payload.size in 11..MAX_FRAME_BYTES) { "tensor graph request size is invalid" }
         val input = ByteBuffer.wrap(payload).order(ByteOrder.BIG_ENDIAN)
         val modelSize = input.int
         val inputCount = input.short.toInt() and 0xffff
         val outputCount = input.short.toInt() and 0xffff
+        val signatureSize = input.short.toInt() and 0xffff
+        require(signatureSize <= MAX_NAME_BYTES) { "tensor graph signature exceeds the 128-byte limit" }
+        requireRemaining(input, signatureSize)
+        val signatureBytes = ByteArray(signatureSize).also(input::get)
+        val signature = decodeUtf8(signatureBytes, "tensor graph signature")
+        require(signature.none { it.code < 0x20 || it.code == 0x7f }) {
+            "tensor graph signature contains control characters"
+        }
         require(modelSize in 1..MAX_MODEL_BYTES) { "model size is outside the supported bound" }
         require(inputCount in 1..MAX_TENSORS) { "input tensor count must be between 1 and 64" }
         require(outputCount in 1..MAX_TENSORS) { "output tensor count must be between 1 and 64" }
@@ -74,7 +83,7 @@ internal object LiteRTTensorProtocol {
             outputNames += name
         }
         require(!input.hasRemaining()) { "tensor graph request contains trailing bytes" }
-        return LiteRTTensorGraphRequest(modelBytes, inputs, outputNames)
+        return LiteRTTensorGraphRequest(modelBytes, signature, inputs, outputNames)
     }
 
     fun encodeResponse(outputs: List<LiteRTWireTensor>): ByteArray {
@@ -146,12 +155,21 @@ internal object LiteRTTensorProtocol {
         require(size in 1..MAX_NAME_BYTES) { "tensor name length is invalid" }
         requireRemaining(input, size)
         val bytes = ByteArray(size).also(input::get)
+        val name = decodeUtf8(bytes, "tensor name")
+        validateName(name)
+        return name
+    }
+
+
+    private fun decodeUtf8(bytes: ByteArray, label: String): String {
         val decoder = Charsets.UTF_8.newDecoder()
             .onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT)
-        val name = decoder.decode(ByteBuffer.wrap(bytes)).toString()
-        validateName(name)
-        return name
+        return try {
+            decoder.decode(ByteBuffer.wrap(bytes)).toString()
+        } catch (error: Exception) {
+            throw IllegalArgumentException("$label is not valid UTF-8", error)
+        }
     }
 
     private fun validateName(name: String): ByteArray {
