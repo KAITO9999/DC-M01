@@ -169,8 +169,8 @@ Burnは計算kernel候補、StarPUはtask scheduling候補であり、直接互�
 ### 5.4 統合順序と採否
 
 1. 既存Effective Neuron CPU SoA/CSR、event/dense/auto、snapshotのparity・API・call pathを監査。
-2. Burn CPU inference/GRU state adapterとcheckpoint/numeric parityを単独確認。
-3. StarPU 1.5.0 DARTSを独立task-DAG/out-of-core benchmarkで再現。
+2. StarPU 1.5.0 DARTSを独立task-DAG/out-of-core benchmarkで再現（RB-5）。
+3. Burn CPU inference/GRU state adapterとcheckpoint/numeric parityを単独確認（RB-6）。
 4. StarPU CPU codelet内でBurn CPU operationを呼ぶadapterを作り、identity/ownership/cancel/failure/restoreを確認。
 5. coarse-grained Effective Neuron activation groupsをdata handleへ写像し、DARTS locality/prefetch/evictionと既存DC-M pathを比較。
 6. device backendはsupported interopが実証された組合せだけ追加する。
