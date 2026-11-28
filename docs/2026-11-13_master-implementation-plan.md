@@ -17,6 +17,7 @@
 9. `docs/2026-11-09_memory-first-implementation-roadmap.md`: メモリ・デバイス常駐・演算経路の実装履歴と測定。
 10. `learning/README.md`: 学習データ・チェックポイント・候補・診断の保存先と資格境界。
 11. `docs/2026-11-28_resource-budget-autonomy-track.md`: ResourceBudgetVector、model-facing ResourceState、自律的負荷調整、progressive occupancy cost、StarPU/DARTS・Burn・QATの統合詳細。
+12. `docs/2026-11-28_embedding-representation-and-cuvs-track.md`: CCE / FBTT-Embeddingの第一候補探査、cuVS独立高優先度のベクトル互換レイヤー、次元拡張時の能力保持・低次元初期学習の研究詳細。
 
 古い予定表・監査スナップショットは、固有の根拠・判断履歴を持つ場合は削除せず「履歴/置換済み」と明示する。現行の判断は正本から参照し、古い内容が実行順や現在状態を上書きしないようにする。
 
@@ -791,3 +792,15 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
 - この照合は実装・学習の完了を示すものではなく、以後の優先順を誤らないための状態基準である。
 
 **現在の判定:** 6 trackの統合と全体順序の再決定、およびGitHub mainの主要gate状態照合を完了。P0〜P7や各研究trackの実装・学習・昇格を完了したという意味ではない。
+
+
+---
+
+## 2026-11-28 appendendum — Embedding representation / dimensionality / cuVS
+
+The detailed track is `docs/2026-11-28_embedding-representation-and-cuvs-track.md`.
+
+- **FIRST-CANDIDATE GROUP:** investigate CCE (Clustered Compositional Embeddings) and FBTT-Embedding as distinct embedding-table compression/training candidates. Neither replaces the current dense embedding layer before DC-M-specific quality and resource tests.
+- **HIGH PRIORITY / INDEPENDENT TRACK:** investigate NVIDIA cuVS as an optional vector quantization/indexing adapter for compatible NVIDIA CUDA hosts. Its purpose is to provide a model-neutral vector lookup surface across separately versioned representation adapters; it is not an H-Net/NCM inference engine and does not make unrelated latent spaces directly comparable.
+- **CROSS-CUTTING:** investigate early-capability retention during width expansion, the 2026 Subspace Trap result, low-dimensional readout formation through easy-to-hard curricula, and Nested Dropout / bottleneck methods. Reuse the existing P1-NCM Nested Dropout investigation rather than creating a duplicate.
+- These additions are research/scheduling only. Active checkpoints, provider selection, Native model code, H-Net/NCM codec paths, and training defaults remain unchanged until their existing promotion gates and the new ablation gates pass.
