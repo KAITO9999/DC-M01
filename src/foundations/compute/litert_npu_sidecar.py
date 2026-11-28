@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 import math
+import struct
+from dataclasses import dataclass
 import socket
 import struct
 from collections.abc import Sequence
@@ -16,9 +18,15 @@ OP_THERMAL = 3
 OP_RUN_GPU = 4
 OP_RUN_CPU = 5
 OP_RUN_NPU_PROFILE = 6
+OP_RUN_TENSORS = 7
+OP_RUN_TENSORS_GPU = 8
+OP_RUN_TENSORS_CPU = 9
+OP_RUN_TENSORS_NPU_PROFILE = 10
 SOCKET_NAME = "\x00dcm01-litert-npu-v1"
 MAX_MODEL_BYTES = 8 * 1024 * 1024
 MAX_TENSOR_ELEMENTS = 1_048_576
+MAX_TENSORS = 64
+MAX_TENSOR_NAME_BYTES = 128
 MAX_FRAME_BYTES = 12 * 1024 * 1024 + 8
 _REQUEST_HEADER = struct.Struct(">IHHI")
 _RESPONSE_HEADER = struct.Struct(">IhhI")
@@ -27,6 +35,209 @@ _ACCELERATOR_OPERATIONS = {
     "GPU": OP_RUN_GPU,
     "CPU": OP_RUN_CPU,
 }
+
+
+_TENSOR_ACCELERATOR_OPERATIONS = {
+    "NPU": OP_RUN_TENSORS,
+    "GPU": OP_RUN_TENSORS_GPU,
+    "CPU": OP_RUN_TENSORS_CPU,
+}
+_TENSOR_DTYPE_CODES = {
+    "float32": 1,
+    "int32": 2,
+    "int8": 3,
+    "bool": 4,
+    "int64": 5,
+}
+_TENSOR_CODE_DTYPES = {value: key for key, value in _TENSOR_DTYPE_CODES.items()}
+_TENSOR_STRUCT_FORMATS = {
+    "float32": "f",
+    "int32": "i",
+    "int8": "b",
+    "int64": "q",
+}
+_TENSOR_ELEMENT_BYTES = {
+    "float32": 4,
+    "int32": 4,
+    "int8": 1,
+    "bool": 1,
+    "int64": 8,
+}
+
+
+@dataclass(frozen=True)
+class TensorInput:
+    """One named, shaped input tensor for a compiled LiteRT graph."""
+
+    name: str
+    dtype: str
+    shape: tuple[int, ...]
+    values: Sequence[float | int | bool]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "shape", tuple(self.shape))
+        object.__setattr__(self, "values", tuple(self.values))
+
+
+@dataclass(frozen=True)
+class TensorOutput:
+    """One named, shaped output tensor returned by a compiled LiteRT graph."""
+
+    name: str
+    dtype: str
+    shape: tuple[int, ...]
+    values: tuple[float | int | bool, ...]
+
+
+def _validate_tensor_name(name: str) -> bytes:
+    if not isinstance(name, str) or not name:
+        raise ValueError("tensor name must be a non-empty string")
+    if any(ord(character) < 0x20 or ord(character) == 0x7F for character in name):
+        raise ValueError("tensor name must not contain control characters")
+    encoded = name.encode("utf-8")
+    if len(encoded) > MAX_TENSOR_NAME_BYTES:
+        raise ValueError("tensor name exceeds the 128-byte limit")
+    return encoded
+
+
+def _validate_tensor_shape(shape: Sequence[int]) -> tuple[tuple[int, ...], int]:
+    if not isinstance(shape, Sequence) or isinstance(shape, (str, bytes, bytearray)):
+        raise TypeError("tensor shape must be a sequence of positive dimensions")
+    dimensions = tuple(shape)
+    if len(dimensions) > 8:
+        raise ValueError("tensor rank must not exceed eight dimensions")
+    for dimension in dimensions:
+        if isinstance(dimension, bool) or not isinstance(dimension, int) or dimension <= 0:
+            raise ValueError("tensor shape dimensions must be positive integers")
+    count = math.prod(dimensions) if dimensions else 1
+    if count > MAX_TENSOR_ELEMENTS:
+        raise ValueError("tensor shape exceeds the supported element limit")
+    return dimensions, count
+
+
+def _encode_tensor_values(dtype: str, values: Sequence[float | int | bool], count: int) -> bytes:
+    if dtype not in _TENSOR_DTYPE_CODES:
+        raise ValueError(f"unsupported tensor dtype: {dtype}")
+    if len(values) != count:
+        raise ValueError("tensor value count does not match its shape")
+    if dtype == "bool":
+        if any(type(value) is not bool for value in values):
+            raise ValueError("bool tensors require boolean values")
+        return bytes(1 if value else 0 for value in values)
+    if dtype == "float32":
+        converted = []
+        for value in values:
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError("float32 tensors require numeric values")
+            number = float(value)
+            if not math.isfinite(number):
+                raise ValueError("float32 tensors must contain only finite values")
+            converted.append(number)
+        try:
+            return struct.pack(f">{count}f", *converted)
+        except (OverflowError, struct.error) as exc:
+            raise ValueError("float32 tensor value is outside the supported range") from exc
+
+    low_high = {
+        "int8": (-128, 127),
+        "int32": (-(1 << 31), (1 << 31) - 1),
+        "int64": (-(1 << 63), (1 << 63) - 1),
+    }
+    low, high = low_high[dtype]
+    integer_values = []
+    for value in values:
+        if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+            raise ValueError(f"{dtype} tensors require in-range integer values")
+        integer_values.append(value)
+    try:
+        return struct.pack(f">{count}{_TENSOR_STRUCT_FORMATS[dtype]}", *integer_values)
+    except struct.error as exc:
+        raise ValueError(f"{dtype} tensor encoding failed") from exc
+
+
+def _decode_tensor_values(dtype: str, payload: bytes, count: int) -> tuple[float | int | bool, ...]:
+    expected_bytes = count * _TENSOR_ELEMENT_BYTES[dtype]
+    if len(payload) != expected_bytes:
+        raise ConnectionError("LiteRT tensor payload length does not match its dtype and shape")
+    if dtype == "bool":
+        if any(value not in (0, 1) for value in payload):
+            raise ConnectionError("LiteRT bool tensor contains an invalid value")
+        return tuple(value == 1 for value in payload)
+    values = struct.unpack(f">{count}{_TENSOR_STRUCT_FORMATS[dtype]}", payload)
+    if dtype == "float32" and any(not math.isfinite(value) for value in values):
+        raise ConnectionError("LiteRT output tensor contains non-finite values")
+    return tuple(values)
+
+
+def _encode_named_tensor_input(tensor: TensorInput) -> tuple[bytes, int]:
+    if not isinstance(tensor, TensorInput):
+        raise TypeError("inputs must contain TensorInput objects")
+    encoded_name = _validate_tensor_name(tensor.name)
+    dimensions, count = _validate_tensor_shape(tensor.shape)
+    data = _encode_tensor_values(tensor.dtype, tensor.values, count)
+    header = struct.pack(">H", len(encoded_name)) + encoded_name
+    header += struct.pack(">BB", _TENSOR_DTYPE_CODES[tensor.dtype], len(dimensions))
+    if dimensions:
+        header += struct.pack(f">{len(dimensions)}I", *dimensions)
+    header += struct.pack(">I", count)
+    return header + data, count
+
+
+def _read_tensor_response(payload: bytes, expected_names: Sequence[str]) -> list[TensorOutput]:
+    if len(payload) < 2:
+        raise ConnectionError("LiteRT multi-tensor response is truncated")
+    output_count = struct.unpack_from(">H", payload, 0)[0]
+    if output_count != len(expected_names) or output_count > MAX_TENSORS:
+        raise ConnectionError("LiteRT output tensor count does not match the request")
+    offset = 2
+    total_elements = 0
+    outputs = []
+    seen_names = set()
+    for expected_name in expected_names:
+        if offset + 2 > len(payload):
+            raise ConnectionError("LiteRT output tensor name is truncated")
+        name_size = struct.unpack_from(">H", payload, offset)[0]
+        offset += 2
+        if not 1 <= name_size <= MAX_TENSOR_NAME_BYTES or offset + name_size + 2 > len(payload):
+            raise ConnectionError("LiteRT output tensor name length is invalid")
+        try:
+            name = payload[offset:offset + name_size].decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ConnectionError("LiteRT output tensor name is not valid UTF-8") from exc
+        offset += name_size
+        if name != expected_name or name in seen_names:
+            raise ConnectionError("LiteRT output tensor names do not match the request")
+        seen_names.add(name)
+        dtype_code, rank = struct.unpack_from(">BB", payload, offset)
+        offset += 2
+        dtype = _TENSOR_CODE_DTYPES.get(dtype_code)
+        if dtype is None or rank > 8:
+            raise ConnectionError("LiteRT output tensor dtype or rank is unsupported")
+        shape_bytes = rank * 4
+        if offset + shape_bytes + 4 > len(payload):
+            raise ConnectionError("LiteRT output tensor shape is truncated")
+        dimensions = struct.unpack_from(f">{rank}I", payload, offset) if rank else ()
+        offset += shape_bytes
+        try:
+            normalized_shape, count_from_shape = _validate_tensor_shape(dimensions)
+        except (TypeError, ValueError) as exc:
+            raise ConnectionError("LiteRT output tensor shape is invalid") from exc
+        count = struct.unpack_from(">I", payload, offset)[0]
+        offset += 4
+        if count != count_from_shape:
+            raise ConnectionError("LiteRT output tensor element count does not match its shape")
+        total_elements += count
+        if total_elements > MAX_TENSOR_ELEMENTS:
+            raise ConnectionError("LiteRT response exceeds the total tensor element limit")
+        byte_count = count * _TENSOR_ELEMENT_BYTES[dtype]
+        if offset + byte_count > len(payload):
+            raise ConnectionError("LiteRT output tensor data is truncated")
+        values = _decode_tensor_values(dtype, payload[offset:offset + byte_count], count)
+        offset += byte_count
+        outputs.append(TensorOutput(name, dtype, normalized_shape, values))
+    if offset != len(payload):
+        raise ConnectionError("LiteRT multi-tensor response contains trailing bytes")
+    return outputs
 
 
 class LiteRTNpuSidecarError(RuntimeError):
@@ -151,6 +362,81 @@ class LiteRTNpuSidecarClient:
             raise ConnectionError("LiteRT output contains non-finite values")
         return result
 
+    def infer_tensors(
+        self,
+        model: str | Path | bytes,
+        input_tensors: Sequence[TensorInput],
+        output_names: Sequence[str],
+        *,
+        accelerator: str = "NPU",
+        profile: bool = False,
+    ) -> list[TensorOutput]:
+        """Execute a named, multi-input/multi-output LiteRT graph.
+
+        Names, dtype and shape are checked against the compiled graph by the APK.
+        The request carries tensor values only; it cannot select files, libraries,
+        operators, shell commands or caller-supplied native code.
+        """
+        selected = accelerator.strip().upper() if isinstance(accelerator, str) else ""
+        operation = _TENSOR_ACCELERATOR_OPERATIONS.get(selected)
+        if operation is None:
+            raise ValueError("accelerator must be NPU, GPU, or CPU")
+        if not isinstance(profile, bool):
+            raise TypeError("profile must be a boolean")
+        if profile:
+            if selected != "NPU":
+                raise ValueError("OPTRACE profiling is supported only for NPU requests")
+            operation = OP_RUN_TENSORS_NPU_PROFILE
+
+        if isinstance(model, bytes):
+            model_bytes = model
+        else:
+            model_bytes = Path(model).expanduser().read_bytes()
+        if not 1 <= len(model_bytes) <= MAX_MODEL_BYTES:
+            raise ValueError("TFLite model must be within the 8 MiB sidecar limit")
+        if not isinstance(input_tensors, Sequence) or isinstance(input_tensors, (str, bytes)):
+            raise TypeError("input_tensors must be a sequence of TensorInput objects")
+        if not 1 <= len(input_tensors) <= MAX_TENSORS:
+            raise ValueError("input tensor count must be between 1 and 64")
+        if not isinstance(output_names, Sequence) or isinstance(output_names, (str, bytes)):
+            raise TypeError("output_names must be a sequence of tensor names")
+        if not 1 <= len(output_names) <= MAX_TENSORS:
+            raise ValueError("output tensor count must be between 1 and 64")
+
+        encoded_inputs = []
+        input_names = set()
+        total_elements = 0
+        for tensor in input_tensors:
+            encoded, count = _encode_named_tensor_input(tensor)
+            if tensor.name in input_names:
+                raise ValueError("input tensor names must be unique")
+            input_names.add(tensor.name)
+            total_elements += count
+            if total_elements > MAX_TENSOR_ELEMENTS:
+                raise ValueError("total input elements exceed the supported limit")
+            encoded_inputs.append(encoded)
+
+        encoded_outputs = []
+        output_name_set = set()
+        for name in output_names:
+            encoded = _validate_tensor_name(name)
+            if name in output_name_set:
+                raise ValueError("output tensor names must be unique")
+            output_name_set.add(name)
+            encoded_outputs.append(struct.pack(">H", len(encoded)) + encoded)
+
+        payload = bytearray(struct.pack(">IHH", len(model_bytes), len(encoded_inputs), len(encoded_outputs)))
+        payload.extend(model_bytes)
+        for encoded in encoded_inputs:
+            payload.extend(encoded)
+        for encoded in encoded_outputs:
+            payload.extend(encoded)
+        if len(payload) > MAX_FRAME_BYTES:
+            raise ValueError("multi-tensor accelerator request exceeds the frame limit")
+
+        response = self._request(operation, bytes(payload))
+        return _read_tensor_response(response, list(output_names))
+
 
 __all__ = [
     "MAX_FRAME_BYTES",
@@ -161,6 +447,13 @@ __all__ = [
     "OP_RUN_CPU",
     "OP_RUN_GPU",
     "OP_RUN_NPU_PROFILE",
+    "OP_RUN_TENSORS",
+    "OP_RUN_TENSORS_GPU",
+    "OP_RUN_TENSORS_CPU",
+    "OP_RUN_TENSORS_NPU_PROFILE",
+    "MAX_TENSORS",
+    "TensorInput",
+    "TensorOutput",
     "OP_THERMAL",
     "LiteRTNpuSidecarClient",
     "LiteRTNpuSidecarError",
