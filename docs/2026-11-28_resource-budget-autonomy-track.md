@@ -224,6 +224,21 @@ Resource costの候補要素:
 - Burn公式でQATが未対応のversionでは、QAT gateを満たしたと扱わない。PyTorch/referenceまたは独立custom fake-quant + STE prototypeを維持し、Burn QATの実装・parityが確認できた段階で再評価する。
 - resource telemetry feature quantizationはweight/activation quantizationと独立ablationにする。raw units / calibration / range / missing flagを保持し、quantized featureでhost hard limitを置き換えない。
 
+### 4.5 Combined Burn × StarPU/DARTS × Effective Neuron candidate (2026-11-29)
+
+**Status: PLAN ONLY.** This combines the existing Burn and StarPU/DARTS candidates without merging their ownership or treating them as drop-in compatible.
+
+- **Effective Neuron** remains the canonical logical owner of neuron IDs, topology, activation/state, generation and snapshot identity. It produces a versioned logical activation/placement proposal.
+- **Burn** is a tensor/kernel execution candidate. Validate CPU inference, stateful GRU-step adaptation, weight/checkpoint conversion and numeric parity before invoking it from another runtime.
+- **StarPU** manages task DAGs, data handles/replicas, dependencies, transfers and asynchronous worker execution. **DARTS** orders task unlock/data use with locality and future-use-aware eviction. Neither becomes the DC-M resource governor or canonical placement ledger.
+- **DC-M Host / ResourceBudgetVector** defines hard ceilings, permission, eligible worker/device domains and safety. The model can propose active groups, task granularity, concurrency and locality preference inside the soft budget; it cannot override hard limits or canonical ownership.
+- First proof: Burn CPU operation inside a StarPU CPU codelet, with identity/version, cancellation, failure and result parity checks. Only after that evaluate shared device buffers/queues or GPU codelets. Burn Vulkan/wgpu and StarPU GPU interop are not presumed compatible.
+- Map only sufficiently coarse neuron groups, NCM levels, embedding/memory batches or multimodal subgraphs. Do not create one StarPU task per neuron or per recurrent token step; preserve GRU hidden-state dependencies and count scheduler overhead.
+- Keep the existing Dense/CPU baseline and current ResourceGovernor/PlacementLedger/ResidentMemoryStore. Do not add a second governor, scheduler policy, resource ledger or logical state store.
+- The combined backend/placement prototype remains behind P5→DC-M v1.0→P6. Burn QAT availability is version-specific and remains unsupported until the chosen version implements and passes the relevant tests. Android/Adreno/Qualcomm NPU availability requires separate platform probes.
+
+**Adoption gate:** parity and checkpoint/state restore; task correctness; scheduler/codelet overhead; compute/transfer/sync/end-to-end latency; peak host/device memory; locality/prefetch/eviction and refault behavior; p50/p95/p99; throughput; failure fallback; resource attribution; sustained thermal/energy. Promote only if the composed path beats isolated/current baselines under matched workloads and budgets.
+
 ## 5. 実装順序（P6依存を尊重）
 
 ### RB-0 — Ownership / call-path audit
