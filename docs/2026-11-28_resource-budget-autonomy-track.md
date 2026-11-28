@@ -291,9 +291,9 @@ See `docs/2026-11-29_integrated-runtime-reasoning-architecture.md` §5 for the c
 
 **Acceptance:** 高利用率だが競合なし/高progressのtask、競合が強い長時間占有task、外部アプリのみ高負荷、DC-M自身の占有、no-progress task、missing telemetryの各fixtureで期待どおりにcostが変化する。正解rewardとcostが分離される。
 
-### RB-5 — Task runtime / DARTS adapter evaluation
+### RB-5 — Optional deferred StarPU/DARTS adapter (not a Burn prerequisite)
 
-- P5→v1.0 gate後にStarPU 1.5.0をpinし、DARTS、dmdas、既存DC-M pathを同じtask/data/memory envelopeで比較する。
+- Burn B0-B2 must already have been developed independently; RB-5 is considered only if a later coarse task/data-locality bottleneck is measured. No Burn-vs-StarPU comparison is scheduled.
 - 最初はdata locality、prefetch、transfer overlap、memory evictionの比較から開始する。DARTSのworker schedulingがmodel resource planを上書きしない制約を確認。
 - StarPU data handleとResidentMemoryStore/PlacementLedgerのcanonical identity/generation/dirty range/transfer recordの対応を設計する。
 - CPU/GPU実機で再現できるtaskから開始。Android/Qualcomm NPUは別のportability/SDK gateであり、StarPU supportを仮定しない。
@@ -301,9 +301,9 @@ See `docs/2026-11-29_integrated-runtime-reasoning-architecture.md` §5 for the c
 
 **Acceptance:** DARTSが対象workloadで有効な場合のみadapter candidateへ昇格。モデルのresource budget/自律性/quality gateを弱めず、no-DARTS baselineよりend-to-end改善を再現する。
 
-### RB-6 — Burn runtime compatibility
+### RB-6 — Burn integration and component promotion (subordinate to B0-B6)
 
-- Burn移行予定のCPU inference prototypeでResourceBudgetVectorとの接続面を確認する。
+- B1-B3 Burn CPU/Native operation and stateful-GRU construction follows the Burn-first plan; connect ResourceBudgetVector without exposing Burn Device choice as model policy.
 - model/device stateを複数deviceへ置く場合のtransfer/sync/restore parityを確認し、Burn Device selectionを上位policyへ漏らさない。
 - Burn公式QAT未対応versionではQATを実装済み扱いしない。既存PyTorch QATとのweight/state/numeric parityを維持し、Burn側QAT実装後に独立比較する。
 - resource-state quantizationはQAT model weights/activationsと別のfeature pipelineとして比較する。
@@ -347,8 +347,7 @@ See `docs/2026-11-29_integrated-runtime-reasoning-architecture.md` §5 for the c
 - RB-0/RB-1のsource auditとtelemetry schema設計はSI-0、P6 research auditと並行可能。
 - RB-2/RB-3の実装はP0 action protocolとP0.5 peer-slotのAPI/occupancy契約との整合を取る。model output未接続ならoffline fixtureまで。
 - RB-4はSI-1 ComputeAllowance/VOCとLearning Signal IRのownership確定後に行う。
-- RB-5 StarPU/DARTSはP5→v1.0後にprototype。Android/NPU対応を前提にしない。
-- RB-6 Burnは既存staged migration gateに統合し、QAT availabilityをversion-specificに確認する。
+- Burn B0-B2 starts before P5→v1.0 in an isolated candidate path; B3 follows the P3 state contract; device/default-path promotion remains gated. RB-5 StarPU/DARTS is deferred and optional after P5→v1.0 only if justified. Android/NPU support and QAT remain version-specific gates.
 - RB-7の旧path retirementは新方式のmatched evaluationとrollback gate後だけ。
 
 ## 8. Research references
