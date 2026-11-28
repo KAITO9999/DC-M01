@@ -297,6 +297,7 @@ This is a narrow integration of the existing Proposer / Guide / Solver, VOC and 
 - Source-of-truth remains TaskTree for lifecycle, ResourceBudget/Host for admission and hard ceilings, VerifiedToolTraceStore for execution/verification trace, and MemoryWorkbench for evidence/lessons.
 
 See docs/2026-11-29_integrated-runtime-reasoning-architecture.md §6. This limited cross-link does not integrate or authorize the remainder of this standalone self-improvement track.
+
 ## 7. Cross-track dependencies and hard boundaries
 
 - P0 action contract / verified trace: required for model-generated proposals and trace-backed learning. Until then, use offline candidates and deterministic local adapters.
