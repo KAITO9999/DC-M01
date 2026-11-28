@@ -571,7 +571,6 @@ internal class LiteRTNpuSidecar(
                     val modelFile = resolveCachedModelFile(request)
                     createNamedModelSession(
                         modelDigest = modelDigest,
-                        signatureDigest = signatureDigest,
                         modelFile = modelFile,
                         request = request,
                         accelerator = accelerator,
@@ -658,7 +657,6 @@ internal class LiteRTNpuSidecar(
 
     private fun createNamedModelSession(
         modelDigest: String,
-        signatureDigest: String,
         modelFile: File,
         request: LiteRTTensorGraphRequest,
         accelerator: Accelerator,
