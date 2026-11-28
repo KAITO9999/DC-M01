@@ -214,7 +214,7 @@ Resource costの候補要素:
 ### 4.4 Burn / QAT numerical feedback
 
 **根拠**
-- Burn 0.22系はRustのtensor/NN/autodiff/training frameworkで、CPU・CUDA・ROCm・Vulkan・wgpu等の複数backendを提供し、tensor/deviceごとに実行deviceを持つ。
+- Burn 0.22系はRustのtensor/NN/autodiff/training frameworkで、CPU・CUDA・ROCm・Vulkan・wgpu等の複数backendを提供し、tensor/deviceごとに実行deviceを持つ。`Device::default()`は有効化されたbackendの優先順から一つを選び、明示factoryは特定deviceを選ぶ。これはtensor単位のdevice handleであり、複数資源の予算・占有・自律的利用計画を提供するものではない。
 - 公式Burn quantization docsは現時点でPTQを実装済み、QATは未対応と明記する。QATはfake quantizationをforwardで模擬し、STE等でbackwardを通す学習手法。
 - 現行予定のQAT数値feedbackはmodel-facing resource/benchmark featureの量子化であり、weight/activation QATとは同じ対象ではない。
 
