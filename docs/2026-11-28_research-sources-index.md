@@ -1,4 +1,4 @@
-# DC-M研究・実装参照ソース索引（2026-11-28）
+# DC-M研究・実装参照ソース索引（2026-11-29）
 
 > Purpose: research and existing implementations referenced by the current DC-M source or replacement plans, organized separately from implementation decisions. **A source being listed here does not mean its code, model, weights, datasets or benchmark results are approved for direct reuse.** Check upstream revision, license, operator/platform availability and reproduction conditions before importing code or artifacts.
 
@@ -37,6 +37,7 @@
 | D20 | `docs/2026-11-13_p6-learning-method-review.md` | Code curriculum, data quality, execution feedback and training references |
 | D21 | `docs/2026-11-13_architecture-audit.md`, `docs/2026-11-15_architecture-and-context-replacement-audit.md` | Older dated architecture/code audits; treat exact current status as superseded where source has since changed |
 | D22 | `src/ai/native/hybrid_state_adapter.py`, `src/qwen35_state.py`, `src/qwen35_cache.py` | Qwen3.5-compatible recurrent/conv/KV state primitives and fingerprinted capture/restore into Workbench placement metadata; not connected to llama.cpp slot internals |
+| D23 | `docs/2026-11-29_integrated-runtime-reasoning-architecture.md` | Cross-cutting integration order and ownership boundaries for Burn/StarPU/DARTS/Effective Neuron, H-Net/Mamba-3/NCM/RQ-MoE, LRT/DiffuPlan/CID, labelled snapshots and delegated compute/fallback |
 
 ## 2. Existing inference/runtime implementations
 
@@ -314,3 +315,50 @@
 - DC-M use: candidate editor for revising internal thought/plan representations; not a replacement for NCM's hierarchical codec, H-Net segmentation, or Resource/Scheduler.
 - Evidence limit: ICLR 2026 paper reports theoretical parallel-time/space results and structured-task accuracy/generalization, but no AP-MDM-specific wall-clock latency or tokens/sec comparison against AR. Delete is argued to reduce wasted FLOPs by freeing sequence space; this is not a measured speedup claim.
 - Benchmark requirement: compare end-to-end latency, per-step forward cost, total forward count, FLOPs, peak memory, throughput and matched-quality results against AR, vanilla MDM and AP-MDM. Include edit-induced extra steps and sequence-length changes.
+
+### S34 — Mamba-3
+
+- Status: **[CANDIDATE] [MECHANISM-ONLY] [PLATFORM-LIMITED]**
+- Paper: https://arxiv.org/abs/2603.15569
+- Official implementation: https://github.com/state-spaces/mamba
+- DC-M use: candidate sequence mixer for H-Net sequence modules or a separately versioned NCM generator-backbone adaptation.
+- Limitations: not a drop-in replacement for H-Net or NCM; preserve and test NCM's within-level parallel prediction semantics. Verify version, CUDA/build dependencies, operator coverage and target hardware independently. Do not equate upstream GPU results with Android/Adreno execution.
+
+### S35 — RQ-MoE
+
+- Status: **[CANDIDATE] [MECHANISM-ONLY] [REFERENCE-ONLY]**
+- Paper: https://proceedings.mlr.press/v306/zhong26h.html
+- Official implementation: https://github.com/KDEGroup/RQ-MoE
+- DC-M use: input-dependent residual quantizer/codebook candidate for comparison with vanilla NCM residual-VQ at matched residual stage and decoder contract.
+- Limitations: upstream speed/quality results are not DC-M results. Check codebook utilization, routing overhead, reconstruction, per-level information retention and decode cost. Do not assume RQ-MoE is a direct substitute for the full NCM hierarchy.
+
+### S36 — LRT: Latent Recurrent Thoughts
+
+- Status: **[CANDIDATE] [MECHANISM-ONLY] [REFERENCE-ONLY]**
+- Paper: https://aclanthology.org/2026.findings-emnlp.578/
+- DC-M use: bounded residual refinement of proposed latent thoughts, first as a shared-state adapter candidate rather than adding a second resident reasoner.
+- Naming guard: this is **Latent Recurrent Thoughts**, not the separate Latent Recurrent Transformer work. Compare explicit reasoning, shared-GRU adaptation and NCM→LRT variants independently.
+- Limitations: upstream frozen-LLM proposer/reasoner/decoder arrangement is not the DC-M single-shared-GRU architecture; reproduce the relevant task/compute conditions before adopting.
+
+### S37 — DiffuPlan
+
+- Status: **[CANDIDATE] [MECHANISM-ONLY] [REFERENCE-ONLY]**
+- Paper: https://arxiv.org/abs/2610.24717
+- DC-M use: select and revise the plan/thought regions affected by new information, expressed as typed revision proposals with dependency scope.
+- Limitations: do not overwrite TaskTree's canonical workflow state, verified evidence or host approvals. Measure unnecessary revisions, changed-node scope, stale-plan recovery and end-to-end cost.
+
+### S38 — H-Net
+
+- Status: **[PLAN] [CANDIDATE] [MECHANISM-ONLY]**
+- Paper: https://arxiv.org/abs/2507.07955
+- Official implementation: https://github.com/goombalab/hnet
+- DC-M use: dynamic chunking / hierarchical sequence processing reference for Byte and byte-level BPE paths; evaluate interoperability with the distinct NCM residual-code hierarchy.
+- Limitations: chunking and learned residual quantization are different operations. A composed H-Net→NCM path requires independent baselines, alignment and information-retention evidence.
+
+### S39 — Next-Concept Modeling (NCM)
+
+- Status: **[PLAN] [CANDIDATE] [MECHANISM-ONLY]**
+- Paper: https://arxiv.org/abs/2610.14162
+- Official implementation: https://github.com/HazyResearch/ncm
+- DC-M use: paper-faithful multiscale residual-VQ codec and coarse-to-fine generator objective; maintain the Transformer generator as a reference reproduction while separately testing the single-shared-GRU adaptation and any Mamba-3 backbone variant.
+- Limitations: upstream results are not DC-M reproduction. Keep codec/codebook, same-level parallel prediction, corruption conditioning, level schedule and decoder fidelity explicit. Do not silently label a sequential adaptation as exact NCM.
