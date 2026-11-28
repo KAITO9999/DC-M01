@@ -360,5 +360,5 @@
 - Status: **[PLAN] [CANDIDATE] [MECHANISM-ONLY]**
 - Paper: https://arxiv.org/abs/2610.14162
 - Official implementation: https://github.com/HazyResearch/ncm
-- DC-M use: paper-faithful multiscale residual-VQ codec and coarse-to-fine generator objective; maintain the Transformer generator as a reference reproduction while separately testing the single-shared-GRU adaptation and any Mamba-3 backbone variant.
+- DC-M use: paper-faithful multiscale residual-VQ codec and coarse-to-fine generator objective; keep the Transformer generator as an isolated external/non-resident reproduction baseline while separately testing the single-shared-GRU adaptation and any Mamba-3 backbone variant.
 - Limitations: upstream results are not DC-M reproduction. Keep codec/codebook, same-level parallel prediction, corruption conditioning, level schedule and decoder fidelity explicit. Do not silently label a sequential adaptation as exact NCM.
