@@ -125,17 +125,9 @@ Burn and StarPU/DARTS can be composed, but neither is a drop-in replacement for 
 
 ### 3.3 Ordered procedure
 
-**Before P5→v1.0:** source/API/license/version/target-platform audit, call-path and ownership map, benchmark fixtures and compatibility probes only. No default runtime switch.
+**Burn-first construction (B0-B6):** follow `docs/2026-11-29_burn-first-native-execution-plan.md`. B0 source/ownership audit starts immediately; B1 isolated CPU substrate and B2 operation-level ports may proceed alongside P1 without changing the active Python runtime. B3 shared-GRU state/checkpoint integration waits for the Native state contract/P3 bridge. B4 device backends follow CPU correctness. B5 training/autodiff/quantization is version-gated. B6 promotes components individually after parity, restore, resource and end-to-end gates.
 
-**After P5→v1.0, under P6:**
-1. StarPU 1.5.0 DARTS independent CPU task-DAG/data-locality benchmark against dmdas and existing DC-M scheduling (RB-5).
-2. Burn CPU stateful adapter: GRU step/sequence parity, weight conversion, hidden-state semantics, dtype, checkpoint and restore (RB-6).
-3. StarPU CPU codelet invoking a Burn CPU operation; test identity, dependencies, data lifetime, cancellation, worker failure, restore and fallback.
-4. Map coarse Effective Neuron groups/subgraphs to StarPU handles through an adapter; DC-M remains canonical owner.
-5. Compare ResourceBudgetVector + existing runtime, ResourceBudgetVector + DARTS, Burn without StarPU, and Burn + StarPU/DARTS on matched workloads.
-6. Add device interop only where official API support and real transfer/sync behavior are demonstrated.
-7. Run shadow mode, migration/rollback and matched end-to-end acceptance.
-8. Retire only the proven obsolete execution/scheduling decision path. Keep compatibility adapters only for real consumers.
+**StarPU/DARTS (optional, deferred):** no Burn-vs-StarPU comparison is scheduled. Only if a later measured coarse task/data-locality bottleneck remains, evaluate a StarPU adapter after ResourceBudget/model-plan ownership is stable. StarPU is not a prerequisite for Burn, does not own canonical state or hard limits, and must not create per-token/per-neuron tasks. Any default runtime replacement, physical placement or OS-isolation work remains behind P5→DC-M v1.0→P6.
 
 ### 3.4 Acceptance gates
 
@@ -147,14 +139,14 @@ Burn and StarPU/DARTS can be composed, but neither is a drop-in replacement for 
 
 ## 4. Project-wide order and next action
 
-The master plan remains authoritative. This document does not move H-Net composition into P1 or Burn/StarPU into an earlier implementation phase.
+The master plan remains authoritative. H-Net composition remains P4-gated; Burn B0-B2 may be constructed early in an isolated path, while stateful GRU integration, device promotion and default-path replacement retain their own dependencies.
 
 1. **Immediate: P0 protocol-capable action boundary.** Preserve current checkpoints; produce and validate a candidate with the required structured-output vocabulary/schema; keep tool execution disabled; prove fail-closed behavior and pending approval trace.
 2. **Then: P0.5 peer-slot foundation.** Implement bounded slot identity/lifecycle, baseline pool and minimum idle floor, typed inbox, occupancy accounting, immutable snapshot and race/stale/restore/resource tests.
 3. **Then: P1 common data/reproducibility gate.** Provenance/license, family-disjoint splits, independent holdout, manifest/hash, deterministic run identity, resume equivalence, candidate restore/rollback and resource preflight.
 4. **After the common gate:** P1 code and canonical NCM codec → frozen codec → shared-GRU generator → fixed corruption baseline. SI-0 ownership/reward-path audit can proceed in parallel as low-load source audit.
 5. **P2 → P3 → P4 → P5:** preserve the master plan dependency chain. H-Net Byte/BPE and H-Net↔NCM composition are P4 research, after independent baselines; they do not block P5.
-6. **After P5→DC-M v1.0:** P6 Burn and StarPU/DARTS implementation/prototypes in the order above, followed by OS-enforced isolation and device-placement gates.
+6. **Burn-first:** B0-B2 source audit, CPU substrate and stable operation ports begin before P5→v1.0 in an isolated candidate path; B3 waits for the P3 state bridge; B4-B6 follow their device/promotion gates. StarPU/DARTS is optional and deferred. Default-path replacement, physical placement and OS-enforced isolation remain behind P5→DC-M v1.0→P6.
 7. **P7:** integrated quality/resource/security/release evaluation.
 
 ### Immediate next task for the user/implementation operator
