@@ -128,8 +128,8 @@ Burn and StarPU/DARTS can be composed, but neither is a drop-in replacement for 
 **Before P5→v1.0:** source/API/license/version/target-platform audit, call-path and ownership map, benchmark fixtures and compatibility probes only. No default runtime switch.
 
 **After P5→v1.0, under P6:**
-1. Burn CPU stateful adapter: GRU step/sequence parity, weight conversion, hidden-state semantics, dtype, checkpoint and restore.
-2. StarPU 1.5.0 DARTS independent CPU task-DAG/data-locality benchmark against dmdas and existing DC-M scheduling.
+1. StarPU 1.5.0 DARTS independent CPU task-DAG/data-locality benchmark against dmdas and existing DC-M scheduling (RB-5).
+2. Burn CPU stateful adapter: GRU step/sequence parity, weight conversion, hidden-state semantics, dtype, checkpoint and restore (RB-6).
 3. StarPU CPU codelet invoking a Burn CPU operation; test identity, dependencies, data lifetime, cancellation, worker failure, restore and fallback.
 4. Map coarse Effective Neuron groups/subgraphs to StarPU handles through an adapter; DC-M remains canonical owner.
 5. Compare ResourceBudgetVector + existing runtime, ResourceBudgetVector + DARTS, Burn without StarPU, and Burn + StarPU/DARTS on matched workloads.
