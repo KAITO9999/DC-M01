@@ -12,6 +12,7 @@ import com.google.ai.edge.litert.BuiltinNpuAcceleratorProvider
 import com.google.ai.edge.litert.CompiledModel
 import com.google.ai.edge.litert.Environment
 import com.google.ai.edge.litert.TensorBuffer
+import com.google.ai.edge.litert.TensorType
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.DataInputStream
@@ -551,7 +552,6 @@ internal class LiteRTNpuSidecar(
                     existing to false
                 } else {
                     createNamedModelSession(
-                        sessionKey = sessionKey,
                         modelDigest = modelDigest,
                         signatureDigest = signatureDigest,
                         modelBytes = modelBytes,
@@ -637,7 +637,6 @@ internal class LiteRTNpuSidecar(
     }
 
     private fun createNamedModelSession(
-        sessionKey: String,
         modelDigest: String,
         signatureDigest: String,
         modelBytes: ByteArray,
