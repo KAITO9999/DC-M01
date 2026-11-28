@@ -142,16 +142,17 @@ Resource costの候補要素:
 
 `excess_i = max(0, share_i - grace_band_i)`
 
-`rate_i = alpha_i * excess_i * scarcity_i * contention_i`
+`rate_i = alpha_i * excess_i * (base_i + beta_i * scarcity_i + gamma_i * contention_i)`
 
 `cost_i(t + dt) = clamp(cost_i(t) + rate_i * dt - recovery_i * dt, 0, cap_i)`
 
+- `base_i`はgrace bandを超えた継続占有に対する小さな基礎cost。競合がなくても、soft budgetを長時間占有すれば緩やかに積み上がる。
 - `scarcity_i`は空き容量・global pressure・thermal/power marginを反映する。
-- `contention_i`は他taskの待ち時間・peer-slotの待機・同一device queueの競合を反映する。
+- `contention_i`は他taskの待ち時間・peer-slotの待機・同一device queueの競合を反映し、costを追加増幅する。
 - 高占有が続くほどcostが緩やかに積み上がる。利用を下げたら別のrecovery rateで徐々に戻す。短いburstはgrace/burst reserveで許容する。
 - 各resourceのcostは別々に保持し、GPU使用量をCPU時間へ変換するなどの無根拠な単位統合をしない。VOCに入れるときのみ、校正済みのcost conversionを使う。
 - 進捗はcostをゼロにする免罪符ではない。progress-per-cost / marginal VOCをモデルが判断する材料として返す。
-- 高利用率でも他資源が余り、待機taskがなく、利用効率が高い場合はcost rateを抑える。一方、低い平均利用率でも特定device memoryを長時間占有し他処理を止める場合はmemory occupancy costを反映する。
+- 高利用率でも他資源が余り、待機taskがなく、利用効率が高い場合はcontention増幅を抑えるが、grace band超過分の基礎costは残す。一方、低い平均利用率でも特定device memoryを長時間占有し他処理を止める場合はmemory occupancy costを反映する。
 
 これは初期候補式であり、係数・grace band・回復率を固定値で決めない。replay traceとmatched workloadで校正する。
 
