@@ -152,5 +152,30 @@ class CapabilityRoutingTests(unittest.TestCase):
         self.assertNotIn("NPU", BackendCapabilityRegistry().available_backends("compiled_tensor_graph", status))
 
 
+    def test_litert_cpu_does_not_promote_unavailable_termux_cpu_tasks(self):
+        registry = BackendCapabilityRegistry()
+        status = {
+            "Termux_CPU": "WARNING",
+            "Vulkan_GPU": "404_error",
+            "NPU_Runtime": "NOT_INTEGRATED",
+            "LiteRT_CPU": "OK",
+            "LiteRT_NPU": "NOT_READY",
+        }
+        rows = {row["backend"]: row for row in registry.describe(status)}
+        self.assertTrue(rows["CPU"]["available"])
+        self.assertEqual(rows["CPU"]["supports"], ["compiled_tensor_graph"])
+        self.assertEqual(rows["CPU"]["executor_by_task"], {
+            "compiled_tensor_graph": "litert_cpu_sidecar",
+        })
+        self.assertEqual(
+            registry.available_backends("compiled_tensor_graph", status),
+            ["CPU"],
+        )
+        self.assertEqual(
+            registry.available_backends("model_inference", status),
+            [],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
