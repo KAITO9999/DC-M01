@@ -116,5 +116,41 @@ class CapabilityRoutingTests(unittest.TestCase):
             self.assertEqual(prompt_sets["CPU"], prompt_sets["GPU"])
 
 
+    def test_litert_npu_is_available_only_for_compiled_tensor_graphs(self):
+        registry = BackendCapabilityRegistry()
+        status = {
+            "Termux_CPU": "OK",
+            "Vulkan_GPU": "404_error",
+            "NPU_Runtime": "NOT_INTEGRATED",
+            "LiteRT_CPU": "OK",
+            "LiteRT_NPU": "OK",
+        }
+        rows = {row["backend"]: row for row in registry.describe(status)}
+
+        self.assertTrue(rows["NPU"]["available"])
+        self.assertEqual(rows["NPU"]["supports"], ["compiled_tensor_graph"])
+        self.assertFalse(rows["NPU"]["executor_by_task"].get("model_inference"))
+        self.assertEqual(
+            registry.available_backends("compiled_tensor_graph", status),
+            ["CPU", "NPU"],
+        )
+        self.assertEqual(
+            registry.available_backends("model_inference", status),
+            ["CPU"],
+        )
+
+    def test_legacy_npu_runtime_detection_does_not_promote_tensor_graph_npu(self):
+        status = {
+            "Termux_CPU": "OK",
+            "Vulkan_GPU": "404_error",
+            "NPU_Runtime": "OK",
+            "LiteRT_NPU": "NOT_READY",
+        }
+        rows = {row["backend"]: row for row in BackendCapabilityRegistry().describe(status)}
+        self.assertFalse(rows["NPU"]["available"])
+        self.assertEqual(rows["NPU"]["supports"], [])
+        self.assertNotIn("NPU", BackendCapabilityRegistry().available_backends("compiled_tensor_graph", status))
+
+
 if __name__ == "__main__":
     unittest.main()
