@@ -149,6 +149,6 @@ DC-Mの「メモリを単なる履歴置き場ではなく、状態・接続・�
 - Effective Neuron remains the canonical owner of logical neuron IDs, topology, activation proposals and logical state. It does not become a StarPU task graph or Burn tensor object.
 - Burn is a candidate executor for tensor/kernel operations; StarPU/DARTS is a candidate coarse task/data scheduler. They are complementary and must be evaluated separately before composition.
 - Map versioned neuron groups/subgraphs to coarse StarPU tasks through an adapter. Keep canonical IDs, generation/version, dirty ranges, resource budget and rollback in DC-M-owned contracts.
-- First prove Burn CPU stateful-GRU parity and restore; independently reproduce StarPU/DARTS CPU task-locality behavior; then test a StarPU CPU codelet calling Burn CPU operations. Device interop is later and capability-gated.
+- First reproduce StarPU/DARTS CPU task-locality behavior (RB-5), then prove Burn CPU stateful-GRU parity and restore (RB-6), then test a StarPU CPU codelet calling Burn CPU operations. Device interop is later and capability-gated.
 - Do not dispatch one task per neuron or recurrent token step. Preserve GRU dependencies and compare scheduler overhead against useful compute.
 - Implementation remains behind P5→DC-M v1.0→P6; current CPU reference runtime and Dense baseline remain intact.
