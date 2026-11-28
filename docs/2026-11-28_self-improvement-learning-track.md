@@ -1,6 +1,6 @@
 # DC-M Self-Improvement / Active Learning Track（2026-11-28）
 
-> Status: standalone candidate plan. This document is intentionally **not integrated** into the master implementation plan or execution queue. It records research findings, current-source reconciliation, proposed order, dependencies and acceptance gates for later review.
+> Status: standalone candidate plan with a **narrow cross-link added 2026-11-29**. Only the bounded compute/code delegation and fallback-learning slice is now referenced by the master plan and execution queue via docs/2026-11-29_integrated-runtime-reasoning-architecture.md; SI-0..SI-6 as a whole, its learning architecture and training sequence remain independently gated and are not blanket-adopted.
 >
 > Authority: this track does not override `docs/2026-11-13_master-implementation-plan.md`, `docs/ACTIVE_PATH.md`, `docs/EXECUTION_QUEUE.md`, TaskTree, host permissions, resource hard limits or existing checkpoint/data lineage.
 
@@ -280,10 +280,23 @@ This is a candidate track order. It does not alter the project's P0–P7 phase o
 - Train policy/model components only after trace quality, source/license provenance, deterministic replay, train/valid/test family separation, interruption/resume, checkpoint restore/rollback and resource preflight are verified.
 - Compare each candidate independently: baseline Curiosity vs LPM, raw novelty vs learnability filter, no reflection vs verified reflection memory, fixed curriculum vs Proposer/Guide, fixed compute vs VOC.
 - Run paired seeds and independent holdout; report quality, transfer, failure recovery, compute, latency, memory and thermal metrics separately.
-- Integrate into the master plan only after the user reviews this standalone track and its acceptance evidence.
+- The broader self-improvement track remains separate until its own acceptance evidence is reviewed; the explicitly cross-linked SI-6A delegation slice is governed by the 2026-11-29 integrated architecture plan.
 
 **Acceptance:** all individual gates pass, no existing invariant is weakened, rollback is demonstrated, and end-to-end improvement is reproducible. Otherwise retain the successful components separately and mark the rest experimental.
 
+### SI-6A — delegated compute/code work and fallback learning (2026-11-29)
+
+This is a narrow integration of the existing Proposer / Guide / Solver, VOC and verified-failure concepts. It reuses the existing workflow, worker, resource and evidence owners; it does not create another task lifecycle, scheduler, trace store or agent process.
+
+- A delegated work item must carry a TaskTree task/dependency ID, immutable input reference/hash, bounded operation class, expected result schema, independent acceptance tests/verifier, resource estimate, deadline/retry limit, permission class, data sensitivity and output artifact hash/provenance.
+- Begin with deterministic local calculation and read-only retrieval/analysis. Delegate larger or parallelizable compute only when queue delay, verification cost and expected value justify it. A worker returning output is not a PASS.
+- Arbitrary generated code/shell is not enabled by this subtrack. It remains blocked until the master P6 OS-enforced isolation, quota/cleanup/network-policy and blind-code benchmark gates pass.
+- On worker loss, timeout, deadline/resource pressure, schema or test failure, stale environment or missing evidence: cancel/check status to avoid duplicate side effects; allow bounded safe retry; otherwise split to smaller work, invoke an already-authorized local fallback, or pause/defer with a resumable state and reason.
+- Compare delegation versus local execution on verified success, correctness, latency, queue wait, compute/resource cost, fallback success and duplicate execution. Learn both correct delegation and correct non-delegation/pause choices.
+- Positive action training retains the existing accepted + executed + PASS + evidence eligibility gate. Negative/failure episodes may inform diagnostic/contrastive evaluation only when independently verified; an unverified suspected cause is not FACT and cannot be promoted as a successful action sample. Learning never expands permissions or hard budgets.
+- Source-of-truth remains TaskTree for lifecycle, ResourceBudget/Host for admission and hard ceilings, VerifiedToolTraceStore for execution/verification trace, and MemoryWorkbench for evidence/lessons.
+
+See docs/2026-11-29_integrated-runtime-reasoning-architecture.md §6. This limited cross-link does not integrate or authorize the remainder of this standalone self-improvement track.
 ## 7. Cross-track dependencies and hard boundaries
 
 - P0 action contract / verified trace: required for model-generated proposals and trace-backed learning. Until then, use offline candidates and deterministic local adapters.
