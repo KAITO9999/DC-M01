@@ -339,6 +339,8 @@ class LiteRTNpuSidecarClient:
         result = self._json_request(OP_PROBE, "accelerator probe")
         if result.get("backend") != "LiteRT":
             raise ConnectionError("LiteRT accelerator probe response has an invalid backend")
+        if result.get("tensor_graph_cache_reference_supported") is True:
+            self._tensor_model_reference_supported = True
         return result
 
     def thermal_snapshot(self) -> dict[str, object]:
