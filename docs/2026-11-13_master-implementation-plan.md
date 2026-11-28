@@ -20,6 +20,7 @@
 12. `docs/2026-11-28_embedding-representation-and-cuvs-track.md`: CCE / FBTT-Embeddingの第一候補探査、cuVS独立高優先度のベクトル互換レイヤー、次元拡張時の能力保持・低次元初期学習の研究詳細。
 13. `docs/2026-11-28_crosscutting-replacement-audit.md`: GitHub mainの実装経路・既存機構・置換候補・モデル向けfeature・事前計算・互換性区分をまとめた横断コード監査。計画の詳細資料であり、P5→v1.0→P6 gateを変更しない。
 14. `docs/2026-11-28_research-sources-index.md`: 現行実装・候補runtime・研究予定で参照した論文、公式docs、upstream codeのsource index。ライセンス・対象platform・証拠限界を個別に確認する。
+15. `docs/2026-11-29_integrated-runtime-reasoning-architecture.md`: Burn × StarPU/DARTS × Effective Neuron、H-Net × Mamba-3 × NCM/RQ-MoE、LRT/DiffuPlan/CID、labelled snapshot retrieval、計算/コード委託の横断統合設計。既存phase gateと責務所有権は変更しない。
 
 古い予定表・監査スナップショットは、固有の根拠・判断履歴を持つ場合は削除せず「履歴/置換済み」と明示する。現行の判断は正本から参照し、古い内容が実行順や現在状態を上書きしないようにする。
 
@@ -180,6 +181,8 @@
 
 完了条件: codecのlossless/controlled reconstruction特性、level別情報量、freeze後generatorのholdout性能、single-GRU適合性、corruption/scale policyの校正、candidateからの復元が再現可能である。P4のsemantic pathがNCMを使う場合は、このゲートを通過したversion/hashだけを参照する。
 
+**2026-11-29 H-Net/Mamba-3/RQ-MoE research extension:** paper-faithful NCM (Transformer generator) remains a separate reference baseline. H-Net + Mamba-3 sequence modules, a Mamba-3 NCM-generator adaptation, and RQ-MoE residual quantization are separately identified experimental variants. They do not automatically replace the canonical single-shared-GRU Native route; see `docs/2026-11-29_integrated-runtime-reasoning-architecture.md` §2.
+
 ### P2 — Visual structured learningを同じGRUへ接続する
 
 **目的:** contour / region / layer / palette / spatial relationを同一GRUで予測する。
@@ -216,6 +219,8 @@
 
 完了条件: 同一入力・同一seedでDense baselineと比較でき、記憶の更新・復元・rollback・再開が再現可能。
 
+**2026-11-29 addition:** after the P3 full-state bridge, evaluate low-resolution labelled snapshot search as a candidate-discovery index, not a canonical state store. Similarity alone never triggers restore; full model/checkpoint, schema, topology, conditioning, evidence lineage and integrity must pass before state reuse. Keep retention/importance, reuse validity and refresh scope as separate decisions.
+
 ### P4 — Language understanding / utterance / semantic decomposition / demo learning
 
 **目的:** コードだけでなく自然言語の意図・意味構造・発話を獲得し、デモされた行動過程を再利用可能な記憶へ圧縮する。
@@ -237,6 +242,7 @@ Demo learning / process snapshot:
 4. 回答が安定するまでの暫定snapshotを保持し、独立した複数のholdout windowで成功率・再現率・回帰が安定したら、重複状態をconsolidateし有用な少数snapshotを残す。
 5. 取得数だけに報酬を与えない。検証済み品質改善をR_qualityとし、予算超過snapshotに R_k = R_quality * exp(-lambda * max(0, k - k_target)) - beta * redundancy - gamma * storage_cost の減衰/費用を適用。実際のlambda/beta/gammaはablationで決め、snapshotがholdoutの改善またはrollback安全性を示した場合だけ正の報酬を与える。
 6. 初回snapshotの自発取得はmodel proposalとhost approvalの組で評価し、過剰取得・重複・低情報snapshot・holdout劣化を負の事例として学習する。
+7. low-resolution cacheとlabelled snapshot indexによる類似状態の候補探索を比較する。importance axesと条件付き用途を保持し、低頻度だけで削除・統合しない。近似indexはsnapshot/evidenceの正本を上書きしない。
 
 現状: demo snapshot retention/utility reward、自然言語能力、web evidence truth/suspicion benchmarkは計画段階。P3のNative state bridgeとP0 traceが揃った後に実装する。
 
@@ -266,6 +272,7 @@ NCMの初期codec/generator学習はP1-NCMで行う。P4では意味表現・Evi
 3. MoEはoptional expert parameter bankとして保持。routing load balance・expert specialization・capacity・latencyを測る。
 4. Dense / Effective Neuron / MoE / MoE+Effective Neuronを同一seed・データ・compute budgetで比較。
 5. event schedulerとdense fallbackのcutoverを端末・graph規模別に測定し、固定の普遍閾値を主張しない。
+6. logical activation/placement proposalとcoarse neuron-group/subgraph task mappingを定義し、固定seed/state/telemetry fixtureで論理判断をreplay可能にする。Host hard limitsとcanonical state ownershipは維持する。
 
 現状: LatentExpertPoolは実験的。Effective Neuronの動的topology学習は未実装。
 
@@ -306,6 +313,8 @@ P3〜P5の実装と並行して、docs/2026-11-13_p6-learning-method-review.md�
 7. workspace外へのread/write、symlink/path traversal、network、child process、fork bomb、CPU/RAM/time/output/file quota、signal/group cleanup、環境変数漏洩を攻撃テストする。
 8. StarPU / DARTSはP6の候補runtimeとして段階評価する。まずDARTSのdata-locality/out-of-core schedulingを、既存WorkloadAwareScheduler・PlacementLedger・ResidentMemoryStore・BackendExecutionRouterと責務比較する。既存logical ID/generation/quality gate/ResourceGovernorはDC-M側に保持し、StarPUのdata handles・replica/coherency・task DAG・transfer schedulingはadapter経由で利用する。既存executorはcodelet候補として個別適格性・parityを確認し、NPU/Android対応を仮定しない。P5後のv1.0 gateを越えるまでは研究・prototypeのみで、default runtime置換は禁止。比較はcompute/transfer/sync/end-to-end latency、transfer bytes、peak memory、throughput、P50/P95/P99、parity/fallbackを含む。
 
+**2026-11-29 combined candidate:** Burn is the tensor/kernel execution candidate; StarPU/DARTS is the coarse task/data scheduler; Effective Neuron remains the logical activation/state owner. First test Burn CPU parity, then Burn invocation through StarPU CPU codelets, and only afterward supported device-buffer/queue interop. Avoid per-token/per-neuron tasks; preserve recurrent dependencies and map coarse groups/subgraphs. QAT and Android/Qualcomm support remain version/platform-specific gates.
+
 完了条件: 実backend dispatchが確認されるか、OS隔離外から越えられないこととquotaを実証する。P0の90% code benchmark gateも満たすまで教育用VMの実行権限を開放しない。
 
 ### P7 — Integrated evaluation / release gate
@@ -315,6 +324,18 @@ P3〜P5の実装と並行して、docs/2026-11-13_p6-learning-method-review.md�
 - quality・latency・resource・securityを別指標として評価。
 - active pathとexperimental pathを区分し、未検証を実装済みと表現しない。
 - 旧checkpoint/provider/scene schemaからのmigrationとrollbackを検証。
+
+## 3.1 Cross-cutting integrated architecture track (2026-11-29)
+
+The detailed candidate architecture is in `docs/2026-11-29_integrated-runtime-reasoning-architecture.md`. Its integration order is constrained by the existing P0–P7 phases:
+
+- **P1 / P1-NCM:** H-Net + Mamba-3 + NCM + RQ-MoE are compared as separately identifiable representation/generator variants after the P1 data, provenance, holdout and reproducibility gate. Preserve paper-faithful NCM and current single-GRU Native as distinct baselines.
+- **P3 → P4:** low-resolution labelled cache and snapshot similarity recall are designable early, but persistent state reuse waits for full snapshot identity, restore and rollback. Similarity produces a candidate, not automatic restoration.
+- **P4 / P0 trace:** LRT latent refinement, DiffuPlan selective plan revision and CID phase-1 asynchronous read-only tool access are staged separately before composition. Tool intents remain typed proposals through TaskTree/Host/VerifiedToolTraceStore; no permission bypass.
+- **P0/P0.5/P6:** safe calculation/read-only compute may use approved adapters and workers. Arbitrary code execution requires the P6 OS-enforced isolation and blind-code gates. Delegation/fallback evidence uses the existing verified learning path only under its eligibility rules.
+- **P3/P5 → P6:** Effective Neuron owns logical activation/state; Burn executes eligible kernels; StarPU/DARTS schedules coarse task/data movement within ResourceBudget. Physical placement/default runtime replacement remains after P5→v1.0 and the relevant parity, performance and rollback gates.
+
+Do not introduce another cache manager, scheduler/governor, task lifecycle, evidence store or persistent agent to implement this composition. Evaluate candidates by ablation; keep components separate when composition adds overhead or causes state/quality loss.
 
 ## 4. 依存関係
 
