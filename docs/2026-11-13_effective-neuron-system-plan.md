@@ -40,14 +40,17 @@ DC-Mの「メモリを単なる履歴置き場ではなく、状態・接続・�
 6. **Locality**: 接続近傍・活性頻度でpartition/reorderし、ID remap tableを保持。状態・接続・checkpoint・外部参照を同時に移行する。
 7. **Agency**: モデルが直接メモリ構造を書き換える前に、activate/suppress/connect/reweight/relocateのtyped proposalを出す。Host validatorがbudget・権限・品質・rollbackを確認する。
 8. **Learning**: topology/threshold更新は後段。Dense referenceと比較し、品質・安定性・忘却・再現性を確認してから採用。
+9. **Partial determinism**: 同一logical IDs・topology/schema・model revision・seed・input・telemetry fixtureの下で、activation/placement proposalと選択理由をreplayできるようにする。実workerのOS scheduling順までbitwise deterministicとは仮定しない。adaptive executionはHostのhard limitsとResourceBudget内でのみ行う。
 
 ## 3. DC-M内の責務境界
 
 - **Native GRU**: 現在の学習可能な共通モデル核。text/code/visual adapterを同じGRUへ接続する方針は維持する。既存checkpoint互換を崩してまでEffective Neuronを直接置換しない。
 - **Effective Neuron Runtime**: まずはmemory-resident state graphのCPU参照実行器。GRU hidden stateそのもの、学習済み言語能力、モデル内部の自律思考と誤認しない。
+- **実行runtimeとの境界 (2026-11-29)**: Effective Neuronはlogical neuron ID / topology / activation / canonical stateの所有者であり、Burnはtensor/kernel実行候補、StarPU/DARTSはcoarse task DAG・worker・data locality・transfer scheduling候補とする。physical data handle/replicaはadapter側の一時mappingで、logical stateの正本をStarPUやBurnへ移さない。統合詳細は`docs/2026-11-29_integrated-runtime-reasoning-architecture.md` §5。
 - **次の統合点**: Native modelがtyped memory read/updateを呼べる境界を作る。prompt文字列へmemoryを混ぜるだけの現行経路と、モデル状態から直接memory操作する経路を別々に計測する。
 - **NCMInferencePath**: 現在は複雑度ヒューリスティックによるcontext/routing計画。学習済み多段推論や独立4回生成とは扱わない。
 - **MoE**: `LatentExpertPool`はNative GRUのforward/generationへ実接続されている。削除せずoptional baselineとして維持し、学習・品質・速度のablation後に採否を決める。
+- **Burn / StarPU / DARTS**: Burnはkernel executor候補、StarPUはtask/data runtime、DARTSはdata-aware unlockとlocality/eviction policy候補。Effective Neuronのlogical activation ownerやDC-MのResourceGovernor / PlacementLedgerを置換しない。まずBurn CPU operationをStarPU CPU codeletから呼ぶ検証を行い、device buffer/queue interopは別gateとする。
 - **外部Qwen**: optional teacher/reference route。Native DC-Mの主モデル・Effective Neuron本体にしない。
 
 ## 4. 現在の実体と乖離
@@ -100,7 +103,8 @@ DC-Mの「メモリを単なる履歴置き場ではなく、状態・接続・�
 - CHESS/DIPを参考にquality-aware thresholdを層/チャネル/タスクごとに評価。
 - Structured RigL等を参考に接続の再配線を学習する。ただし最初は小規模GRU hidden graphでablation。
 - Dense / Effective Neuron / MoE / MoE+Effective Neuronを同一データ・seed・budgetで比較。
-- 評価: task accuracy/perplexity/exact match、recall、active density、edge visits、wall p50/p95、CPU time、memory traffic、energy/thermal、stability。
+- Logical activation/placement proposalをversioned neuron groupsまたはsubgraphへ写像し、固定fixtureでproposalと判断理由のreplay parityを確認する。StarPUへ渡すtaskはcoarse-grained group/subgraph単位とし、neuron単位・recurrent token step単位のtask explosionを避ける。
+- 評価: task accuracy/perplexity/exact match、recall、active density、edge visits、wall p50/p95、CPU time、memory traffic、energy/thermal、stability、task scheduling overhead、transfer/sync、fallback/restore。
 
 ### P4 — GPU/NPU placement
 
@@ -108,6 +112,7 @@ DC-Mの「メモリを単なる履歴置き場ではなく、状態・接続・�
 - GPU: persistent/tiled recurrent kernels、CSR blockまたはN:M structured blocksを候補にし、Vulkan/対象SDKで実dispatch可能か確認。
 - NPU: Qualcomm QAIRT/HTP shared bufferをAndroid app/native boundaryで検証。NNAPIを新規主経路にしない。
 - 転送/同期込みのend-to-end latencyがCPUより良い場合だけ採用。llvmpipeはGPU性能根拠にしない。
+- **Burn × StarPU/DARTS prototype:** P5→DC-M v1.0→P6 gate後、まずBurn CPU parity、次にStarPU CPU codelet invocation、最後に対応が証明されたdevice buffer/queue interopを評価する。DARTSのworker schedulingはmodel plan/ResourceBudgetの制約内に閉じ、StarPU data handleをsecond canonical placement ledgerにしない。Android / Adreno / Qualcomm NPU supportは別途probeし、利用可能と仮定しない。
 
 ### P5 — PIM / associative / neuromorphic
 
@@ -119,6 +124,8 @@ DC-Mの「メモリを単なる履歴置き場ではなく、状態・接続・�
 - Performance: warmup/repeats、p50/p95、CPU time、device time、transfer/sync、memory bytesを別計測。
 - Robustness: malformed snapshot、topology mismatch、partial state、resume、rollback、resource exhaustionを検証。
 - Compatibility: 既存checkpoint・runtime provider・tokenizer・MoE設定を無断変更しない。
+- Logical replay: 同じstate/version・input・seed・policy fixtureでactivation/placement proposalとID remapが再現でき、snapshot/restore/rollbackでcanonical ownerが維持される。
+- Fallback: stale mirror、partial transfer、worker loss、scheduler failure、resource pressure時にdense/CPU canonical pathへ安全に戻れる。
 - Claims: 実dispatch・実測のないGPU/NPU/PIM機能を「実装済み」と表記しない。
 
 ## 7. 研究一次資料
