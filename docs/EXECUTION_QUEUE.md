@@ -2,7 +2,7 @@
 
 ## 2026-11-29 Burn-first execution order (PLAN ONLY; supersedes earlier Burn/StarPU ordering)
 
-**Decision:** construct the Burn execution path first; no Burn-vs-StarPU comparison is scheduled. Burn is the planned Rust tensor/kernel executor. StarPU/DARTS is deferred as an optional coarse task/data scheduler and is not a prerequisite.
+**Decision:** Burn and StarPU/DARTS are complementary layers, not alternatives. Burn executes tensor/kernel operations; StarPU schedules coarse task DAGs and data locality; DARTS provides locality-aware scheduling. Build the Burn CPU substrate and StarPU CPU codelet adapter together early, then connect them through a bounded execution interface. Do not dispatch per-token/per-neuron tasks; retain Python/NumPy as correctness oracle until matched parity and resource gates pass.
 
 1. B0 source/call-path/ownership audit starts immediately.
 2. B1 isolated Burn CPU substrate is built alongside P1 common data/reproducibility work; it does not change the active Python path.
@@ -23,7 +23,7 @@ Detailed sequence: `docs/2026-11-29_burn-first-native-execution-plan.md`. This i
 **Do not advance these candidates ahead of their gates:**
 - H-Net × NCM unified codec/generator and residual-safe composition: P1-NCM independent baselines first; formal H-Net Byte/BPE interoperability and composition remain P4.
 - Burn: follow B0-B6 in `docs/2026-11-29_burn-first-native-execution-plan.md`; B0-B2 are allowed before P5→v1.0 because they build an isolated CPU path without switching defaults. GRU stateful integration and device/default-path promotion remain dependency-gated.
-- StarPU/DARTS: deferred optional scheduler/data layer. No Burn-vs-StarPU comparison is planned; do not block Burn on StarPU. Consider it only if a later measured coarse scheduling/data-locality bottleneck justifies it.
+- StarPU/DARTS: implement as the coarse task/data scheduling layer alongside Burn, not as a competing tensor executor. Initial path is Burn CPU operation inside StarPU CPU codelets; device-buffer/queue interop follows only after CPU parity and measured transfer need.
 
 Detailed design and acceptance steps: `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md`.
 This queue pointer is documentation only; it does not authorize code, training, checkpoint promotion, runtime switching or arbitrary code execution.
@@ -31,7 +31,7 @@ This queue pointer is documentation only; it does not authorize code, training, 
 ## Active (integrated 2026-11-28)
 
 1. **P0 — protocol-capable action boundary (not complete):** current main exposes explicit propose_action only; model_tool_selection_connected=false and action_execution_enabled=false. The vocab26 checkpoint lacks required JSON characters and fails closed. Preserve current checkpoints while building/testing a protocol-capable candidate.
-2. **P0.5 — peer-slot build track (not present in current main):** DuplexTaskManager is a bounded fixed worker pool, not peer-slot. Implement slot identity/lifecycle, baseline pool 2 + minimum idle 2, bounded add/remove/drain/recovery, occupancy/context/KV accounting, typed inbox, separated holding cost/attributable x1.05 failure event, Toggle Notebook, Timer and immutable snapshot. Test races, stale/trust, restore, thermal/resource and 1/2/3+ slot matched workloads before dynamic slot policy learning.
+2. **P0.5 — peer-slot build track (not present in current main):** DuplexTaskManager is a bounded fixed worker pool, not peer-slot. Implement slot identity/lifecycle, baseline total 2 slots: reception/idle 1 + execution 1; no separate minimum-idle floor, bounded add/remove/drain/recovery, occupancy/context/KV accounting, typed inbox, separated holding cost/attributable x1.05 failure event, Toggle Notebook, Timer and immutable snapshot. Test races, stale/trust, restore, thermal/resource and 1/2/3+ slot matched workloads before dynamic slot policy learning.
 3. **P1 common data gate (not complete):** current active data is a single numeric-string task family (80/20); establish source/license/provenance, family-disjoint train/valid/test, independent holdout, manifest/hash, deterministic run identity, resume equivalence, candidate restore/rollback and resource preflight before long training.
 4. **SI-0 source-of-truth audit (parallel, low-load):** identify the actual reward:penalty 0:0 consumer and ownership of reward, progress, efficiency, resource cost and compute allowance. Reuse existing ledgers/controllers; do not change formulas before reproducing the path.
 5. **SI-1/SI-2 foundations:** after SI-0, define host-owned VOC/ComputeAllowance separately from reward and add failure taxonomy to existing verified traces. Do not create another trace store or task lifecycle.
