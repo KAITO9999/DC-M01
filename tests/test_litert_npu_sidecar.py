@@ -172,7 +172,7 @@ class LiteRTNpuSidecarClientTests(unittest.TestCase):
             + encoded_name
             + struct.pack(">BB", dtype_code, len(shape))
             + (struct.pack(f">{len(shape)}I", *shape) if shape else b"")
-            + struct.pack(">I", len(payload))
+            + struct.pack(">I", __import__("math").prod(shape) if shape else 1)
             + payload
         )
 
