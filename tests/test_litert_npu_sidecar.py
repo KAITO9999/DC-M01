@@ -1,4 +1,5 @@
 import json
+import hashlib
 import math
 import socket
 import struct
@@ -13,6 +14,7 @@ from src.foundations.compute.litert_npu_sidecar import (
     OP_RUN_GPU,
     OP_RUN_NPU_PROFILE,
     OP_RUN_TENSORS,
+    OP_RUN_TENSORS_REF,
     TensorInput,
     TensorOutput,
     OP_THERMAL,
@@ -327,6 +329,94 @@ class LiteRTNpuSidecarClientTests(unittest.TestCase):
         self.assertEqual((model_size, input_count, output_count, signature_size), (5, 1, 1, 11))
         self.assertEqual(self.request_payload[10:21], b"decode_step")
         self.assertEqual(self.request_payload[21:26], b"model")
+
+
+    def test_named_tensor_model_is_sent_once_then_referenced_by_sha256(self):
+        output_payload = (
+            struct.pack(">H", 1)
+            + self._encode_tensor("state", 1, (1,), struct.pack(">1f", 2.0))
+        )
+        client = LiteRTNpuSidecarClient()
+        requests = []
+
+        def fake_request(operation, payload):
+            requests.append((operation, payload))
+            return output_payload
+
+        client._request = fake_request
+        model = b"model-payload"
+        inputs = [TensorInput("hidden", "float32", (1,), [0.5])]
+        first = client.infer_tensors(model, inputs, ["state"])
+        second = client.infer_tensors(model, inputs, ["state"])
+
+        self.assertEqual(first, second)
+        self.assertEqual(len(requests), 2)
+        self.assertEqual(requests[0][0], OP_RUN_TENSORS)
+        inline_size = struct.unpack(">I", requests[0][1][:4])[0]
+        self.assertEqual(inline_size, len(model))
+        self.assertIn(model, requests[0][1])
+        self.assertEqual(requests[1][0], OP_RUN_TENSORS_REF)
+        digest = hashlib.sha256(model).digest()
+        self.assertEqual(requests[1][1][:32], digest)
+        reference_size = struct.unpack(">I", requests[1][1][32:36])[0]
+        self.assertEqual(reference_size, 0)
+        self.assertNotIn(model, requests[1][1])
+
+    def test_named_tensor_cache_miss_reuploads_model_once(self):
+        output_payload = (
+            struct.pack(">H", 1)
+            + self._encode_tensor("state", 1, (1,), struct.pack(">1f", 2.0))
+        )
+        client = LiteRTNpuSidecarClient()
+        requests = []
+        outcomes = [output_payload, LiteRTNpuSidecarError(-4, "model cache miss"), output_payload]
+
+        def fake_request(operation, payload):
+            requests.append((operation, payload))
+            outcome = outcomes.pop(0)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+        client._request = fake_request
+        model = b"model-payload"
+        inputs = [TensorInput("hidden", "float32", (1,), [0.5])]
+        client.infer_tensors(model, inputs, ["state"])
+        client.infer_tensors(model, inputs, ["state"])
+
+        self.assertEqual(
+            [operation for operation, _payload in requests],
+            [OP_RUN_TENSORS, OP_RUN_TENSORS_REF, OP_RUN_TENSORS],
+        )
+        self.assertEqual(struct.unpack(">I", requests[2][1][:4])[0], len(model))
+        self.assertIn(model, requests[2][1])
+
+    def test_legacy_sidecar_without_reference_opcode_keeps_inline_compatibility(self):
+        output_payload = (
+            struct.pack(">H", 1)
+            + self._encode_tensor("state", 1, (1,), struct.pack(">1f", 2.0))
+        )
+        client = LiteRTNpuSidecarClient()
+        requests = []
+
+        def fake_request(operation, payload):
+            requests.append((operation, payload))
+            if operation == OP_RUN_TENSORS_REF:
+                raise LiteRTNpuSidecarError(-1, "operation is not allowlisted")
+            return output_payload
+
+        client._request = fake_request
+        model = b"model-payload"
+        inputs = [TensorInput("hidden", "float32", (1,), [0.5])]
+        client.infer_tensors(model, inputs, ["state"])
+        client.infer_tensors(model, inputs, ["state"])
+        client.infer_tensors(model, inputs, ["state"])
+
+        self.assertEqual(
+            [operation for operation, _payload in requests],
+            [OP_RUN_TENSORS, OP_RUN_TENSORS_REF, OP_RUN_TENSORS, OP_RUN_TENSORS],
+        )
+        self.assertFalse(client._tensor_model_reference_supported)
 
 
 if __name__ == "__main__":
