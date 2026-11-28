@@ -36,6 +36,7 @@
 | D19 | `docs/2026-11-28_research-track-flowagent-tool-planning.md` | FlowAgent trajectory/stop prior candidate |
 | D20 | `docs/2026-11-13_p6-learning-method-review.md` | Code curriculum, data quality, execution feedback and training references |
 | D21 | `docs/2026-11-13_architecture-audit.md`, `docs/2026-11-15_architecture-and-context-replacement-audit.md` | Older dated architecture/code audits; treat exact current status as superseded where source has since changed |
+| D22 | `src/ai/native/hybrid_state_adapter.py`, `src/qwen35_state.py`, `src/qwen35_cache.py` | Qwen3.5-compatible recurrent/conv/KV state primitives and fingerprinted capture/restore into Workbench placement metadata; not connected to llama.cpp slot internals |
 
 ## 2. Existing inference/runtime implementations
 
