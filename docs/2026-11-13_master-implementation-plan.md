@@ -638,11 +638,11 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
 
 ### 21.1 この更新の効力
 
-本節は2026-11-28に追加された独立研究予定6件を、既存の全体計画へ統合した現在の優先順である。旧§6「次に実装する順」と docs/EXECUTION_QUEUE.md の2026-11-21時点のActive項目を、本節の順序で置き換える。
+本節は2026-11-28に追加された独立研究予定7件を、既存の全体計画へ統合した現在の優先順である。旧§6「次に実装する順」と docs/EXECUTION_QUEUE.md の2026-11-21時点のActive項目を、本節の順序で置き換える。
 
 - P0〜P7の全体phaseと既存の完了条件は維持する。新規研究trackのP0/P1等の番号はtrack内の順序であり、DC-M全体のphase番号ではない。
 - 単一共有GRU、TaskTree唯一のworkflow lifecycle、Workbenchのtyped memory/evidence、host-owned evaluator・permission・hard limit・rollbackを変更しない。
-- 6件はすべて現時点でPLAN ONLY。予定書の追加はコード実装・データ取得・学習・実行・checkpoint昇格の許可や完了を意味しない。
+- 7件はすべて現時点でPLAN ONLY。予定書の追加はコード実装・データ取得・学習・実行・checkpoint昇格の許可や完了を意味しない。
 - 各trackの詳細手順・研究根拠・成果物案は個別文書を正本とし、本節では依存関係と全体順だけを定める。
 
 ### 21.2 統合対象と役割
@@ -687,6 +687,9 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
    - Code Stage A baselineとblind generalizationを先に確立し、合格後にB→C→Dへ進む。
    - NCMはcanonical codec→freeze→generator→fixed corruption→policyの順で段階評価する。
    - BLT-D/NCM/H-Net diffusion candidateはcanonical P1-NCMとmatched data/computeで比較し、採用/保留/棄却を記録する。いずれもactive checkpointへ自動昇格しない。
+   - **NCM selective state reuse（dLLM-Cache × SPA-Cacheの適応研究）**は、上記generatorとfixed-corruption baselineの成立後に開始する。dLLM-Cache由来のconditioning/generated region分離で「何を再利用候補にするか」を管理し、SPA-Cache由来の低次元proxy・level/layer別予算で「どこを更新するか」を決める。Transformer KV cacheをGRU stateへそのまま移植せず、NCMのhierarchical code・共有GRU stateに合わせて再定義する。既存のstate/cache実装を先に監査し、同じbuffer/cache managerを新設しない。
+   - 初期段階はrequest/run内のephemeral reuseに限定し、state fingerprint・input/conditioning identity・generation/version・invalidation・full-refresh fallbackを必須にする。永続化・cross-session restoreはP3 full state bridge/restore gateを通過してから。
+   - 頻度・recency・意味的重要度は保持/配置優先度に使い、reuse validityとは別スコアにする。proxy判定の計算費用も含め、no-cache/full-refresh/region-cache/proxy-selective-refreshをmatched computeで比較する。
 5. **P2 — visual structured learningのmeaningful holdoutを成立させる。**
    - SceneGraph exact/sequence/relationship、未見seed・shape・occlusion、image→structure→render cycleを評価する。
    - PEARLはPEA0のsource/license/task auditを並行可能。PEA1以降のtrajectory corpus・predictor学習はP2 qualityとverified image-tool trajectoryが揃ってから。
