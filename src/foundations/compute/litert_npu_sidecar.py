@@ -26,6 +26,7 @@ MAX_MODEL_BYTES = 8 * 1024 * 1024
 MAX_TENSOR_ELEMENTS = 1_048_576
 MAX_TENSORS = 64
 MAX_TENSOR_NAME_BYTES = 128
+MAX_SIGNATURE_BYTES = 128
 MAX_FRAME_BYTES = 12 * 1024 * 1024 + 8
 _REQUEST_HEADER = struct.Struct(">IHHI")
 _RESPONSE_HEADER = struct.Struct(">IhhI")
@@ -96,6 +97,18 @@ def _validate_tensor_name(name: str) -> bytes:
     encoded = name.encode("utf-8")
     if len(encoded) > MAX_TENSOR_NAME_BYTES:
         raise ValueError("tensor name exceeds the 128-byte limit")
+    return encoded
+
+
+
+def _validate_signature(signature: str) -> bytes:
+    if not isinstance(signature, str):
+        raise TypeError("signature must be a string")
+    if any(ord(character) < 0x20 or ord(character) == 0x7F for character in signature):
+        raise ValueError("signature must not contain control characters")
+    encoded = signature.encode("utf-8")
+    if len(encoded) > MAX_SIGNATURE_BYTES:
+        raise ValueError("signature exceeds the 128-byte limit")
     return encoded
 
 
@@ -371,6 +384,7 @@ class LiteRTNpuSidecarClient:
         *,
         accelerator: str = "NPU",
         profile: bool = False,
+        signature: str = "",
     ) -> list[TensorOutput]:
         """Execute a named, multi-input/multi-output LiteRT graph.
 
@@ -426,7 +440,9 @@ class LiteRTNpuSidecarClient:
             output_name_set.add(name)
             encoded_outputs.append(struct.pack(">H", len(encoded)) + encoded)
 
-        payload = bytearray(struct.pack(">IHH", len(model_bytes), len(encoded_inputs), len(encoded_outputs)))
+        signature_bytes = _validate_signature(signature)
+        payload = bytearray(struct.pack(">IHHH", len(model_bytes), len(encoded_inputs), len(encoded_outputs), len(signature_bytes)))
+        payload.extend(signature_bytes)
         payload.extend(model_bytes)
         for encoded in encoded_inputs:
             payload.extend(encoded)
@@ -497,6 +513,7 @@ class LiteRTTensorGraphExecutor:
         output_names: Sequence[str],
         *,
         profile: bool = False,
+        signature: str = "",
     ) -> list[TensorOutput]:
         return self.client.infer_tensors(
             model,
@@ -504,6 +521,7 @@ class LiteRTTensorGraphExecutor:
             output_names,
             accelerator=self.accelerator,
             profile=profile,
+            signature=signature,
         )
 
     def as_callable(
@@ -513,6 +531,7 @@ class LiteRTTensorGraphExecutor:
         output_names: Sequence[str],
         *,
         profile: bool = False,
+        signature: str = "",
     ):
         """Return a zero-argument executor accepted by WorkloadAwareScheduler."""
         # Freeze request values at plan construction; the caller can still create
@@ -522,7 +541,7 @@ class LiteRTTensorGraphExecutor:
         names = tuple(output_names)
 
         def run():
-            return self.execute(model_value, tensors, names, profile=profile)
+            return self.execute(model_value, tensors, names, profile=profile, signature=signature)
 
         return run
 
