@@ -19,6 +19,7 @@ class ComputePlacementPlanner:
     }
     OPERATION_FAMILIES: ClassVar[dict[str, str]] = {
         "model_inference": "model_inference",
+        "compiled_tensor_graph": "compiled_tensor_graph",
         "text_generation": "model_inference",
         "scene_render_2d": "arithmetic_tool",
         "scene_render_3d": "video_analysis",
