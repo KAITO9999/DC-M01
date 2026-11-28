@@ -1,0 +1,30 @@
+name: Peer-slot lifecycle tests
+
+on:
+  push:
+    branches:
+      - work/2026-11-29-p0-p1-runtime
+    paths:
+      - "src/ai/duplex_inference.py"
+      - "src/foundations/execution/peer_slots.py"
+      - "tests/test_peer_slots.py"
+      - "tests/test_duplex_peer_slots.py"
+      - ".github/workflows/peer-slot-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  peer-slot-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run peer-slot lifecycle tests
+        run: |
+          python -m unittest discover -s tests -p "test_peer_slots.py" -v
+          python -m unittest discover -s tests -p "test_duplex_peer_slots.py" -v
