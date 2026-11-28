@@ -5,6 +5,11 @@ on:
     paths:
       - "android/opencl-sidecar/**"
       - "src/foundations/compute/litert_npu_sidecar.py"
+      - "src/runtime_backends.py"
+      - "src/capability_routing.py"
+      - "src/foundations/compute/placement.py"
+      - "tests/test_capability_routing.py"
+      - "tests/test_compute_placement.py"
       - "src/foundations/compute/qualcomm_npu_runtime.py"
       - "scripts/accelerator_*.py"
       - "scripts/prepare_qualcomm_npu_runtime.py"
@@ -52,6 +57,8 @@ jobs:
           python3 --version
           python3 -m unittest \
             tests.test_litert_npu_sidecar \
+            tests.test_capability_routing \
+            tests.test_compute_placement \
             tests.test_qualcomm_npu_runtime \
             tests.test_accelerator_benchmark \
             tests.test_litert_smoke_model -v
@@ -59,6 +66,9 @@ jobs:
             scripts/create_litert_smoke_model.py \
             src/foundations/compute/litert_npu_sidecar.py \
             src/foundations/compute/qualcomm_npu_runtime.py \
+            src/runtime_backends.py \
+            src/capability_routing.py \
+            src/foundations/compute/placement.py \
             scripts/accelerator_probe.py \
             scripts/accelerator_benchmark.py \
             scripts/prepare_qualcomm_npu_runtime.py
