@@ -28,9 +28,14 @@ internal object QualcommNpuRuntimePolicy {
         return required - presentLibraries
     }
 
-    // LiteRT 2.3.2 forwards this exact set to native SetHardwareAccelerators.
-    // Do not append CPU: an NPU-only request must fail rather than silently fall back.
-    fun strictAcceleratorSet(accelerator: Accelerator): Set<Accelerator> = setOf(accelerator)
+    // This describes the caller's requested accelerator, not the final compiled device set.
+    // LiteRT 2.3.2 internally adds CPU when NPU is the sole requested accelerator so that
+    // partially compiled graphs can execute unsupported subgraphs on CPU.
+    fun requestedAcceleratorSet(accelerator: Accelerator): Set<Accelerator> = setOf(accelerator)
+
+    @Deprecated("The name implied a strict execution guarantee; use requestedAcceleratorSet.")
+    fun strictAcceleratorSet(accelerator: Accelerator): Set<Accelerator> =
+        requestedAcceleratorSet(accelerator)
 
     fun isReady(
         deviceSupported: Boolean,
