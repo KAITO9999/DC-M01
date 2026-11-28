@@ -10,6 +10,7 @@ on:
       - "src/foundations/compute/placement.py"
       - "tests/test_capability_routing.py"
       - "tests/test_compute_placement.py"
+      - "tests/test_runtime_backends.py"
       - "src/foundations/compute/qualcomm_npu_runtime.py"
       - "scripts/accelerator_*.py"
       - "scripts/prepare_qualcomm_npu_runtime.py"
@@ -65,6 +66,7 @@ jobs:
             tests.test_litert_npu_sidecar \
             tests.test_capability_routing \
             tests.test_compute_placement \
+            tests.test_runtime_backends \
             tests.test_qualcomm_npu_runtime \
             tests.test_accelerator_benchmark \
             tests.test_litert_smoke_model -v
