@@ -228,6 +228,8 @@ Resource costの候補要素:
 
 **Status: PLAN ONLY.** This combines the existing Burn and StarPU/DARTS candidates without merging their ownership or treating them as drop-in compatible.
 
+See `docs/2026-11-29_integrated-runtime-reasoning-architecture.md` §5 for the cross-track sequence and shared evaluation matrix.
+
 - **Effective Neuron** remains the canonical logical owner of neuron IDs, topology, activation/state, generation and snapshot identity. It produces a versioned logical activation/placement proposal.
 - **Burn** is a tensor/kernel execution candidate. Validate CPU inference, stateful GRU-step adaptation, weight/checkpoint conversion and numeric parity before invoking it from another runtime.
 - **StarPU** manages task DAGs, data handles/replicas, dependencies, transfers and asynchronous worker execution. **DARTS** orders task unlock/data use with locality and future-use-aware eviction. Neither becomes the DC-M resource governor or canonical placement ledger.
