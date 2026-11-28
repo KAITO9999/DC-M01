@@ -18,6 +18,8 @@
 10. `learning/README.md`: 学習データ・チェックポイント・候補・診断の保存先と資格境界。
 11. `docs/2026-11-28_resource-budget-autonomy-track.md`: ResourceBudgetVector、model-facing ResourceState、自律的負荷調整、progressive occupancy cost、StarPU/DARTS・Burn・QATの統合詳細。
 12. `docs/2026-11-28_embedding-representation-and-cuvs-track.md`: CCE / FBTT-Embeddingの第一候補探査、cuVS独立高優先度のベクトル互換レイヤー、次元拡張時の能力保持・低次元初期学習の研究詳細。
+13. `docs/2026-11-28_crosscutting-replacement-audit.md`: GitHub mainの実装経路・既存機構・置換候補・モデル向けfeature・事前計算・互換性区分をまとめた横断コード監査。計画の詳細資料であり、P5→v1.0→P6 gateを変更しない。
+14. `docs/2026-11-28_research-sources-index.md`: 現行実装・候補runtime・研究予定で参照した論文、公式docs、upstream codeのsource index。ライセンス・対象platform・証拠限界を個別に確認する。
 
 古い予定表・監査スナップショットは、固有の根拠・判断履歴を持つ場合は削除せず「履歴/置換済み」と明示する。現行の判断は正本から参照し、古い内容が実行順や現在状態を上書きしないようにする。
 
