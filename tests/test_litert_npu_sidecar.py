@@ -486,5 +486,16 @@ class LiteRTNpuSidecarClientTests(unittest.TestCase):
         self.assertFalse(tensor_outputs_equivalent(close, reference, atol=0.0, rtol=0.0))
 
 
+    def test_probe_reenables_model_reference_after_sidecar_upgrade(self):
+        client = LiteRTNpuSidecarClient()
+        client._tensor_model_reference_supported = False
+        client._json_request = lambda *_args: {
+            "backend": "LiteRT",
+            "tensor_graph_cache_reference_supported": True,
+        }
+        client.probe()
+        self.assertTrue(client._tensor_model_reference_supported)
+
+
 if __name__ == "__main__":
     unittest.main()
