@@ -42,6 +42,7 @@ internal class LiteRTNpuSidecar(
     private val thermalLock = Any()
     private val modelSessionLock = Any()
     private val modelSessions = LinkedHashMap<String, ModelSession>(4, 0.75f, true)
+    private val verifiedModelFiles = LinkedHashMap<String, File>(4, 0.75f, true)
 
     val isRunning: Boolean
         get() = running.get() && worker?.isAlive == true
@@ -150,6 +151,18 @@ internal class LiteRTNpuSidecar(
                 OP_RUN_TENSORS_NPU_PROFILE -> writeResponse(output, 0, runTensorGraph(payload, Accelerator.NPU, profile = true))
                 OP_RUN_TENSORS_GPU -> writeResponse(output, 0, runTensorGraph(payload, Accelerator.GPU))
                 OP_RUN_TENSORS_CPU -> writeResponse(output, 0, runTensorGraph(payload, Accelerator.CPU))
+                OP_RUN_TENSORS_REF -> writeResponse(
+                    output, 0, runTensorGraph(payload, Accelerator.NPU, cachedModelReference = true),
+                )
+                OP_RUN_TENSORS_GPU_REF -> writeResponse(
+                    output, 0, runTensorGraph(payload, Accelerator.GPU, cachedModelReference = true),
+                )
+                OP_RUN_TENSORS_CPU_REF -> writeResponse(
+                    output, 0, runTensorGraph(payload, Accelerator.CPU, cachedModelReference = true),
+                )
+                OP_RUN_TENSORS_NPU_PROFILE_REF -> writeResponse(
+                    output, 0, runTensorGraph(payload, Accelerator.NPU, profile = true, cachedModelReference = true),
+                )
                 OP_RUN_GPU -> writeResponse(output, 0, runModel(payload, Accelerator.GPU))
                 OP_RUN_CPU -> writeResponse(output, 0, runModel(payload, Accelerator.CPU))
                 OP_THERMAL -> {
@@ -160,6 +173,11 @@ internal class LiteRTNpuSidecar(
                     writeResponse(output, 0, thermalSnapshot().toByteArray(Charsets.UTF_8))
                 }
                 else -> writeResponse(output, -1, "operation is not allowlisted".toByteArray())
+            }
+        } catch (error: ModelCacheMissException) {
+            try {
+                writeResponse(output, -4, (error.message ?: "model cache miss").toByteArray(Charsets.UTF_8))
+            } catch (_: IOException) {
             }
         } catch (error: Exception) {
             val message = (error.message ?: error.javaClass.simpleName).take(512)
@@ -525,11 +543,10 @@ internal class LiteRTNpuSidecar(
         payload: ByteArray,
         accelerator: Accelerator,
         profile: Boolean = false,
+        cachedModelReference: Boolean = false,
     ): ByteArray {
-        val request = LiteRTTensorProtocol.decodeRequest(payload)
-        val modelBytes = request.modelBytes
-        val modelDigest = MessageDigest.getInstance("SHA-256").digest(modelBytes)
-            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val request = LiteRTTensorProtocol.decodeRequest(payload, modelReference = cachedModelReference)
+        val modelDigest = request.modelSha256
         val graphSignature = buildString {
             append(request.signature).append("#")
             request.inputs.forEach { tensor ->
@@ -551,10 +568,11 @@ internal class LiteRTNpuSidecar(
                 val (session, created) = if (existing != null) {
                     existing to false
                 } else {
+                    val modelFile = resolveCachedModelFile(request)
                     createNamedModelSession(
                         modelDigest = modelDigest,
                         signatureDigest = signatureDigest,
-                        modelBytes = modelBytes,
+                        modelFile = modelFile,
                         request = request,
                         accelerator = accelerator,
                         profile = profile,
@@ -608,6 +626,7 @@ internal class LiteRTNpuSidecar(
                         },
                     )
                 evictExcessSessions()
+                pruneCachedModelFiles()
                 LiteRTTensorProtocol.encodeResponse(outputs)
             }
         } catch (error: Exception) {
@@ -631,6 +650,7 @@ internal class LiteRTNpuSidecar(
                         Log.w(TAG, "Failed tensor graph session cleanup failed", closeError)
                     }
                 }
+                pruneCachedModelFiles()
             }
             throw error
         }
@@ -639,7 +659,7 @@ internal class LiteRTNpuSidecar(
     private fun createNamedModelSession(
         modelDigest: String,
         signatureDigest: String,
-        modelBytes: ByteArray,
+        modelFile: File,
         request: LiteRTTensorGraphRequest,
         accelerator: Accelerator,
         profile: Boolean,
@@ -658,14 +678,6 @@ internal class LiteRTNpuSidecar(
             Accelerator.CPU -> null
             else -> throw IllegalArgumentException("accelerator is not allowlisted")
         }
-        val modelFile = File(
-            context.cacheDir,
-            "dcm01-${accelerator.name.lowercase()}-$modelDigest-$signatureDigest.tflite",
-        )
-        if (!modelFile.isFile || modelFile.length() != modelBytes.size.toLong()) {
-            modelFile.writeBytes(modelBytes)
-        }
-
         var compiled: CompiledModel? = null
         val inputBuffers = linkedMapOf<String, TensorBuffer>()
         val outputBuffers = linkedMapOf<String, TensorBuffer>()
@@ -718,15 +730,109 @@ internal class LiteRTNpuSidecar(
                 namedInputBuffers = inputBuffers,
                 namedOutputBuffers = outputBuffers,
                 outputSpecs = outputSpecs,
+                modelDigest = modelDigest,
+                deleteModelFileOnClose = false,
             )
         } catch (error: Exception) {
             inputBuffers.values.forEach { try { it.close() } catch (_: Exception) {} }
             outputBuffers.values.forEach { try { it.close() } catch (_: Exception) {} }
             try { compiled?.close() } catch (_: Exception) {}
-            modelFile.delete()
             throw error
         }
     }
+
+
+    private fun resolveCachedModelFile(request: LiteRTTensorGraphRequest): File {
+        val digest = request.modelSha256
+        check(digest.matches(Regex("[0-9a-f]{64}"))) {
+            "model SHA-256 must be a lowercase 64-character hex digest"
+        }
+        val directory = File(context.cacheDir, "dcm01-models")
+        check((directory.isDirectory || directory.mkdirs()) && directory.isDirectory) {
+            "could not create the private LiteRT model cache"
+        }
+        val destination = File(directory, "$digest.tflite")
+        val modelBytes = request.modelBytes
+
+        if (request.modelReference) {
+            if (!destination.isFile || destination.length() !in 1..MAX_MODEL_BYTES.toLong()) {
+                verifiedModelFiles.remove(digest)
+                destination.delete()
+                throw ModelCacheMissException("cached TFLite model is missing; resend model bytes")
+            }
+            if (digest !in verifiedModelFiles) {
+                val actual = sha256File(destination)
+                if (actual != digest) {
+                    destination.delete()
+                    verifiedModelFiles.remove(digest)
+                    throw ModelCacheMissException("cached TFLite model failed SHA-256 verification; resend model bytes")
+                }
+                verifiedModelFiles[digest] = destination
+            }
+        } else {
+            check(modelBytes.size in 1..MAX_MODEL_BYTES) {
+                "TFLite model is outside the supported cache size"
+            }
+            val actual = MessageDigest.getInstance("SHA-256").digest(modelBytes)
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            require(actual == digest) { "uploaded TFLite model SHA-256 does not match its request" }
+
+            val existingValid = destination.isFile &&
+                destination.length() == modelBytes.size.toLong() &&
+                (digest in verifiedModelFiles || sha256File(destination) == digest)
+            if (!existingValid) {
+                destination.delete()
+                val temporary = File.createTempFile("dcm01-model-", ".tmp", directory)
+                try {
+                    temporary.outputStream().use { it.write(modelBytes) }
+                    if (!temporary.renameTo(destination)) {
+                        throw IOException("could not atomically commit the TFLite model cache file")
+                    }
+                } finally {
+                    temporary.delete()
+                }
+            }
+            verifiedModelFiles[digest] = destination
+        }
+
+        destination.setLastModified(System.currentTimeMillis())
+        verifiedModelFiles[digest] = destination
+        return destination
+    }
+
+    private fun sha256File(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    }
+
+    private fun pruneCachedModelFiles() {
+        val directory = File(context.cacheDir, "dcm01-models")
+        val files = directory.listFiles().orEmpty()
+            .filter { it.isFile && it.name.endsWith(".tflite") }
+            .sortedBy { it.lastModified() }
+        val activeDigests = modelSessions.values.mapNotNull { it.modelDigest }.toSet()
+        var excess = files.size - MAX_CACHED_MODEL_FILES
+        if (excess <= 0) return
+        for (file in files) {
+            if (excess <= 0) break
+            val digest = file.name.removeSuffix(".tflite")
+            if (digest in activeDigests) continue
+            if (file.delete()) {
+                verifiedModelFiles.remove(digest)
+                excess -= 1
+            }
+        }
+    }
+
+    private class ModelCacheMissException(message: String) : IOException(message)
 
     private fun validateTensorContract(
         name: String,
@@ -944,12 +1050,14 @@ internal class LiteRTNpuSidecar(
         val namedInputBuffers: Map<String, TensorBuffer> = emptyMap(),
         val namedOutputBuffers: Map<String, TensorBuffer> = emptyMap(),
         val outputSpecs: Map<String, Pair<LiteRTWireDType, List<Int>>> = emptyMap(),
+        val modelDigest: String? = null,
+        val deleteModelFileOnClose: Boolean = true,
     ) : AutoCloseable {
         override fun close() {
             inputBuffers.forEach { try { it.close() } catch (_: Exception) {} }
             outputBuffers.forEach { try { it.close() } catch (_: Exception) {} }
             try { model.close() } catch (_: Exception) {}
-            modelFile.delete()
+            if (deleteModelFileOnClose) modelFile.delete()
         }
     }
 
@@ -978,12 +1086,17 @@ internal class LiteRTNpuSidecar(
         private const val OP_RUN_TENSORS_GPU = 8
         private const val OP_RUN_TENSORS_CPU = 9
         private const val OP_RUN_TENSORS_NPU_PROFILE = 10
+        private const val OP_RUN_TENSORS_REF = 11
+        private const val OP_RUN_TENSORS_GPU_REF = 12
+        private const val OP_RUN_TENSORS_CPU_REF = 13
+        private const val OP_RUN_TENSORS_NPU_PROFILE_REF = 14
         private const val MAX_MODEL_BYTES = 8 * 1024 * 1024
         private const val MAX_TENSOR_ELEMENTS = 1_048_576
         private const val MAX_FRAME_BYTES = 12 * 1024 * 1024 + 8
         private const val THERMAL_FORECAST_SECONDS = 30
         private const val THERMAL_SAMPLE_INTERVAL_MS = 10_000L
         private const val MAX_CACHED_MODEL_SESSIONS = 3
+        private const val MAX_CACHED_MODEL_FILES = 3
         private const val LITERT_VERSION = "2.3.2"
     }
 }
