@@ -311,7 +311,7 @@ class LiteRTNpuSidecarClientTests(unittest.TestCase):
     def test_named_tensor_inference_serializes_selected_tflite_signature(self):
         payload = (
             struct.pack(">H", 1)
-            + self._encode_tensor("hidden", 1, (1,), struct.pack(">1f", 0.5))
+            + self._encode_tensor("state", 1, (1,), struct.pack(">1f", 0.5))
         )
         client, worker = self._client_request(OP_RUN_TENSORS, payload)
         client.infer_tensors(
