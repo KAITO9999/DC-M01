@@ -35,6 +35,7 @@
 - **Mamba-3:** H-Netの系列処理部またはNCM generatorのsequence mixerを置き換える候補。最初はH-NetのMamba-2 encoder/decoder側を個別に置換し、main networkは原構成のまま比較する。Mamba-3 generatorへの置換は別ablationとする。
 - **NCM:** multiscale residual VQ-VAEで系列を粗→細の離散code hierarchyにし、levelを順に生成する。各level内のcode位置は並列予測する。
 - **RQ-MoE:** residual quantizationのcodebookを入力依存にする候補。NCMの各residual levelへそのまま適用可能と仮定せず、同じstage・同じ情報境界で交換できるadapterを評価する。
+  Code importanceはstage/Expert条件付きで評価し、uniqueness・task contribution・merge後のreconstruction loss・conditional utilityを分離する。global low-frequencyだけでdead-code merge/reclaimを決めず、rare specialist codeは必要なら保護/DORMANT保持する。Merge / Split / Share / ReallocateはRQ-MoE routingとは別のablationとして扱う。
 
 これらは直列に全て重ねることが初期目標ではない。H-Netの動的分割とNCMのmultiscale quantizationが同じ情報を二重に圧縮していないか、RQ-MoEがNCMのlevel別残差分布と両立するかを測る。
 
