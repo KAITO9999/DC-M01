@@ -334,6 +334,7 @@ internal class LiteRTNpuSidecar(
                 .put("cpu_available", true)
                 .put("available_accelerators", available)
                 .put("availability_scope", "NPU runtime enumeration; GPU plugin packaging only until explicit inference; CPU baseline")
+                .put("tensor_graph_cache_reference_supported", true)
                 .put("cpu_gpu_fallback", false)
                 .put(
                     "hardware_execution_fully_confirmed",
