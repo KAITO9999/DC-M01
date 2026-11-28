@@ -672,6 +672,7 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
 5. **P1-NCMの正本仕様を維持する。** canonicalなP1-NCMはByte/BPE baseline → multiscale codec candidate → codec freeze → single-shared-GRU hierarchical generator → fixed discrete corruption baseline → model-controlled noise/scale policyの順で評価する。直近に実装したBLT-D/NCM/H-Net diffusion経路は別candidateとして隔離し、このcanonical routeと品質・表現・計算量・checkpoint互換性を比較する。BLT-Dの実装をもってResidual-VQ codec/generator計画やP1-NCM全体を完了扱いしない。
 6. **H-Netの用途を分離する。** BLT-D内のlearned segmentation、P4のByte/BPE segmentation、NCM hierarchyとのinteroperabilityを同一機能とみなさない。独立baseline後にのみcomposition/replacementを比較し、情報損失・downstream quality・compute costの改善が確認できた組合せだけを採用する。
 7. **ライセンス未確定の外部実装はreference-only。** 特にLatent ECoTとFlowAgentは予定書に記載されたroot licenseの不明/未設定を解消するまでコード・重み・データを取り込まない。PEARL/LaRAのMIT/Apache-2.0表記も、上流vendor・dataset・checkpoint・依存素材を個別確認する。
+8. **Resource Budget Autonomyは既存制御層の統合trackとする。** ResourceGovernor/ResourceAwareExecutionController/ResourceFeedbackController/Learning Signal IR/ComputeAllowance/VOC/Peer-slot/PlacementLedger/ResidentMemoryStoreを再利用し、第二のGovernor・reward ledger・placement DBを作らない。ComputeAllowance（task/session total allowance）とResourceBudgetVector（各物理domainの同時利用可能量）を分離する。system-wide pressureとmodel-attributable occupancyを区別し、通常occupancy costはREWARD_DECAYへ局所接続する。model-facing single-backend selectionは目標契約から外すが、低レイヤーのdevice capability/kernel compatibilityは保持する。
 
 ### 21.4 更新後の全体クリティカルパス
 
@@ -709,8 +710,9 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
    - Dense / Effective Neuron / MoE / combinedを同一data/seed/computeで比較し、winnerを自動決定しない。
 9. **P5後 — DC-M v1.0 whole-project structure/restore/regression gate。**
    - Active Path固定、ownership map、lineage、rollback、full tests、品質/資源/安全評価。巨大hub分割は個別impact reviewと承認後のみ。
-10. **P6 — physical placement/backend/OS-enforced isolation。**
-    - P5後のv1.0 baselineに対して実backend dispatch・transfer/sync・OS isolation/quota・adversarial testsを検証する。
+10. **P6 — physical device execution / resource enforcement / OS-enforced isolation。**
+    - P5後のv1.0 baselineに対して実CPU/GPU/NPU execution adapter・transfer/sync・ResourceBudgetVector enforcement・OS isolation/quota・adversarial testsを検証する。単一backend選択をモデル向け制御の中心に戻さず、複数resource domainを同時利用できる実行経路を評価する。
+    - Resource Budget Autonomy RB-0/RB-1のownership/telemetry auditはSI-0/P6 researchと並行可能。RB-2/RB-3のbudget/model contractはP0/P0.5 APIとの整合後、RB-4のoccupancy costはSI-1 ComputeAllowance/VOC確定後に行う。StarPU/DARTS RB-5はP5→v1.0後、Burn RB-6はstaged migration gateに従う。旧single-backend pathのretirementはRB-7のmatched evaluation/rollback後に限る。
 11. **P7 — integrated evaluation/release。**
     - 全task family holdout、quality/latency/resource/security、migration/rollbackを統合評価する。
 
