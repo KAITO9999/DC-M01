@@ -83,18 +83,83 @@ A packaged GPU plugin is a runtime candidate, not proof that every model is supp
 
 ## NPU / GPU / CPU inference
 
-The Python client accepts a TFLite model (maximum 8 MiB) and one flattened float32 input tensor (maximum 1,048,576 elements). The model must have exactly one float32 input; the sidecar returns the first output tensor.
+The legacy `LiteRTNpuSidecarClient.infer()` convenience method accepts one TFLite model (maximum 8 MiB) and one flattened float32 input tensor (maximum 1,048,576 elements). It returns the first output tensor. Existing callers remain supported.
+
+### Named multi-tensor graph API
+
+For model graphs with recurrent state, latent blocks, multiple inputs, or multiple outputs, use `infer_tensors()`. This is the generic LiteRT graph contract used by the DC-M NPU adapter.
+
+- Up to 64 named inputs and 64 named outputs.
+- Up to 1,048,576 elements across all input tensors and, separately, all output tensors.
+- Rank up to eight dimensions; all dimensions must be concrete and positive.
+- Exact tensor names, dtype and shape are validated against the compiled model before execution.
+- Supported LiteRT tensor types: `float32`, `int32`, `int8`, `bool`, and `int64`.
+- The request carries tensor values and names only. It cannot submit arbitrary operators, kernels, libraries, file paths, shell commands, or code.
+- Input and output buffers are retained in the sidecar's bounded model-session cache and reused for matching model/graph signatures.
+
+Example:
+
+```python
+from src.foundations.compute.litert_npu_sidecar import (
+    LiteRTTensorGraphExecutor,
+    TensorInput,
+)
+
+executor = LiteRTTensorGraphExecutor("NPU")
+print(executor.probe())
+
+outputs = executor.execute(
+    "ncm-block.tflite",
+    [
+        TensorInput("latent", "float32", (1, 128), latent_values),
+        TensorInput("recurrent_state", "float32", (1, 256), previous_state),
+        TensorInput("token_ids", "int32", (1, 16), token_ids),
+    ],
+    ["latent_next", "recurrent_state_next", "token_logits"],
+)
+```
+
+The same adapter can provide a zero-argument callable for DC-M's existing `WorkloadAwareScheduler` / `ComputePlacementPlanner.dispatch_workload()` path:
+
+```python
+run_npu_graph = executor.as_callable(
+    "ncm-block.tflite",
+    input_tensors,
+    ["latent_next", "recurrent_state_next"],
+)
+# Supply {"NPU": run_npu_graph, ...} to the existing workload dispatcher.
+```
+
+The NPU adapter is registered under the separate `compiled_tensor_graph` task family. It does **not** make NPU available for the legacy TinyCharGRU/Qwen `model_inference` route. DC-M's model/export pipeline must produce a compatible TFLite graph first. This API is suitable for NCM/H-Net graph exports that fit the supported LiteRT operators, tensor types, static shape contracts and Qualcomm compiler support; it does not execute PyTorch checkpoints, GGUF models, arbitrary custom operators, or a raw model architecture directly. Dynamic dimensions must be represented by separate fixed-shape graph variants; dynamic resizing is not implemented.
+
+### Physical accelerator smoke test
 
 For the first physical smoke test, download `litert-smoke-add.tflite` from the GitHub Actions artifact alongside the APK. It has one `[1, 2]` float32 input/output and computes `output = input + input`. After importing QAIRT and starting the sidecar service, run:
 
 ```bash
 python scripts/accelerator_probe.py
-python scripts/accelerator_benchmark.py \
-  --model "$HOME/storage/downloads/litert-smoke-add.tflite" \
+python scripts/accelerator_benchmark.py \\
+  --model "$HOME/storage/downloads/litert-smoke-add.tflite" \\
   --input-elements 2 --iterations 30 --warmup 5
 ```
 
-The benchmark requests each backend explicitly and compares outputs; it does not fall back from NPU/GPU to CPU. This verifies the transport and one-op accelerator path, not DC-M01 model quality or sustained performance. Use `--profile-npu` for an additional Qualcomm OPTRACE run.
+The benchmark requests each backend explicitly and compares outputs; a failed request is not retried on another backend. This verifies the transport and one-op accelerator path, not DC-M01 model quality or sustained performance. Use `--profile-npu` for a Qualcomm OPTRACE run.
+
+### Accelerator request versus actual placement
+
+The Qualcomm device gate uses `Build.SOC_MODEL` (`SM8850` → Hexagon v81), not `BuiltinNpuAcceleratorProvider.isDeviceSupported()` as a hard requirement: that generic provider heuristic checks the OEM manufacturer and can reject a Samsung handset carrying a Qualcomm SoC.
+
+**Important LiteRT 2.3.2 behavior:** when the only requested accelerator is `Accelerator.NPU`, LiteRT internally adds `Accelerator.CPU` to support partially compiled models. The caller's explicit NPU request therefore does not guarantee that every graph operator executes on HTP. Unsupported subgraphs may be handled by CPU. The sidecar does not automatically retry a failed NPU request as a separate GPU or CPU request, but partial CPU compilation inside LiteRT is permitted by the pinned API.
+
+The probe distinguishes:
+- `npu_available`: QNN runtime is ready and LiteRT enumerates an NPU accelerator.
+- `npu_request_succeeded`: the last explicitly requested NPU graph completed.
+- `npu_execution_confirmed`: remains false unless per-operator hardware placement is independently proven.
+- `hardware_execution_fully_confirmed`: remains false until a hardware-placement evidence path is integrated.
+
+OPTRACE can collect deeper Qualcomm-side diagnostics, but this APK version does not yet parse per-operator OPTRACE records into a verified placement map. A successful `CompiledModel.run()` alone is not proof that the entire graph ran on NPU or that the model is accurate or fast.
+
+GPU and CPU requests remain explicit. A packaged GPU plugin is not physical-device enumeration; a completed compiled-model call is recorded separately from NPU placement. CPU is a separate explicit request.
 
 ```python
 from src.foundations.compute.litert_npu_sidecar import LiteRTNpuSidecarClient
@@ -102,23 +167,14 @@ from src.foundations.compute.litert_npu_sidecar import LiteRTNpuSidecarClient
 client = LiteRTNpuSidecarClient(timeout=120)
 print(client.probe())
 
-# Backend selection is explicit. A failed NPU request is not retried on GPU/CPU.
 npu_output = client.infer("model.tflite", input_values, accelerator="NPU")
 gpu_output = client.infer("model.tflite", input_values, accelerator="GPU")
 cpu_output = client.infer("model.tflite", input_values, accelerator="CPU")
 
-# Qualcomm OPTRACE profiling (adds overhead):
 profiled_npu_output = client.infer(
-    "model.tflite",
-    input_values,
-    accelerator="NPU",
-    profile=True,
+    "model.tflite", input_values, accelerator="NPU", profile=True,
 )
 ```
-
-The device gate uses `Build.SOC_MODEL` (`SM8850` → Hexagon v81), not `BuiltinNpuAcceleratorProvider.isDeviceSupported()` as a hard requirement: that generic provider heuristic checks the OEM manufacturer and can reject a Samsung handset carrying a Qualcomm SoC. Its result is retained as diagnostic metadata. The NPU request passes only `Accelerator.NPU` to `CompiledModel.Options`; CPU and GPU are not included in that compiled-model accelerator set. If the model cannot compile or execute on NPU, the request fails instead of silently falling back. GPU requests likewise pass only `Accelerator.GPU`; CPU and NPU are not included in that compiled-model accelerator set. CPU is a separate explicit operation.
-
-After a successful NPU-only run, the probe reports `npu_execution_confirmed` and `hardware_execution_fully_confirmed`. This confirms the LiteRT NPU-only execution path returned successfully; OPTRACE is available for deeper Qualcomm-side profiling. It does not certify that an arbitrary model is accurate or performant.
 
 ## Backend comparison
 
