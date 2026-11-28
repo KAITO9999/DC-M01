@@ -406,3 +406,12 @@ The preferred cross-system contract is therefore: canonical typed internal state
 - The inspected source tree contains no NCM residual codebook/codec, learned hierarchical generator, discrete corruption-policy controller or model-selected initial corrupted-state path. No NCM training run is recorded by this update.
 - The master plan places initial NCM codec/generator learning in the P1-NCM candidate branch. Build the H-Net→NCM→H-Net adapter/round-trip scaffold before matched comparison; H-Net Byte/BPE training and quality comparison remain separately gated after independent baselines.
 - Existing tokenizers, active checkpoints, source datasets and provider selection are unchanged. Detailed design and proposed future source boundaries: `docs/2026-11-15_ncm-semantic-tokenizer-integration.md`; run artifact contract: `learning/README.md`.
+
+
+## 2026-11-29 peer-slot implementation slice (work branch; verification pending)
+
+- `src/foundations/execution/peer_slots.py` adds a two-slot base pool: one protected reception/idle slot and one protected execution slot. Additional execution slots are explicit, bounded additions; there is no separate minimum-idle floor.
+- `DuplexTaskManager` now acquires/releases execution slots through this registry. Background work cannot consume the reception slot; a removed active extra slot drains and is removed after its task releases it.
+- The registry supports failed-slot recovery, close/wakeup and detached inspection snapshots. This is a lifecycle foundation, not the complete P0.5 track.
+- Typed inbox, context/KV/resource/thermal accounting, holding-cost and x1.05 attributable-failure events, Toggle Notebook, Timer, immutable composite snapshot and full concurrency/restore tests remain unimplemented.
+- Focused GitHub Actions run 46187590460 failed with no step records available; the cause is unknown and no tests are claimed passed. See `docs/2026-11-29_runtime-implementation-worklog.md`.
