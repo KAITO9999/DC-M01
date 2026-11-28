@@ -14,6 +14,7 @@
 8. **Cross-track experiments:** Coconut basic latent feedback → LaRA action-oriented iterative feedback comparison → Latent ECoT staged curriculum only if it adds measurable value; PEARL after verified visual tool trajectories; FlowAgent flow prior only after non-flow tool-planning baselines.
 9. **P3 → P4 → P5:** close Native state bridge/full restore, then semantic/evidence/demo learning, then Dense/Effective Neuron/MoE matched ablations.
 10. **P5 → v1.0 → P6 → P7:** whole-project structure/lineage/rollback/regression gate before physical backend/OS isolation work; finish with integrated quality/resource/security/release evaluation.
+11. **P6 research (PLAN ONLY) — StarPU 1.5+ DARTS:** compare task-DAG/data-locality/out-of-core scheduling with existing DC-M scheduler, placement ledger, resident memory and backend router. Preserve DC-M logical identity, ResourceGovernor and quality/fallback gates; prototype behind an adapter only after P5→v1.0 gate. Do not assume Android/NPU support or replace the default runtime.
 
 **Parallel work allowed:** SI-0 and track-level license/source audits; P1 dataset curation; PEA0/LE0/FA0 contract audits; offline task-split/merge examples. Parallel work does not waive P0/P0.5/P1 gates for model training, autonomous execution or peer-slot dispatch.
 
