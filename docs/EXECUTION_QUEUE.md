@@ -45,7 +45,7 @@ The cross-cutting design is recorded in `docs/2026-11-29_integrated-runtime-reas
 - Start with run-local ephemeral cache; persistent state reuse waits for the P3 full-state bridge, restore and rollback gate.
 
 ### INT-3 — LRT / DiffuPlan / CID reasoning
-- Stage LRT latent refinement, DiffuPlan selective plan revision, and CID phase-1 asynchronous read-only tool intent separately before composition.
+- Stage LRT latent refinement, DiffuPlan selective plan revision, and CID phase-1 asynchronous read-only tool intent separately before composition. Compare LRT against existing Coconut / LaRA / Latent ECoT candidates instead of stacking all latent refiners.
 - Reuse TaskTree, MemoryWorkbench evidence, VerifiedToolTraceStore and ResourceBudget. Do not create a second workflow lifecycle or evidence path.
 - Model emits typed tool intent/proposal; Host owns permission, approval, hard quotas and execution. Read-only tools first.
 
