@@ -2,7 +2,7 @@
 
 > **Status: PLAN ONLY / research and interface alignment.** 本書はBurn × StarPU/DARTS、Effective Neuron、H-Net × Mamba-3 × NCM/RQ-MoE、LRT/DiffuPlan/CID、低解像度キャッシュ・snapshot検索、計算/コード作業委託を一つの責務分離で整理する。実装・学習・checkpoint昇格・provider切替・任意コード実行を許可するものではない。
 >
-> **Schedule authority:** 全体順序と完了ゲートは \`docs/2026-11-13_master-implementation-plan.md\`。短期キューは \`docs/EXECUTION_QUEUE.md\`。詳細研究は各trackと本書に置く。
+> **Schedule authority:** 全体順序と完了ゲートは `docs/2026-11-13_master-implementation-plan.md`。短期キューは `docs/EXECUTION_QUEUE.md`。詳細研究は各trackと本書に置く。
 
 ## 0. 今回の統合で維持する意図・固定条件
 
@@ -40,12 +40,12 @@
 
 ### 2.2 再現順序
 
-1. **Faithful reference:** 公式NCMのmultiscale residual-VQ tokenizer + Transformer generatorを基準とし、NCM原論文の目的関数、conditioning corruption、level schedule、level内parallel predictionを再現する。
-2. **H-Net reference:** 公式H-NetのByte/BPE baseline、dynamic chunking、reconstruction、boundary分布を個別に測る。
+1. **Paper-faithful external reference:** reproduce the original NCM multiscale residual-VQ tokenizer + Transformer generator objective as an isolated, non-resident research baseline, including coarse-to-fine level ordering and parallel prediction of positions within each level. This is a comparison/reproduction reference, not a second Native DC-M main model.
+2. **H-Net reference:** 公式H-NetのByte/BPE baseline、dynamic chunking、reconstruction、boundary分布を個別に測る。H-Net Byte/BPE segmentationとNCM interoperabilityの正式な統合評価はmaster plan P4のparallel research trackに属する。P1-NCMではsource/architecture auditや非学習のreference comparisonを先行できるが、P1 data/holdout gateとP4 interop gateを飛び越えない。
 3. **H-Net + Mamba-3 encoder/decoder:** H-NetのMamba-2 sequence modulesをMamba-3へ置き換える候補。chunk boundary entropy、chunk length、ratio loss、reconstruction、長系列品質を再校正する。
 4. **NCM + Mamba-3 generator:** NCMのTransformer generatorをMamba-3系へ置換する派生候補。これは論文忠実なNCM再現ではなく、NCM objectiveを保ったbackbone adaptationとして別名・別checkpoint lineageで管理する。
 5. **NCM + RQ-MoE quantizer:** vanilla residual codebookと同じ入力・residual stage・decoder条件で比較する。Expert routing、code utilization、per-level reconstruction、decode costを記録する。
-6. **Composition:** H-Net outputをNCM codecへ渡す構成は、H-Net-only / NCM-only / compositionを同一データ・計算・品質条件で比較した後だけ試す。H-NetとNCMの二重hierarchyが有用性を示さなければ採用しない。
+6. **Composition:** H-Net outputをNCM codecへ渡す構成は、P4のH-Net Byte/BPE segmentation・NCM interoperability baseline後に限り、H-Net-only / NCM-only / compositionを同一データ・計算・品質条件で比較する。H-NetとNCMの二重hierarchyが有用性を示さなければ採用しない。
 7. **Native compatibility:** 上記のMamba-3/Transformerを含む実験branchは、現在の単一共有GRU Native mainlineとは別のreference/accelerated trackとして扱う。GRU方針を変える判断は、品質・速度・メモリ・学習費用・実機対応を比較した別decision recordが必要。
 
 ### 2.3 NCMのparallelismを壊さない条件
@@ -214,7 +214,7 @@ Fallback条件にはworker unavailable、queue/deadline超過、resource budget�
 | 段階 | 進める内容 | 依存・ゲート |
 |---|---|---|
 | INT-0 | source/call-path/ownership/license audit、比較baselineとschemaの確定 | 既存コードの責務調査。実装不要 |
-| INT-1 | H-Net/Mamba-3/NCM/RQ-MoEの単独・組合せ比較設計 | P1 common data/holdout/reproducibility gate後にtraining |
+| INT-1 | H-Net/Mamba-3/NCM/RQ-MoEの単独・組合せ比較設計 | P1 common data/holdout/reproducibility gate後にNCM/RQ-MoE candidate training。H-Net Byte/BPE full training/interoperability and H-Net→NCM composition remain within the P4 research gate |
 | INT-2 | low-resolution labelled cache / snapshot similarity schema | 設計先行可。persistent restoreはP3 state bridge後 |
 | INT-3 | LRT latent refinement → DiffuPlan selective revision → CID phase 1 read-only async tools | P0 typed action/trace、P1 eval data、P3 state identityを依存にする。tool実行の権限は別ゲート |
 | INT-4 | safe calculation/read-only task delegation、fallback trace/evaluation | TaskTree/Peer-slot/ResourceBudgetを再利用。任意コード実行はP6 isolation後 |
