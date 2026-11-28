@@ -439,6 +439,95 @@ class LiteRTNpuSidecarClient:
         return _read_tensor_response(response, list(output_names))
 
 
+class LiteRTTensorGraphExecutor:
+    """Workload-local adapter for named LiteRT tensor graphs.
+
+    It is intentionally callable by DC-M's WorkloadAwareScheduler. The caller
+    supplies one fixed graph/model and its tensor contract; each dispatch gets
+    its own input values. Accelerator selection is explicit and this adapter
+    never retries a failed NPU graph on CPU or GPU.
+    """
+
+    def __init__(
+        self,
+        accelerator: str = "NPU",
+        *,
+        client: LiteRTNpuSidecarClient | None = None,
+    ) -> None:
+        selected = accelerator.upper() if isinstance(accelerator, str) else ""
+        if selected not in _TENSOR_ACCELERATOR_OPERATIONS:
+            raise ValueError("accelerator must be NPU, GPU, or CPU")
+        self.accelerator = selected
+        self.client = client or LiteRTNpuSidecarClient()
+
+    def probe(self) -> dict[str, object]:
+        result = self.client.probe()
+        available = result.get("available_accelerators")
+        if not isinstance(available, list) or any(not isinstance(item, str) for item in available):
+            raise ConnectionError("LiteRT accelerator probe has an invalid available_accelerators field")
+        if self.accelerator == "NPU":
+            ready = result.get("npu_available") is True and "NPU" in available
+        elif self.accelerator == "CPU":
+            ready = result.get("cpu_available") is True and "CPU" in available
+        else:
+            # Plugin packaging is not physical-device enumeration. GPU becomes
+            # eligible only after a successful explicit GPU execution is reported.
+            last = result.get("last_execution")
+            ready = (
+                result.get("gpu_execution_fully_confirmed") is True
+                and isinstance(last, dict)
+                and last.get("requested_accelerator") == "GPU"
+                and last.get("state") == "completed"
+            )
+        return {
+            "backend": self.accelerator,
+            "ready": ready,
+            "runtime": result,
+            "placement_evidence": (
+                "runtime_enumerated_only; operator placement requires Qualcomm profiling"
+                if self.accelerator == "NPU"
+                else "runtime probe does not establish a workload-specific performance advantage"
+            ),
+        }
+
+    def execute(
+        self,
+        model: str | Path | bytes,
+        input_tensors: Sequence[TensorInput],
+        output_names: Sequence[str],
+        *,
+        profile: bool = False,
+    ) -> list[TensorOutput]:
+        return self.client.infer_tensors(
+            model,
+            input_tensors,
+            output_names,
+            accelerator=self.accelerator,
+            profile=profile,
+        )
+
+    def as_callable(
+        self,
+        model: str | Path | bytes,
+        input_tensors: Sequence[TensorInput],
+        output_names: Sequence[str],
+        *,
+        profile: bool = False,
+    ):
+        """Return a zero-argument executor accepted by WorkloadAwareScheduler."""
+        # Freeze request values at plan construction; the caller can still create
+        # a new callable for each task/subgraph with new input state.
+        model_value = model if isinstance(model, bytes) else Path(model).expanduser()
+        tensors = tuple(input_tensors)
+        names = tuple(output_names)
+
+        def run():
+            return self.execute(model_value, tensors, names, profile=profile)
+
+        return run
+
+
+
 __all__ = [
     "MAX_FRAME_BYTES",
     "MAX_MODEL_BYTES",
@@ -457,5 +546,6 @@ __all__ = [
     "TensorOutput",
     "OP_THERMAL",
     "LiteRTNpuSidecarClient",
+    "LiteRTTensorGraphExecutor",
     "LiteRTNpuSidecarError",
 ]
