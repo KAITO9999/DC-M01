@@ -94,7 +94,7 @@ class BackendCapabilityRegistry:
                 "code": BACKEND_CODES["CPU"],
                 "available": cpu_available,
                 "supports": cpu_tasks if cpu_available else [],
-                "executor": "pytorch_cpu_gru",
+                "executor": "pytorch_cpu_gru" if cpu_detected else "litert_cpu_sidecar" if litert_cpu_ready else None,
                 "executor_by_task": {
                     **({"model_inference": "pytorch_cpu_gru", "state_observation": "python_cpu",
                         "snapshot_sampling": "python_cpu", "arithmetic_tool": "python_cpu"}
