@@ -3,10 +3,9 @@ from __future__ import annotations
 
 import json
 import math
-import struct
-from dataclasses import dataclass
 import socket
 import struct
+from dataclasses import dataclass
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -275,7 +274,9 @@ class LiteRTNpuSidecarClient:
 
     def _request(self, operation: int, payload: bytes = b"") -> bytes:
         if operation not in {
-            OP_PROBE, OP_RUN, OP_THERMAL, OP_RUN_GPU, OP_RUN_CPU, OP_RUN_NPU_PROFILE
+            OP_PROBE, OP_RUN, OP_THERMAL, OP_RUN_GPU, OP_RUN_CPU, OP_RUN_NPU_PROFILE,
+            OP_RUN_TENSORS, OP_RUN_TENSORS_GPU, OP_RUN_TENSORS_CPU,
+            OP_RUN_TENSORS_NPU_PROFILE,
         }:
             raise ValueError("unsupported LiteRT sidecar operation")
         if not isinstance(payload, bytes) or len(payload) > MAX_FRAME_BYTES:
