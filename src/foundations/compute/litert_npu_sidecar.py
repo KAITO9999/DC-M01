@@ -1,6 +1,7 @@
 """Bounded Termux client for Android LiteRT NPU, GPU, CPU, and thermal sidecar."""
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import socket
@@ -21,6 +22,10 @@ OP_RUN_TENSORS = 7
 OP_RUN_TENSORS_GPU = 8
 OP_RUN_TENSORS_CPU = 9
 OP_RUN_TENSORS_NPU_PROFILE = 10
+OP_RUN_TENSORS_REF = 11
+OP_RUN_TENSORS_GPU_REF = 12
+OP_RUN_TENSORS_CPU_REF = 13
+OP_RUN_TENSORS_NPU_PROFILE_REF = 14
 SOCKET_NAME = "\x00dcm01-litert-npu-v1"
 MAX_MODEL_BYTES = 8 * 1024 * 1024
 MAX_TENSOR_ELEMENTS = 1_048_576
@@ -41,6 +46,11 @@ _TENSOR_ACCELERATOR_OPERATIONS = {
     "NPU": OP_RUN_TENSORS,
     "GPU": OP_RUN_TENSORS_GPU,
     "CPU": OP_RUN_TENSORS_CPU,
+}
+_TENSOR_REFERENCE_OPERATIONS = {
+    "NPU": OP_RUN_TENSORS_REF,
+    "GPU": OP_RUN_TENSORS_GPU_REF,
+    "CPU": OP_RUN_TENSORS_CPU_REF,
 }
 _TENSOR_DTYPE_CODES = {
     "float32": 1,
@@ -284,12 +294,15 @@ class LiteRTNpuSidecarClient:
             raise TypeError("socket_factory must be callable")
         self.timeout = float(timeout)
         self._socket_factory = socket_factory
+        self._tensor_models_registered: set[str] = set()
+        self._tensor_model_reference_supported: bool | None = None
 
     def _request(self, operation: int, payload: bytes = b"") -> bytes:
         if operation not in {
             OP_PROBE, OP_RUN, OP_THERMAL, OP_RUN_GPU, OP_RUN_CPU, OP_RUN_NPU_PROFILE,
             OP_RUN_TENSORS, OP_RUN_TENSORS_GPU, OP_RUN_TENSORS_CPU,
-            OP_RUN_TENSORS_NPU_PROFILE,
+            OP_RUN_TENSORS_NPU_PROFILE, OP_RUN_TENSORS_REF, OP_RUN_TENSORS_GPU_REF,
+            OP_RUN_TENSORS_CPU_REF, OP_RUN_TENSORS_NPU_PROFILE_REF,
         }:
             raise ValueError("unsupported LiteRT sidecar operation")
         if not isinstance(payload, bytes) or len(payload) > MAX_FRAME_BYTES:
@@ -386,29 +399,24 @@ class LiteRTNpuSidecarClient:
         profile: bool = False,
         signature: str = "",
     ) -> list[TensorOutput]:
-        """Execute a named, multi-input/multi-output LiteRT graph.
-
-        Names, dtype and shape are checked against the compiled graph by the APK.
-        The request carries tensor values only; it cannot select files, libraries,
-        operators, shell commands or caller-supplied native code.
-        """
+        """Execute a named graph, uploading each model only once per APK cache."""
         selected = accelerator.strip().upper() if isinstance(accelerator, str) else ""
         operation = _TENSOR_ACCELERATOR_OPERATIONS.get(selected)
         if operation is None:
             raise ValueError("accelerator must be NPU, GPU, or CPU")
         if not isinstance(profile, bool):
             raise TypeError("profile must be a boolean")
+        if profile and selected != "NPU":
+            raise ValueError("OPTRACE profiling is supported only for NPU requests")
         if profile:
-            if selected != "NPU":
-                raise ValueError("OPTRACE profiling is supported only for NPU requests")
             operation = OP_RUN_TENSORS_NPU_PROFILE
 
-        if isinstance(model, bytes):
-            model_bytes = model
-        else:
-            model_bytes = Path(model).expanduser().read_bytes()
+        model_bytes = model if isinstance(model, bytes) else Path(model).expanduser().read_bytes()
         if not 1 <= len(model_bytes) <= MAX_MODEL_BYTES:
             raise ValueError("TFLite model must be within the 8 MiB sidecar limit")
+        model_digest = hashlib.sha256(model_bytes).hexdigest()
+        model_digest_bytes = bytes.fromhex(model_digest)
+
         if not isinstance(input_tensors, Sequence) or isinstance(input_tensors, (str, bytes)):
             raise TypeError("input_tensors must be a sequence of TensorInput objects")
         if not 1 <= len(input_tensors) <= MAX_TENSORS:
@@ -441,18 +449,53 @@ class LiteRTNpuSidecarClient:
             encoded_outputs.append(struct.pack(">H", len(encoded)) + encoded)
 
         signature_bytes = _validate_signature(signature)
-        payload = bytearray(struct.pack(">IHHH", len(model_bytes), len(encoded_inputs), len(encoded_outputs), len(signature_bytes)))
-        payload.extend(signature_bytes)
-        payload.extend(model_bytes)
-        for encoded in encoded_inputs:
-            payload.extend(encoded)
-        for encoded in encoded_outputs:
-            payload.extend(encoded)
-        if len(payload) > MAX_FRAME_BYTES:
-            raise ValueError("multi-tensor accelerator request exceeds the frame limit")
 
-        response = self._request(operation, bytes(payload))
+        def make_payload(*, include_model: bool) -> bytes:
+            model_payload = model_bytes if include_model else b""
+            payload = bytearray(struct.pack(
+                ">IHHH", len(model_payload), len(encoded_inputs),
+                len(encoded_outputs), len(signature_bytes),
+            ))
+            payload.extend(signature_bytes)
+            if include_model:
+                payload.extend(model_payload)
+            for encoded in encoded_inputs:
+                payload.extend(encoded)
+            for encoded in encoded_outputs:
+                payload.extend(encoded)
+            if len(payload) + (0 if include_model else 32) > MAX_FRAME_BYTES:
+                raise ValueError("multi-tensor accelerator request exceeds the frame limit")
+            return bytes(payload)
+
+        if (self._tensor_model_reference_supported is not False
+                and model_digest in self._tensor_models_registered):
+            reference_operation = (
+                OP_RUN_TENSORS_NPU_PROFILE_REF if profile
+                else _TENSOR_REFERENCE_OPERATIONS[selected]
+            )
+            reference_payload = model_digest_bytes + make_payload(include_model=False)
+            try:
+                response = self._request(reference_operation, reference_payload)
+            except LiteRTNpuSidecarError as exc:
+                if exc.status == -1:
+                    # Old APK: unknown opcode. Revert to the established inline path.
+                    self._tensor_model_reference_supported = False
+                    self._tensor_models_registered.discard(model_digest)
+                elif exc.status == -4:
+                    # APK cache miss/restart: upload the model once again.
+                    self._tensor_models_registered.discard(model_digest)
+                    self._tensor_model_reference_supported = True
+                else:
+                    raise
+            else:
+                self._tensor_model_reference_supported = True
+                return _read_tensor_response(response, list(output_names))
+
+        response = self._request(operation, make_payload(include_model=True))
+        self._tensor_models_registered.add(model_digest)
         return _read_tensor_response(response, list(output_names))
+
+
 
 
 class LiteRTTensorGraphExecutor:
@@ -560,6 +603,10 @@ __all__ = [
     "OP_RUN_TENSORS_GPU",
     "OP_RUN_TENSORS_CPU",
     "OP_RUN_TENSORS_NPU_PROFILE",
+    "OP_RUN_TENSORS_REF",
+    "OP_RUN_TENSORS_GPU_REF",
+    "OP_RUN_TENSORS_CPU_REF",
+    "OP_RUN_TENSORS_NPU_PROFILE_REF",
     "MAX_TENSORS",
     "TensorInput",
     "TensorOutput",
