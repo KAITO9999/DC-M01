@@ -11,6 +11,9 @@ from src.foundations.compute.litert_npu_sidecar import (
     OP_RUN_CPU,
     OP_RUN_GPU,
     OP_RUN_NPU_PROFILE,
+    OP_RUN_TENSORS,
+    TensorInput,
+    TensorOutput,
     OP_THERMAL,
     VERSION,
     LiteRTNpuSidecarClient,
@@ -158,6 +161,94 @@ class LiteRTNpuSidecarClientTests(unittest.TestCase):
             client.infer(b"model", [float("nan")])
         with self.assertRaisesRegex(TypeError, "sequence"):
             client.infer(b"model", "not a tensor")
+
+
+    @staticmethod
+    def _encode_tensor(name, dtype_code, shape, payload):
+        encoded_name = name.encode("ascii")
+        return (
+            struct.pack(">H", len(encoded_name))
+            + encoded_name
+            + struct.pack(">BB", dtype_code, len(shape))
+            + (struct.pack(f">{len(shape)}I", *shape) if shape else b"")
+            + struct.pack(">I", len(payload))
+            + payload
+        )
+
+    def test_named_tensor_inference_supports_multiple_typed_inputs_and_outputs(self):
+        output_payload = (
+            struct.pack(">H", 2)
+            + self._encode_tensor("logits", 1, (1, 2), struct.pack(">2f", 1.5, -2.0))
+            + self._encode_tensor("next_state", 2, (1, 2), struct.pack(">2i", 7, 9))
+        )
+        client, worker = self._client_request(OP_RUN_TENSORS, output_payload)
+        result = client.infer_tensors(
+            b"tflite-model",
+            [
+                TensorInput("token_ids", "int32", (1, 2), [3, 5]),
+                TensorInput("hidden", "float32", (1, 2), [0.25, -0.5]),
+            ],
+            ["logits", "next_state"],
+        )
+        worker.join(timeout=2)
+
+        model_size, input_count, output_count = struct.unpack(">IHH", self.request_payload[:8])
+        self.assertEqual((model_size, input_count, output_count), (12, 2, 2))
+        self.assertEqual(self.request_payload[8:20], b"tflite-model")
+        self.assertEqual(
+            result,
+            [
+                TensorOutput("logits", "float32", (1, 2), (1.5, -2.0)),
+                TensorOutput("next_state", "int32", (1, 2), (7, 9)),
+            ],
+        )
+
+    def test_named_tensor_inference_rejects_duplicate_names_and_bad_shapes(self):
+        client = LiteRTNpuSidecarClient(socket_factory=lambda *_args: None)
+        duplicate_inputs = [
+            TensorInput("state", "float32", (2,), [1.0, 2.0]),
+            TensorInput("state", "float32", (2,), [3.0, 4.0]),
+        ]
+        with self.assertRaisesRegex(ValueError, "unique"):
+            client.infer_tensors(b"model", duplicate_inputs, ["result"])
+        with self.assertRaisesRegex(ValueError, "shape"):
+            client.infer_tensors(
+                b"model",
+                [TensorInput("state", "float32", (2, 2), [1.0, 2.0])],
+                ["result"],
+            )
+        with self.assertRaisesRegex(ValueError, "unique"):
+            client.infer_tensors(
+                b"model",
+                [TensorInput("state", "float32", (1,), [1.0])],
+                ["result", "result"],
+            )
+
+    def test_named_tensor_inference_never_silently_falls_back_from_npu(self):
+        client, worker = self._client_request(OP_RUN_TENSORS, b"NPU compilation failed", status=-2)
+        with self.assertRaisesRegex(LiteRTNpuSidecarError, "NPU compilation failed"):
+            client.infer_tensors(
+                b"model",
+                [TensorInput("input", "float32", (1,), [1.0])],
+                ["output"],
+                accelerator="NPU",
+            )
+        worker.join(timeout=2)
+
+    def test_named_tensor_inference_rejects_non_finite_and_unsupported_types(self):
+        client = LiteRTNpuSidecarClient(socket_factory=lambda *_args: None)
+        with self.assertRaisesRegex(ValueError, "finite"):
+            client.infer_tensors(
+                b"model",
+                [TensorInput("input", "float32", (1,), [float("nan")])],
+                ["output"],
+            )
+        with self.assertRaisesRegex(ValueError, "dtype"):
+            client.infer_tensors(
+                b"model",
+                [TensorInput("input", "float16", (1,), [1.0])],
+                ["output"],
+            )
 
 
 if __name__ == "__main__":
