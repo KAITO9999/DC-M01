@@ -358,3 +358,23 @@ SCG38 is the Qualcomm SM8850 Snapdragon 8 Elite Gen 5 for Galaxy variant, which 
 
 - OpenCLExecutor: platform_count=0, device_count=0; vendor driver exists at /vendor/lib64/libOpenCL.so but dlopen fails because the Termux process default linker namespace cannot access it. Reason: vendor_driver_present_but_android_namespace_blocked.
 - NNAPI: one nnapi-reference CPU device (driver SCG38KDU1BZI9, feature level 1000008), accelerator_count=0, execution_verified=false.
+
+## 16. LiteRT generic tensor-graph route (2026-11-28 feature branch)
+
+This implementation is isolated on `npu-generic-tensor-adapter`; it does not alter the default `main` runtime path.
+
+- Reuses the existing **DC-M01 Local Accelerators** Android APK and its UID-gated local socket. No second APK or alternate security boundary is introduced.
+- Adds a named multi-input/multi-output LiteRT graph request with bounded `float32`, `int32`, `int8`, `bool`, and `int64` tensors, static shapes up to rank eight, and named TFLite signatures. Model, tensor counts, names, shape, dtype and payload sizes are validated on both sides.
+- Exposes `LiteRTTensorGraphExecutor` from `src/foundations/compute/litert_npu_sidecar.py`. It is a task-local adapter callable by the existing `WorkloadAwareScheduler` and `ComputePlacementPlanner`; the separate `compiled_tensor_graph` capability family does not promote NPU for TinyCharGRU/Qwen `model_inference`.
+- `runtime_backends.detect_backends()` probes the already-running APK service and reports `LiteRT_CPU/GPU/NPU` separately from the legacy `NPU_Runtime`. It does not start the APK service.
+- The APK retains named input/output TensorBuffers in its existing bounded model-session cache. Per-request tensor values still cross the local socket.
+
+### Evidence boundary / remaining work
+
+- `LiteRT_NPU=OK` means that the service reports a ready QNN runtime and an enumerated NPU accelerator. It is not a per-operator HTP placement proof.
+- In pinned LiteRT 2.3.2, requesting only `Accelerator.NPU` internally adds `Accelerator.CPU` to permit partially compiled graphs. The adapter therefore reports `cpu_partial_compilation_allowed=true`, leaves `npu_execution_confirmed=false`, and does not claim CPU fallback is disabled. A completed `CompiledModel.run()` is not enough to assert all operators executed on HTP.
+- OPTRACE can be requested, but this APK change does not yet parse per-operator trace records into a verified placement map.
+- The current native model is not an exported NCM/H-Net graph. This adapter can run compatible TFLite graph exports; exporter integration, operator coverage/compilation, numerical validation, and model-quality evaluation remain separate gates.
+- TensorBuffer objects are session-local; opaque state handles, NPU-side recurrent-state retention, `ResidentMemoryStore` integration, and directional CPU↔HTP transfer latency/physical byte accounting are not implemented by this slice. End-to-end latency and the tensor payload sizes are not substitutes for device-side transfer telemetry.
+- Hardware execution on SM8850/Hexagon v81 must be verified on the physical device with the user-imported QAIRT runtime. CI validates protocol, host logic and APK build only.
+
