@@ -120,6 +120,25 @@ outputs = executor.execute(
 )
 ```
 
+For a concrete workload, `build_tensor_graph_executor_map()` probes the running sidecar and creates only the explicit CPU/GPU/NPU callables it reports ready. It shares one client across the candidates so their model-SHA upload cache is shared:
+
+```python
+from src.foundations.compute.litert_npu_sidecar import (
+    build_tensor_graph_executor_map,
+    tensor_outputs_equivalent,
+)
+
+executors = build_tensor_graph_executor_map(
+    "ncm-block.tflite",
+    input_tensors,
+    ["latent_next", "recurrent_state_next"],
+    accelerator_candidates=("CPU", "NPU"),
+    signature="decode_step",
+)
+```
+
+Use `tensor_outputs_equivalent(actual, expected, atol=..., rtol=...)` for a named output comparison: integer/boolean outputs are exact, while float32 uses explicit absolute/relative tolerance. The scheduler still requires its configured number of successful parity-verified measurements before it selects an accelerator; mere NPU enumeration does not produce a speed reward.
+
 The same adapter can provide a zero-argument callable for DC-M's existing `WorkloadAwareScheduler` / `ComputePlacementPlanner.dispatch_workload()` path:
 
 ```python
