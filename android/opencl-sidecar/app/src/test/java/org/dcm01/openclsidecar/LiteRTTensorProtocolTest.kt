@@ -128,7 +128,7 @@ class LiteRTTensorProtocolTest {
         )
         val header = ByteBuffer.wrap(payload).order(ByteOrder.BIG_ENDIAN)
         assertEquals(2, header.short.toInt())
-        assertEquals(0x006c, header.short.toInt())
+        assertEquals(6, header.short.toInt())
     }
 
     @Test
