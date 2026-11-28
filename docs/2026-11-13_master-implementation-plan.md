@@ -21,6 +21,7 @@
 13. `docs/2026-11-28_crosscutting-replacement-audit.md`: GitHub mainの実装経路・既存機構・置換候補・モデル向けfeature・事前計算・互換性区分をまとめた横断コード監査。計画の詳細資料であり、P5→v1.0→P6 gateを変更しない。
 14. `docs/2026-11-28_research-sources-index.md`: 現行実装・候補runtime・研究予定で参照した論文、公式docs、upstream codeのsource index。ライセンス・対象platform・証拠限界を個別に確認する。
 15. `docs/2026-11-29_integrated-runtime-reasoning-architecture.md`: Burn × StarPU/DARTS × Effective Neuron、H-Net × Mamba-3 × NCM/RQ-MoE、LRT/DiffuPlan/CID、labelled snapshot retrieval、計算/コード委託の横断統合設計。既存phase gateと責務所有権は変更しない。
+16. `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md`: H-NetのEncoder/Main/Decoderを一つの機能グラフとして扱うNCM統合、残差経路の生成安全性、Burn×StarPU/DARTSの段階的置換境界と次の実行手順。
 
 古い予定表・監査スナップショットは、固有の根拠・判断履歴を持つ場合は削除せず「履歴/置換済み」と明示する。現行の判断は正本から参照し、古い内容が実行順や現在状態を上書きしないようにする。
 
@@ -910,3 +911,31 @@ Keep provider/runtime state restoration separate from semantic knowledge retenti
 ### 21.8.8 Completion and evidence boundary
 
 This addendum is complete as a **schedule/documentation update only** when committed. It does not mean the collapse metrics, training gates, quantization comparisons, retrieval coverage tests or full state-restore tests have been implemented or passed. The current Native dense `nn.Embedding` baseline does not itself have a VQ codebook; the new codebook gate applies to the planned Residual-VQ NCM codec and any later codebook-based representation. Existing NCMInferencePath and HNetLite remain separate from a trained NCM codec/generator.
+
+
+## 22. Unified H-Net × NCM / Burn × StarPU-DARTS execution plan (2026-11-29)
+
+Detailed architecture and stepwise acceptance procedure: `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md`. This section is the current authoritative clarification for these two cross-cutting integrations; it does not alter the P0–P7 dependency chain.
+
+### 22.1 H-Net × NCM
+
+- H-Net Encoder, Main Network and Decoder are functional stages in one hierarchical sequence architecture, not three separately deployed resident models. The intended research graph is H-Net Encoder/segmentation → shared latent/boundary interface → NCM multiscale residual-VQ → coarse-to-fine generator → H-Net Decoder/dechunker.
+- NCM remains the learned discrete hierarchy/generation mechanism; H-Net remains the dynamic segmentation and sequence reconstruction mechanism. Do not count either hierarchy as a substitute for the other without a matched ablation.
+- H-Net's residual/bypass path is retained as a candidate information-complement mechanism, not as an unrestricted target-side shortcut. Observed-prefix residual may condition continuation; target/future residual must be masked or represented as a generated NCM residual code / generated-code-conditioned decoder correction. Free generation must never receive target encoder activations.
+- P1-NCM remains Byte/BPE baselines → codec integrity and per-level information gate → freeze → Native shared-GRU generator → fixed corruption. Paper-faithful Transformer NCM stays an isolated external reference.
+- Formal H-Net Byte/BPE training, boundary/latent alignment and H-Net→NCM composition remain in the P4 parallel research track. Compare independent H-Net/NCM, interface mapping, residual modes and joint fine-tuning separately. Composition is optional and must prove complementary quality/compute benefit.
+- Mamba-3 H-Net modules, Mamba-3 NCM generator and RQ-MoE quantizer remain separate ablations; do not stack them in the first integrated experiment.
+
+### 22.2 Burn × StarPU/DARTS replacement boundary
+
+- Burn is a tensor/kernel execution candidate; StarPU/DARTS is a task-DAG/data-locality runtime candidate. They are complementary, not direct substitutes.
+- Burn can replace a specific PyTorch/hand-written execution component only after stateful GRU, weight/checkpoint, numerical parity, restore, fallback and matched end-to-end tests.
+- StarPU/DARTS can replace or underlay only coarse task/data scheduling after ResourceBudgetVector/model-plan ownership is stable. It must not own Effective Neuron logical IDs, canonical placement state, hard limits or model intent.
+- The ordered P6 procedure is Burn CPU parity → independent StarPU/DARTS CPU benchmark → StarPU CPU codelet invoking Burn CPU operation → coarse Effective Neuron/subgraph mapping → shadow comparison → supported device interop → migration/rollback. No per-token/per-neuron task explosion; no assumed Android/Qualcomm NPU support.
+- RB-0/RB-1 source/telemetry audit may proceed early. RB-5/RB-6 prototypes and RB-7 retirement remain behind P5→DC-M v1.0→P6.
+
+### 22.3 Next actionable work
+
+The current queue's first incomplete gate remains P0 protocol-capable action boundary. Create a separate candidate lineage with required structured-output vocabulary, strict schema/fail-closed tests and pending approval trace; do not mutate current checkpoints or enable execution. After P0 acceptance, implement P0.5 peer-slot foundation, then complete P1 common data/reproducibility gate. SI-0 may proceed in parallel as a low-load source/ownership audit. H-Net composition and Burn/StarPU implementation are not the next task.
+
+This is a schedule/design update only. It does not mean any gate, model, runtime, training run or benchmark is complete.
