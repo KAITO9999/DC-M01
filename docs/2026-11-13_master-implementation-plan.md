@@ -625,7 +625,7 @@ P1 code/NCMと並行可能なのは、共通provenance/holdout/resume/checkpoint
 - p50/p95 latency、throughput、task quality、failure rate、queue wait、idle ratio、resident memory/KV、thermal/power、holding cost、1.05 penalty attributionを計測。
 - 追加slotは品質/遅延/throughput改善が常駐コスト・失敗リスクを上回る場合だけ採用。受付/待機1枠を維持できないresource状態では新規実行taskの受入/追加を制限し、安全にdrainする。
 
-これは計画であり、現行DuplexTaskManagerに動的slot追加、minimum ready 2、占有率制御、typed inbox、1.05 penaltyが実装済みという意味ではない。
+これは計画であり、現行DuplexTaskManagerに動的slot追加、受付/待機枠と実行枠の分離管理、占有率制御、typed inbox、1.05 penaltyが実装済みという意味ではない。
 
 ## 20. Toggle Notebook・Timer・immutable snapshot (2026-11-21)
 
