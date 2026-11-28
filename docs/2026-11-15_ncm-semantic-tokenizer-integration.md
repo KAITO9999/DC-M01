@@ -259,6 +259,47 @@ Keep implementations small and tied to actual ownership boundaries. Do not creat
 6. Compare foreground-only inference with bounded foreground/background exploration. Background work must remain interruptible and quota-bounded.
 7. Promote only after independent holdout benefit, stability, recovery and resource gates pass. Existing active checkpoints and tokenizer IDs remain unchanged otherwise.
 
+## Selective state reuse and partial refresh (dLLM-Cache × SPA-Cache adaptation, 2026-11-28)
+
+This is a planned inference-efficiency subtrack for the canonical NCM route. It is not part of the original NCM paper and is not yet implemented or validated in DC-M.
+
+### Intended division of responsibility
+
+- **dLLM-Cache-derived region policy — what may be reused:** distinguish stable conditioning/prompt-derived regions from evolving generated-state regions. Define reuse domains for NCM's hierarchical codes and shared-GRU state rather than assuming Transformer KV tensors exist.
+- **SPA-Cache-derived update selector — what needs refreshing:** derive a compact proxy from suitable hidden/state features, detect representation drift, and allocate update budgets by level and (where meaningful) recurrent stage. Select only the affected code positions/chunks for partial refresh.
+- **DC-M host controller — whether reuse is safe and worthwhile:** select reuse, partial refresh, or full refresh using state identity, drift, confidence, expected quality impact, measured proxy cost, and resource availability. Always retain a conservative full-refresh fallback.
+
+These are complementary roles, not two cache managers to stack blindly. If the dLLM-derived region policy already selects an update region, SPA-derived selection should refine that region or replace its expensive comparison—not repeat the same decision independently.
+
+### Mapping constraints
+
+1. The source methods target diffusion language models and their intermediate/KV states. DC-M's canonical NCM generator is adapted to one shared GRU; its recurrent state and hierarchical code sequence are not equivalent to Transformer KV cache. Reuse only the transferable policy/selection ideas after defining the DC-M state contract.
+2. Keep three concerns separate:
+   - **Retention/placement:** which records/states remain resident (frequency, recency, predicted reuse, semantic importance, HOT/WARM/COLD and backend placement).
+   - **Reuse validity:** whether a prior computation is still valid for the current input, conditioning, model/checkpoint and state version.
+   - **Refresh scope:** which levels, chunks or positions need recomputation.
+   Frequency is a retention signal, not proof that a cached result is valid.
+3. Begin with request/run-local ephemeral cache. Cross-request or persistent snapshots require the P3 state bridge's complete identity, serialization, integrity, restore and rollback contract.
+4. Never reuse across a changed model/checkpoint fingerprint, incompatible level schema, changed conditioning identity, invalidated dependency, or unknown state version. Unknown validity must choose refresh, not optimistic reuse.
+5. Keep model identity and host policy separate. A learned selector may propose refresh scope, but host-owned quality checks, resource limits and fallback rules remain authoritative.
+
+### Evaluation sequence
+
+1. Audit existing generate_cached paths, recurrent-state cache, KVStateCache, and current NCM inference path; document ownership, key identity, invalidation and actual call sites before adding code.
+2. Establish an uncached/full-refresh reference and a region-only reuse baseline after the canonical codec/generator and fixed-corruption path are stable.
+3. Add a low-dimensional proxy candidate; measure proxy construction/comparison overhead and drift-detection error against full feature comparison.
+4. Compare region-only reuse, proxy-selective refresh, and their composed policy. Avoid double-selection and count all selector/proxy work in total compute.
+5. Test state changes, conditioning changes, long generation, level transitions, interrupted runs, stale entries, checkpoint changes and forced full-refresh fallback.
+6. Evaluate task/generation quality, exact or semantic consistency, latency (p50/p95), throughput, memory/residency, cache hit/reuse ratio, refresh ratio, proxy overhead, energy/thermal cost where measurable, and recovery correctness.
+7. Adopt only if matched-compute held-out results show repeatable end-to-end benefit without unacceptable quality or recovery regression. Otherwise retain the existing cache path or reject the candidate.
+
+### Status and dependencies
+
+- Status: **PLAN ONLY**. No dLLM-Cache/SPA-Cache composition has been implemented or benchmarked in DC-M.
+- Start after the canonical P1-NCM codec, shared-GRU generator and fixed-corruption baseline are stable enough to provide a repeatable inference path.
+- Persistent cache/restore integration is gated by P3 full state bridge and restart/restore evaluation.
+- References: dLLM-Cache (https://proceedings.mlr.press/v306/liu26fi.html); SPA-Cache (https://arxiv.org/abs/2602.02544). Confirm upstream paper revisions, repository behavior and licenses before porting code. Prefer concept-level adaptation over copying implementation.
+
 ## Model-directed noise control and scale curriculum (research proposal, 2026-11-21)
 
 This is an exploratory extension around the planned NCM hierarchy, not a claim
