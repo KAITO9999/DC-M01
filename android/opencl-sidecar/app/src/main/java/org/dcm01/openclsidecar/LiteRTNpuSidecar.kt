@@ -145,6 +145,10 @@ internal class LiteRTNpuSidecar(
                 }
                 OP_RUN -> writeResponse(output, 0, runModel(payload, Accelerator.NPU))
                 OP_RUN_NPU_PROFILE -> writeResponse(output, 0, runModel(payload, Accelerator.NPU, profile = true))
+                OP_RUN_TENSORS -> writeResponse(output, 0, runTensorGraph(payload, Accelerator.NPU))
+                OP_RUN_TENSORS_NPU_PROFILE -> writeResponse(output, 0, runTensorGraph(payload, Accelerator.NPU, profile = true))
+                OP_RUN_TENSORS_GPU -> writeResponse(output, 0, runTensorGraph(payload, Accelerator.GPU))
+                OP_RUN_TENSORS_CPU -> writeResponse(output, 0, runTensorGraph(payload, Accelerator.CPU))
                 OP_RUN_GPU -> writeResponse(output, 0, runModel(payload, Accelerator.GPU))
                 OP_RUN_CPU -> writeResponse(output, 0, runModel(payload, Accelerator.CPU))
                 OP_THERMAL -> {
@@ -467,18 +471,20 @@ internal class LiteRTNpuSidecar(
                     .put("inference_ms", inferenceMs)
                     .put("output_elements", result.size)
                     .put("model_sha256", modelDigest)
-                    .put("npu_only_mode", accelerator == Accelerator.NPU)
-                    .put("cpu_fallback_disabled", accelerator != Accelerator.CPU)
-                    .put("npu_execution_confirmed", accelerator == Accelerator.NPU)
-                    .put("gpu_execution_confirmed", accelerator == Accelerator.GPU)
-                    .put("hardware_execution_fully_confirmed", accelerator != Accelerator.CPU)
+                    .put("npu_only_mode", false)
+                    .put("cpu_fallback_disabled", accelerator != Accelerator.NPU && accelerator != Accelerator.CPU)
+                    .put("npu_request_succeeded", accelerator == Accelerator.NPU)
+                    .put("cpu_partial_compilation_allowed", accelerator == Accelerator.NPU)
+                    .put("npu_execution_confirmed", false)
+                    .put("gpu_execution_confirmed", false)
+                    .put("hardware_execution_fully_confirmed", false)
                     .put("profiling_mode", if (accelerator == Accelerator.NPU && profile) "OPTRACE" else "OFF")
                     .put(
                         "execution_evidence",
                         when (accelerator) {
-                            Accelerator.NPU -> "Only Accelerator.NPU is passed to CompiledModel.Options; CPU/GPU are excluded; CompiledModel.run returned"
-                            Accelerator.GPU -> "Only Accelerator.GPU is passed to CompiledModel.Options; CPU/NPU are excluded; CompiledModel.run returned"
-                            else -> "Only Accelerator.CPU is passed to CompiledModel.Options; CompiledModel.run returned"
+                            Accelerator.NPU -> "Accelerator.NPU requested; LiteRT 2.3.2 may add CPU for partially compiled models; operator placement is not proven by run completion"
+                            Accelerator.GPU -> "Accelerator.GPU requested; CompiledModel.run returned; device placement was not separately traced"
+                            else -> "Accelerator.CPU requested; CompiledModel.run returned"
                         },
                     )
 
@@ -495,8 +501,10 @@ internal class LiteRTNpuSidecar(
                 .put("compiled_model_run_succeeded", false)
                 .put("model_sha256", modelDigest)
                 .put("error", (error.message ?: error.javaClass.simpleName).take(512))
-                .put("npu_only_mode", accelerator == Accelerator.NPU)
-                .put("cpu_fallback_disabled", accelerator != Accelerator.CPU)
+                .put("npu_only_mode", false)
+                .put("cpu_fallback_disabled", accelerator != Accelerator.NPU && accelerator != Accelerator.CPU)
+                .put("npu_request_succeeded", false)
+                .put("cpu_partial_compilation_allowed", accelerator == Accelerator.NPU)
                 .put("npu_execution_confirmed", false)
                 .put("gpu_execution_confirmed", false)
                 .put("hardware_execution_fully_confirmed", false)
@@ -509,6 +517,302 @@ internal class LiteRTNpuSidecar(
             }
             throw error
         }
+    }
+
+
+    private fun runTensorGraph(
+        payload: ByteArray,
+        accelerator: Accelerator,
+        profile: Boolean = false,
+    ): ByteArray {
+        val request = LiteRTTensorProtocol.decodeRequest(payload)
+        val modelBytes = request.modelBytes
+        val modelDigest = MessageDigest.getInstance("SHA-256").digest(modelBytes)
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val graphSignature = buildString {
+            request.inputs.forEach { tensor ->
+                append(tensor.name).append(':').append(tensor.dtype.name)
+                    .append(':').append(tensor.shape.joinToString("x")).append(';')
+            }
+            append("->")
+            request.outputNames.forEach { append(it).append(';') }
+        }
+        val signatureDigest = MessageDigest.getInstance("SHA-256")
+            .digest(graphSignature.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val sessionKey = "tensor:${accelerator.name}:${if (profile) "profile" else "normal"}:$modelDigest:$signatureDigest"
+        val initStartedAt = SystemClock.elapsedRealtimeNanos()
+
+        return try {
+            synchronized(modelSessionLock) {
+                val existing = modelSessions[sessionKey]
+                val (session, created) = if (existing != null) {
+                    existing to false
+                } else {
+                    createNamedModelSession(
+                        sessionKey = sessionKey,
+                        modelDigest = modelDigest,
+                        signatureDigest = signatureDigest,
+                        modelBytes = modelBytes,
+                        request = request,
+                        accelerator = accelerator,
+                        profile = profile,
+                    ).also { modelSessions[sessionKey] = it }.let { it to true }
+                }
+                val initializationMs = (SystemClock.elapsedRealtimeNanos() - initStartedAt) / 1_000_000.0
+                request.inputs.forEach { tensor ->
+                    writeWireTensor(session.namedInputBuffers.getValue(tensor.name), tensor)
+                }
+                val inferenceStartedAt = SystemClock.elapsedRealtimeNanos()
+                session.model.run(session.namedInputBuffers, session.namedOutputBuffers)
+                val inferenceMs = (SystemClock.elapsedRealtimeNanos() - inferenceStartedAt) / 1_000_000.0
+
+                val outputs = request.outputNames.map { name ->
+                    val (dtype, shape) = session.outputSpecs.getValue(name)
+                    readWireTensor(name, dtype, shape, session.namedOutputBuffers.getValue(name))
+                }
+                val outputElements = outputs.sumOf { tensor ->
+                    tensor.shape.fold(1L) { total, dimension -> total * dimension.toLong() }
+                }
+                check(outputElements <= LiteRTTensorProtocol.MAX_TENSOR_ELEMENTS) {
+                    "output tensors exceed the supported element limit"
+                }
+
+                lastExecution = JSONObject()
+                    .put("state", "completed")
+                    .put("requested_accelerator", accelerator.toString())
+                    .put("compiled_model_run_succeeded", true)
+                    .put("session_reused", !created)
+                    .put("model_initialization_ms", initializationMs)
+                    .put("inference_ms", inferenceMs)
+                    .put("input_tensor_count", request.inputs.size)
+                    .put("output_tensor_count", outputs.size)
+                    .put("output_elements", outputElements)
+                    .put("model_sha256", modelDigest)
+                    .put("graph_signature_sha256", signatureDigest)
+                    .put("npu_only_mode", false)
+                    .put("cpu_fallback_disabled", accelerator != Accelerator.NPU && accelerator != Accelerator.CPU)
+                    .put("npu_request_succeeded", accelerator == Accelerator.NPU)
+                    .put("cpu_partial_compilation_allowed", accelerator == Accelerator.NPU)
+                    .put("npu_execution_confirmed", false)
+                    .put("gpu_execution_confirmed", false)
+                    .put("hardware_execution_fully_confirmed", false)
+                    .put("profiling_mode", if (accelerator == Accelerator.NPU && profile) "OPTRACE" else "OFF")
+                    .put(
+                        "execution_evidence",
+                        when (accelerator) {
+                            Accelerator.NPU -> "NPU requested; LiteRT 2.3.2 may add CPU for partially compiled models; per-operator placement requires Qualcomm profiling evidence"
+                            Accelerator.GPU -> "GPU requested; compiled graph run returned; device placement was not separately traced"
+                            else -> "CPU requested; compiled graph run returned"
+                        },
+                    )
+                evictExcessSessions()
+                LiteRTTensorProtocol.encodeResponse(outputs)
+            }
+        } catch (error: Exception) {
+            lastExecution = JSONObject()
+                .put("state", "failed")
+                .put("requested_accelerator", accelerator.toString())
+                .put("compiled_model_run_succeeded", false)
+                .put("model_sha256", modelDigest)
+                .put("graph_signature_sha256", signatureDigest)
+                .put("error", (error.message ?: error.javaClass.simpleName).take(512))
+                .put("npu_only_mode", false)
+                .put("cpu_fallback_disabled", accelerator != Accelerator.NPU && accelerator != Accelerator.CPU)
+                .put("npu_request_succeeded", false)
+                .put("cpu_partial_compilation_allowed", accelerator == Accelerator.NPU)
+                .put("npu_execution_confirmed", false)
+                .put("gpu_execution_confirmed", false)
+                .put("hardware_execution_fully_confirmed", false)
+            synchronized(modelSessionLock) {
+                modelSessions.remove(sessionKey)?.let { failedSession ->
+                    try { failedSession.close() } catch (closeError: Exception) {
+                        Log.w(TAG, "Failed tensor graph session cleanup failed", closeError)
+                    }
+                }
+            }
+            throw error
+        }
+    }
+
+    private fun createNamedModelSession(
+        sessionKey: String,
+        modelDigest: String,
+        signatureDigest: String,
+        modelBytes: ByteArray,
+        request: LiteRTTensorGraphRequest,
+        accelerator: Accelerator,
+        profile: Boolean,
+    ): ModelSession {
+        val runtimeEnvironment = when (accelerator) {
+            Accelerator.NPU -> {
+                requireNpuReady()
+                getEnvironment()
+            }
+            Accelerator.GPU -> {
+                check(gpuPluginPackaged()) {
+                    "LiteRT GPU accelerator library is not packaged in this APK"
+                }
+                null
+            }
+            Accelerator.CPU -> null
+            else -> throw IllegalArgumentException("accelerator is not allowlisted")
+        }
+        val modelFile = File(
+            context.cacheDir,
+            "dcm01-${accelerator.name.lowercase()}-$modelDigest-$signatureDigest.tflite",
+        )
+        if (!modelFile.isFile || modelFile.length() != modelBytes.size.toLong()) {
+            modelFile.writeBytes(modelBytes)
+        }
+
+        var compiled: CompiledModel? = null
+        val inputBuffers = linkedMapOf<String, TensorBuffer>()
+        val outputBuffers = linkedMapOf<String, TensorBuffer>()
+        val outputSpecs = linkedMapOf<String, Pair<LiteRTWireDType, List<Int>>>()
+        try {
+            val options = when (accelerator) {
+                Accelerator.NPU -> CompiledModel.Options(
+                    QualcommNpuRuntimePolicy.requestedAcceleratorSet(Accelerator.NPU),
+                ).apply {
+                    qualcommOptions = CompiledModel.QualcommOptions(
+                        logLevel = if (profile) {
+                            CompiledModel.QualcommOptions.LogLevel.INFO
+                        } else {
+                            CompiledModel.QualcommOptions.LogLevel.WARN
+                        },
+                        htpPerformanceMode = CompiledModel.QualcommOptions.HtpPerformanceMode.HIGH_PERFORMANCE,
+                        profiling = if (profile) {
+                            CompiledModel.QualcommOptions.Profiling.OPTRACE
+                        } else {
+                            CompiledModel.QualcommOptions.Profiling.OFF
+                        },
+                    )
+                }
+                Accelerator.GPU -> CompiledModel.Options(
+                    QualcommNpuRuntimePolicy.requestedAcceleratorSet(Accelerator.GPU),
+                )
+                Accelerator.CPU -> CompiledModel.Options(
+                    QualcommNpuRuntimePolicy.requestedAcceleratorSet(Accelerator.CPU),
+                )
+                else -> throw IllegalArgumentException("accelerator is not allowlisted")
+            }
+            compiled = CompiledModel.create(modelFile.absolutePath, options, runtimeEnvironment)
+
+            request.inputs.forEach { tensor ->
+                val actual = compiled.getInputTensorType(tensor.name)
+                validateTensorContract(tensor.name, actual, tensor.dtype, tensor.shape)
+                inputBuffers[tensor.name] = compiled.createInputBuffer(tensor.name)
+            }
+            request.outputNames.forEach { name ->
+                val actual = compiled.getOutputTensorType(name)
+                val (dtype, shape) = tensorContract(actual)
+                outputBuffers[name] = compiled.createOutputBuffer(name)
+                outputSpecs[name] = dtype to shape
+            }
+            return ModelSession(
+                modelFile = modelFile,
+                model = compiled,
+                inputBuffers = inputBuffers.values.toList(),
+                outputBuffers = outputBuffers.values.toList(),
+                namedInputBuffers = inputBuffers,
+                namedOutputBuffers = outputBuffers,
+                outputSpecs = outputSpecs,
+            )
+        } catch (error: Exception) {
+            inputBuffers.values.forEach { try { it.close() } catch (_: Exception) {} }
+            outputBuffers.values.forEach { try { it.close() } catch (_: Exception) {} }
+            try { compiled?.close() } catch (_: Exception) {}
+            modelFile.delete()
+            throw error
+        }
+    }
+
+    private fun validateTensorContract(
+        name: String,
+        actual: TensorType,
+        expectedDtype: LiteRTWireDType,
+        expectedShape: List<Int>,
+    ) {
+        val (actualDtype, actualShape) = tensorContract(actual)
+        check(actualDtype == expectedDtype) {
+            "tensor '$name' dtype mismatch: requested $expectedDtype but model requires $actualDtype"
+        }
+        check(actualShape == expectedShape) {
+            "tensor '$name' shape mismatch: requested $expectedShape but model requires $actualShape"
+        }
+    }
+
+    private fun tensorContract(actual: TensorType): Pair<LiteRTWireDType, List<Int>> {
+        val dtype = when (actual.elementType) {
+            TensorType.ElementType.FLOAT -> LiteRTWireDType.FLOAT32
+            TensorType.ElementType.INT -> LiteRTWireDType.INT32
+            TensorType.ElementType.INT8 -> LiteRTWireDType.INT8
+            TensorType.ElementType.BOOLEAN -> LiteRTWireDType.BOOL
+            TensorType.ElementType.INT64 -> LiteRTWireDType.INT64
+        }
+        val shape = actual.layout?.dimensions
+            ?: throw IllegalArgumentException("model tensor has no concrete shape metadata")
+        check(shape.size <= 8 && shape.all { it > 0 }) {
+            "dynamic or unsupported tensor dimensions are not accepted by this adapter"
+        }
+        check(shape.fold(1L) { total, dimension -> total * dimension.toLong() } <=
+            LiteRTTensorProtocol.MAX_TENSOR_ELEMENTS) {
+            "model tensor exceeds the supported element limit"
+        }
+        return dtype to shape
+    }
+
+    private fun writeWireTensor(buffer: TensorBuffer, tensor: LiteRTWireTensor) {
+        val values = ByteBuffer.wrap(tensor.data).order(ByteOrder.BIG_ENDIAN)
+        val count = tensor.shape.fold(1) { total, dimension -> total * dimension }
+        when (tensor.dtype) {
+            LiteRTWireDType.FLOAT32 -> buffer.writeFloat(FloatArray(count) { values.float })
+            LiteRTWireDType.INT32 -> buffer.writeInt(IntArray(count) { values.int })
+            LiteRTWireDType.INT8 -> buffer.writeInt8(tensor.data)
+            LiteRTWireDType.BOOL -> buffer.writeBoolean(BooleanArray(count) { values.get().toInt() != 0 })
+            LiteRTWireDType.INT64 -> buffer.writeLong(LongArray(count) { values.long })
+        }
+    }
+
+    private fun readWireTensor(
+        name: String,
+        dtype: LiteRTWireDType,
+        shape: List<Int>,
+        buffer: TensorBuffer,
+    ): LiteRTWireTensor {
+        val count = shape.fold(1) { total, dimension -> total * dimension }
+        val bytes = when (dtype) {
+            LiteRTWireDType.FLOAT32 -> {
+                val values = buffer.readFloat()
+                check(values.size == count && values.all { it.isFinite() }) {
+                    "float32 output '$name' has an invalid element count or non-finite value"
+                }
+                ByteBuffer.allocate(values.size * Float.SIZE_BYTES).order(ByteOrder.BIG_ENDIAN)
+                    .apply { values.forEach(::putFloat) }.array()
+            }
+            LiteRTWireDType.INT32 -> {
+                val values = buffer.readInt()
+                check(values.size == count) { "int32 output '$name' has an invalid element count" }
+                ByteBuffer.allocate(values.size * Int.SIZE_BYTES).order(ByteOrder.BIG_ENDIAN)
+                    .apply { values.forEach(::putInt) }.array()
+            }
+            LiteRTWireDType.INT8 -> {
+                buffer.readInt8().also { check(it.size == count) { "int8 output '$name' has an invalid element count" } }
+            }
+            LiteRTWireDType.BOOL -> {
+                val values = buffer.readBoolean()
+                check(values.size == count) { "bool output '$name' has an invalid element count" }
+                ByteArray(values.size) { if (values[it]) 1 else 0 }
+            }
+            LiteRTWireDType.INT64 -> {
+                val values = buffer.readLong()
+                check(values.size == count) { "int64 output '$name' has an invalid element count" }
+                ByteBuffer.allocate(values.size * Long.SIZE_BYTES).order(ByteOrder.BIG_ENDIAN)
+                    .apply { values.forEach(::putLong) }.array()
+            }
+        }
+        return LiteRTWireTensor(name, dtype, shape, bytes)
     }
 
     private fun createModelSession(
@@ -637,6 +941,9 @@ internal class LiteRTNpuSidecar(
         val model: CompiledModel,
         val inputBuffers: List<TensorBuffer>,
         val outputBuffers: List<TensorBuffer>,
+        val namedInputBuffers: Map<String, TensorBuffer> = emptyMap(),
+        val namedOutputBuffers: Map<String, TensorBuffer> = emptyMap(),
+        val outputSpecs: Map<String, Pair<LiteRTWireDType, List<Int>>> = emptyMap(),
     ) : AutoCloseable {
         override fun close() {
             inputBuffers.forEach { try { it.close() } catch (_: Exception) {} }
@@ -667,6 +974,10 @@ internal class LiteRTNpuSidecar(
         private const val OP_RUN_GPU = 4
         private const val OP_RUN_CPU = 5
         private const val OP_RUN_NPU_PROFILE = 6
+        private const val OP_RUN_TENSORS = 7
+        private const val OP_RUN_TENSORS_GPU = 8
+        private const val OP_RUN_TENSORS_CPU = 9
+        private const val OP_RUN_TENSORS_NPU_PROFILE = 10
         private const val MAX_MODEL_BYTES = 8 * 1024 * 1024
         private const val MAX_TENSOR_ELEMENTS = 1_048_576
         private const val MAX_FRAME_BYTES = 12 * 1024 * 1024 + 8
