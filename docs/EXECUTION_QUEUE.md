@@ -2,6 +2,18 @@
 
 > This is a short-term queue and historical work log. The project-wide order is defined only by `docs/2026-11-13_master-implementation-plan.md`; track designs and durable rules live in their respective specification documents.
 
+## 2026-11-29 unified architecture and immediate execution pointer (PLAN ONLY)
+
+**Current next action:** complete the P0 protocol-capable candidate/trace gate. Current checkpoints remain unchanged; create a separate candidate lineage with the required structured-output vocabulary, strict schema validation, fail-closed tests and pending approval trace. Autonomous execution stays disabled. After P0 acceptance, proceed to P0.5 peer-slot foundation, then P1 common data/reproducibility gate.
+
+**Do not advance these candidates ahead of their gates:**
+- H-Net × NCM unified codec/generator and residual-safe composition: P1-NCM independent baselines first; formal H-Net Byte/BPE interoperability and composition remain P4.
+- Burn × StarPU/DARTS: source/API/license/ownership audit may run early; implementation and default-path replacement remain P6 after P5→DC-M v1.0.
+- Burn is a tensor/kernel executor candidate; StarPU/DARTS is a coarse task/data runtime candidate. They are complementary, not interchangeable. Retire old execution/scheduling paths only after matched end-to-end parity/performance and rollback.
+
+Detailed design and acceptance steps: `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md`.
+This queue pointer is documentation only; it does not authorize code, training, checkpoint promotion, runtime switching or arbitrary code execution.
+
 ## Active (integrated 2026-11-28)
 
 1. **P0 — protocol-capable action boundary (not complete):** current main exposes explicit propose_action only; model_tool_selection_connected=false and action_execution_enabled=false. The vocab26 checkpoint lacks required JSON characters and fails closed. Preserve current checkpoints while building/testing a protocol-capable candidate.
