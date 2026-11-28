@@ -6,8 +6,8 @@ import json
 import math
 import socket
 import struct
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from collections.abc import Sequence
 from pathlib import Path
 
 MAGIC = 0x44434E31
@@ -519,7 +519,7 @@ class LiteRTTensorGraphExecutor:
         if selected not in _TENSOR_ACCELERATOR_OPERATIONS:
             raise ValueError("accelerator must be NPU, GPU, or CPU")
         self.accelerator = selected
-        self.client = client or LiteRTNpuSidecarClient()
+        self.client = client if client is not None else LiteRTNpuSidecarClient()
 
     def probe(self) -> dict[str, object]:
         result = self.client.probe()
@@ -577,7 +577,7 @@ class LiteRTTensorGraphExecutor:
         *,
         profile: bool = False,
         signature: str = "",
-    ):
+    ) -> Callable[[], list[TensorOutput]]:
         """Return a zero-argument executor accepted by WorkloadAwareScheduler."""
         # Freeze request values at plan construction; the caller can still create
         # a new callable for each task/subgraph with new input state.
@@ -585,7 +585,7 @@ class LiteRTTensorGraphExecutor:
         tensors = tuple(input_tensors)
         names = tuple(output_names)
 
-        def run():
+        def run() -> list[TensorOutput]:
             return self.execute(model_value, tensors, names, profile=profile, signature=signature)
 
         return run
@@ -647,7 +647,7 @@ def build_tensor_graph_executor_map(
     client: LiteRTNpuSidecarClient | None = None,
     signature: str = "",
     profile: bool = False,
-) -> dict[str, object]:
+) -> dict[str, Callable[[], list[TensorOutput]]]:
     """Build only the explicit scheduler executors confirmed by the live sidecar.
 
     One shared client is used so the model SHA-256 upload cache is shared across
@@ -670,8 +670,8 @@ def build_tensor_graph_executor_map(
     if profile and any(candidate != "NPU" for candidate in normalized):
         raise ValueError("OPTRACE profiling can only be used with the NPU candidate")
 
-    shared_client = client or LiteRTNpuSidecarClient()
-    executors: dict[str, object] = {}
+    shared_client = client if client is not None else LiteRTNpuSidecarClient()
+    executors: dict[str, Callable[[], list[TensorOutput]]] = {}
     for backend in normalized:
         adapter = LiteRTTensorGraphExecutor(backend, client=shared_client)
         if adapter.probe()["ready"]:
