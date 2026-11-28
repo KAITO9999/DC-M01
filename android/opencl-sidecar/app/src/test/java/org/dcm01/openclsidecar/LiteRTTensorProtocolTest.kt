@@ -2,6 +2,7 @@ package org.dcm01.openclsidecar
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.security.MessageDigest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -19,17 +20,22 @@ class LiteRTTensorProtocolTest {
         inputs: List<LiteRTWireTensor>,
         outputNames: List<String>,
         signature: String = "",
+        modelReference: Boolean = false,
     ): ByteArray {
         val signatureBytes = signature.toByteArray(Charsets.UTF_8)
-        val size = 10L + signatureBytes.size + model.size + inputs.sumOf { 2L + it.name.toByteArray().size + 2L + it.shape.size * 4L + 4L + it.data.size } +
+        val modelBytes = if (modelReference) byteArrayOf() else model
+        val digest = MessageDigest.getInstance("SHA-256").digest(model)
+        val size = (if (modelReference) 32L else 0L) + 10L + signatureBytes.size + modelBytes.size +
+            inputs.sumOf { 2L + it.name.toByteArray().size + 2L + it.shape.size * 4L + 4L + it.data.size } +
             outputNames.sumOf { 2L + it.toByteArray().size }
         val buffer = ByteBuffer.allocate(size.toInt()).order(ByteOrder.BIG_ENDIAN)
-        buffer.putInt(model.size)
+        if (modelReference) buffer.put(digest)
+        buffer.putInt(modelBytes.size)
         buffer.putShort(inputs.size.toShort())
         buffer.putShort(outputNames.size.toShort())
         buffer.putShort(signatureBytes.size.toShort())
         buffer.put(signatureBytes)
-        buffer.put(model)
+        buffer.put(modelBytes)
         inputs.forEach { item ->
             val name = item.name.toByteArray(Charsets.UTF_8)
             buffer.putShort(name.size.toShort())
@@ -71,6 +77,8 @@ class LiteRTTensorProtocolTest {
         assertEquals(listOf(listOf(1, 2), listOf(1, 2)), decoded.inputs.map { it.shape })
         assertEquals(listOf("logits", "next_state"), decoded.outputNames)
         assertEquals("", decoded.signature)
+        assertEquals(MessageDigest.getInstance("SHA-256").digest(byteArrayOf(1, 2, 3)).joinToString("") { "%02x".format(it.toInt() and 0xff) }, decoded.modelSha256)
+        assertEquals(false, decoded.modelReference)
     }
 
     @Test
@@ -163,6 +171,41 @@ class LiteRTTensorProtocolTest {
         invalidUtf8[11] = 0x28
         assertThrows(IllegalArgumentException::class.java) {
             LiteRTTensorProtocol.decodeRequest(invalidUtf8)
+        }
+    }
+
+
+    @Test
+    fun decodesCachedModelReferenceWithoutInlineModelBytes() {
+        val payload = request(
+            model = "cached-tflite-model".toByteArray(),
+            inputs = listOf(tensor("hidden", LiteRTWireDType.FLOAT32, listOf(1), 0, 0, 0, 0)),
+            outputNames = listOf("state"),
+            signature = "decode_step",
+            modelReference = true,
+        )
+        val decoded = LiteRTTensorProtocol.decodeRequest(payload, modelReference = true)
+        val expectedDigest = MessageDigest.getInstance("SHA-256")
+            .digest("cached-tflite-model".toByteArray())
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+        assertEquals(byteArrayOf(), decoded.modelBytes)
+        assertEquals(expectedDigest, decoded.modelSha256)
+        assertEquals(true, decoded.modelReference)
+        assertEquals("decode_step", decoded.signature)
+    }
+
+    @Test
+    fun cachedModelReferenceRejectsInlineBytesAndTruncatedDigest() {
+        val inline = request(
+            inputs = listOf(tensor("hidden", LiteRTWireDType.FLOAT32, listOf(1), 0, 0, 0, 0)),
+            outputNames = listOf("state"),
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            LiteRTTensorProtocol.decodeRequest(inline, modelReference = true)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            LiteRTTensorProtocol.decodeRequest(ByteArray(20), modelReference = true)
         }
     }
 
