@@ -151,7 +151,7 @@ The master plan remains authoritative. H-Net composition remains P4-gated; Burn 
 
 ### Immediate next task for the user/implementation operator
 
-Start with **P0: protocol-capable candidate and trace gate**, not H-Net/NCM composition or Burn/StarPU integration.
+Continue **P0: protocol-capable candidate and trace gate** as the main project-wide critical path. In parallel, start **Burn B0: inspect the actual source tree, Native execution call path, existing Rust crates and ownership contracts**. Do not wait for P5/v1.0 to build the isolated Burn CPU substrate; do not switch the active runtime or alter checkpoints.
 
 Deliverables:
 - identify the exact current tokenizer/checkpoint vocabulary and missing structured-output tokens;
