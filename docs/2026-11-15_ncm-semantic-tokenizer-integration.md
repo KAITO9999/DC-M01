@@ -121,6 +121,22 @@ Research and validation order:
 This is a planned research direction, not an implemented feature or a claim of
 H-Net/NCM parity. No active checkpoint or training corpus is migrated by this plan.
 
+### 2026-11-29 extension — H-Net × Mamba-3 × NCM / RQ-MoE
+
+**Status: PLAN ONLY.** This is a staged research extension, not an assertion that H-Net/Mamba-3/NCM/RQ-MoE are already integrated or faster in DC-M.
+
+- **Paper-faithful NCM baseline:** reproduce the original multiscale residual-VQ codec and Transformer generator objective first, including coarse-to-fine level ordering and parallel prediction of positions within each level.
+- **H-Net + Mamba-3 candidate:** treat H-Net dynamic segmentation and its sequence modules as an independent path. First compare Mamba-3 replacement of H-Net sequence modules while keeping the remaining H-Net structure unchanged. Keep Byte and byte-level BPE baselines.
+- **Mamba-3 NCM generator candidate:** only after the faithful NCM baseline, test Mamba-3 as an alternative generator backbone. This is an NCM-objective-preserving adaptation, not paper-faithful NCM reproduction. A causal recurrent mixer may introduce within-level position dependencies and destroy NCM's parallel semantics; test parallel readout/independent position prediction explicitly rather than assuming equivalence.
+- **RQ-MoE candidate:** test input-dependent residual codebooks as a separate quantizer variant against vanilla RQ at matched residual stage, input, decoder contract and compute. Measure routing, utilization, reconstruction and decoder cost. Do not change residual-level semantics or combine Expert codebooks across stages without a separate loss/compatibility study.
+- **Composition order:** compare H-Net-only, NCM-only, H-Net→NCM, Mamba-3 H-Net, Mamba-3 NCM generator, and RQ-MoE quantizer variants with isolated baselines before testing a full stack. H-Net chunk hierarchy and NCM residual-code hierarchy may double-compress information; compose only when alignment and held-out quality/compute prove complementarity.
+- **Native boundary:** current DC-M single-shared-GRU candidate remains its own baseline. Mamba-3/Transformer experiments are separately versioned reference/accelerated tracks; no second resident mainline model or silent replacement of active GRU/checkpoints.
+- **Evidence:** preserve model/code/data/tokenizer/checkpoint fingerprints, per-level code usage and effective rank, chunk boundaries, reconstruction, same-level parallelism, task quality, compute, latency, memory, restore and fallback. Upstream claims are not DC-M results.
+
+See `docs/2026-11-29_integrated-runtime-reasoning-architecture.md` §2 and the master plan's P1-NCM extension.
+
+
+
 ## Tokenizer implementation status
 
 - Existing Char, Byte and HybridByte paths remain supported.
@@ -262,6 +278,18 @@ Keep implementations small and tied to actual ownership boundaries. Do not creat
 ## Selective state reuse and partial refresh (dLLM-Cache × SPA-Cache adaptation, 2026-11-28)
 
 This is a planned inference-efficiency subtrack for the canonical NCM route. It is not part of the original NCM paper and is not yet implemented or validated in DC-M.
+
+
+
+### Low-resolution labelled snapshot discovery (2026-11-29)
+
+A low-resolution cache/index may be used to find candidate snapshots by approximate similarity and labels. It is not a second canonical memory/cache manager and must not be confused with the dLLM-Cache/SPA-Cache region-reuse policy above.
+
+- Keep the low-resolution descriptor as a rebuildable derived index; full snapshot and typed evidence remain authoritative.
+- Filter/rank candidates by task family, modality, representation level, schema, intent, state revision, importance axes and utility. Importance dimensions remain distinct; rare-but-critical and context-specific records must not be demoted by global frequency alone.
+- Similarity is discovery, not proof of state compatibility. Verify model/checkpoint/tokenizer fingerprint, topology/schema, conditioning identity, evidence lineage, integrity and pre/postconditions at full resolution before reuse or restore.
+- Keep retention/placement, reuse validity and refresh scope separate. Unknown/stale identity requires refresh or fallback, not optimistic reuse.
+- Begin with run-local ephemeral candidates. Persistent snapshot restore waits for the P3 full state bridge, manifest, restart and rollback tests.
 
 ### Intended division of responsibility
 
