@@ -586,16 +586,16 @@ operation traceは、initial state/seed、corruption type・distribution・stren
 ## 19. モデル主導の同一モデルslot拡張・占有経済 (2026-11-21)
 
 ### 19.1 同格slotと占有率
-- foreground/backgroundの固定役割を廃止し、同一ロード済みモデルの同格inference slotとして扱う。役割はtaskごとに決まり、slotの恒久属性にしない。
-- 基準poolは2 slot、最低待機数はactive task未割当のidle slot 2枠。active数が増えた際は必要な総slot数も増える。追加・縮退はhost resource bound内でモデルが選択する。ready/idle/active/drainingを区別し、待機余力をready総数で代用しない。
+- slotは同一ロード済みモデルを共有する実行枠として管理し、ready/idle/active/drainingを区別する。**基本Poolは合計2枠**で、内訳は「ユーザー入力・新規指示を受け付ける受付/待機枠1」と「タスクを処理する実行枠1」。受付/待機枠は基本Pool内の1枠であり、実行枠とは別に最低Idle 2枠を追加要求しない。
+- 追加slotは基本2枠を超える場合に限り、host resource bound内でモデルが提案しHostがadmitする。実行中task数に応じて総slot数を増やせるが、受付/待機枠を消費して入力受付を停止させない。draining/cancel/recoveryを備え、slotの役割・状態遷移をTaskTreeへ二重記録しない。
 - モデルはslot数、slot別占有率・context/KV予算、taskの分割/統合、割当、情報投入先を調整できる。占有率はhost定義の下限/上限内に制限し、極端に空けて能力を失う操作と過密化を防ぐ。
 - 1 slotに集約した方が得なtaskは分散しない。追加slotは実際のKV/cache・thread・memory・scheduler資源を消費し、設定値だけ増やした仮想並列を実体として数えない。
 
 ### 19.2 コストと失敗罰
-- 2 slotを基準に、追加slotの常駐コストは加算型の所持報酬低減として扱う。成功/正確性報酬を直接減らさず、slot保持に対応する別eventで計上する。
+- 合計2枠（受付/待機1＋実行1）を基準Poolとし、3枠目以降の追加slotの常駐コストを加算型holding-cost eventとして扱う。成功/正確性報酬を直接減らさず、slot保持に対応する別eventで計上する。
 - 追加slot利用に帰属する検証済み失敗の罰だけ、基準罰に微小乗算係数**1.05**を適用する。失敗がなければ失敗罰を発生させない。既存PENALTY_AMPLIFIER/PENALTY_DECAYとの二重計上を避けるため、同一原因・scopeのevent attributionを行う。
 - 常駐コストはslot数・保持時間・実測resource footprintに対応させ、初期係数は小さく設定し、実測で校正する。成功報酬、常駐コスト、失敗罰、resource telemetryは別々に保存する。
-- 占有率下限と最低待機2 slotはhost contractで保護し、モデルが報酬を避けるために待機余力を破壊できないようにする。
+- 受付/待機枠1つはHost contractで保護し、モデルが追加slotの費用を避けるためにユーザー入力・指示受付を停止させないようにする。実行枠は負荷に応じてdrain/recoveryできる。
 
 ### 19.3 slot間の情報投入
 - モデルは追加slotを作るだけでなく、元入力・部分状態・仮説・未解決点・検証依頼・結果schema・制約から必要な情報を選び、任意のpeer slotへ投入できる。
@@ -604,7 +604,7 @@ operation traceは、initial state/seed、corruption type・distribution・stren
 
 ### 19.4 構築順と学習順を分ける
 **構築 (build track) — 最初に実装する経路**
-1. slot identity/state、baseline 2・minimum ready 2、bounded dynamic add/remove、drain/cancel/recovery、slot別資源計測。
+1. slot identity/state、**基本Pool合計2（受付/待機1＋実行1）**、追加slotのbounded dynamic add/remove、drain/cancel/recovery、slot別資源計測。最低Idle 2枠を基本Pool外に追加する仕様は採用しない。
 2. 占有率・context/KV予算制御、typed inbox、重複task/相互待ち/古い情報の誤投入防止。
 3. reward ledgerへ追加slotの加算型holding costと失敗時1.05係数を別eventとして接続し、二重計上テスト。
 4. Toggle Notebook、Timer、immutable state snapshotを内部primitiveとして実装。
@@ -623,7 +623,7 @@ P1 code/NCMと並行可能なのは、共通provenance/holdout/resume/checkpoint
 ### 19.5 採用ゲート
 - 1 slot集約、2 slot baseline、3+ slot候補をmatched workload/data/model/compute budgetで比較。
 - p50/p95 latency、throughput、task quality、failure rate、queue wait、idle ratio、resident memory/KV、thermal/power、holding cost、1.05 penalty attributionを計測。
-- 追加slotは品質/遅延/throughput改善が常駐コスト・失敗リスクを上回る場合だけ採用。最低idle 2 slotを保てないresource状態では新規task受入/追加を制限し、安全にdrainする。
+- 追加slotは品質/遅延/throughput改善が常駐コスト・失敗リスクを上回る場合だけ採用。受付/待機1枠を維持できないresource状態では新規実行taskの受入/追加を制限し、安全にdrainする。
 
 これは計画であり、現行DuplexTaskManagerに動的slot追加、minimum ready 2、占有率制御、typed inbox、1.05 penaltyが実装済みという意味ではない。
 
