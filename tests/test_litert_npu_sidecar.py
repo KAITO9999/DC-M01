@@ -1,4 +1,5 @@
 import json
+import math
 import socket
 import struct
 import threading
@@ -172,7 +173,7 @@ class LiteRTNpuSidecarClientTests(unittest.TestCase):
             + encoded_name
             + struct.pack(">BB", dtype_code, len(shape))
             + (struct.pack(f">{len(shape)}I", *shape) if shape else b"")
-            + struct.pack(">I", __import__("math").prod(shape) if shape else 1)
+            + struct.pack(">I", math.prod(shape) if shape else 1)
             + payload
         )
 
@@ -193,9 +194,9 @@ class LiteRTNpuSidecarClientTests(unittest.TestCase):
         )
         worker.join(timeout=2)
 
-        model_size, input_count, output_count = struct.unpack(">IHH", self.request_payload[:8])
-        self.assertEqual((model_size, input_count, output_count), (12, 2, 2))
-        self.assertEqual(self.request_payload[8:20], b"tflite-model")
+        model_size, input_count, output_count, signature_size = struct.unpack(">IHHH", self.request_payload[:10])
+        self.assertEqual((model_size, input_count, output_count, signature_size), (12, 2, 2, 0))
+        self.assertEqual(self.request_payload[10:22], b"tflite-model")
         self.assertEqual(
             result,
             [
@@ -278,8 +279,8 @@ class LiteRTNpuSidecarClientTests(unittest.TestCase):
             def __init__(self):
                 self.calls = []
 
-            def infer_tensors(self, model, inputs, outputs, *, accelerator, profile):
-                self.calls.append((model, inputs, outputs, accelerator, profile))
+            def infer_tensors(self, model, inputs, outputs, *, accelerator, profile, signature=""):
+                self.calls.append((model, inputs, outputs, accelerator, profile, signature))
                 return expected
 
         client = FakeClient()
@@ -291,6 +292,7 @@ class LiteRTNpuSidecarClientTests(unittest.TestCase):
         self.assertEqual(client.calls[0][2], ("state",))
         self.assertEqual(client.calls[0][3], "NPU")
         self.assertFalse(client.calls[0][4])
+        self.assertEqual(client.calls[0][5], "")
 
     def test_tensor_graph_executor_propagates_npu_failure_without_fallback(self):
         class FakeClient:
@@ -304,6 +306,27 @@ class LiteRTNpuSidecarClientTests(unittest.TestCase):
                 [TensorInput("input", "float32", (1,), [1.0])],
                 ["output"],
             )
+
+
+    def test_named_tensor_inference_serializes_selected_tflite_signature(self):
+        payload = (
+            struct.pack(">H", 1)
+            + self._encode_tensor("hidden", 1, (1,), struct.pack(">1f", 0.5))
+        )
+        client, worker = self._client_request(OP_RUN_TENSORS, payload)
+        client.infer_tensors(
+            b"model",
+            [TensorInput("hidden", "float32", (1,), [0.5])],
+            ["state"],
+            signature="decode_step",
+        )
+        worker.join(timeout=2)
+        model_size, input_count, output_count, signature_size = struct.unpack(
+            ">IHHH", self.request_payload[:10]
+        )
+        self.assertEqual((model_size, input_count, output_count, signature_size), (5, 1, 1, 11))
+        self.assertEqual(self.request_payload[10:21], b"decode_step")
+        self.assertEqual(self.request_payload[21:26], b"model")
 
 
 if __name__ == "__main__":
