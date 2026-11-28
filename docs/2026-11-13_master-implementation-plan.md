@@ -941,3 +941,44 @@ Detailed architecture and stepwise acceptance procedure: `docs/2026-11-29_unifie
 The current queue's first incomplete gate remains P0 protocol-capable action boundary. Create a separate candidate lineage with required structured-output vocabulary, strict schema/fail-closed tests and pending approval trace; do not mutate current checkpoints or enable execution. After P0 acceptance, implement P0.5 peer-slot foundation, then complete P1 common data/reproducibility gate. SI-0 may proceed in parallel as a low-load source/ownership audit. H-Net composition and Burn/StarPU implementation are not the next task.
 
 This is a schedule/design update only. It does not mean any gate, model, runtime, training run or benchmark is complete.
+
+
+---
+
+## 2026-11-29 execution override — two-slot pool, early composition and complementary runtimes
+
+This dated override supersedes conflicting earlier statements in this master plan and its linked queue/track plans.
+
+### A. Peer-slot base pool correction
+
+- The **base pool is exactly 2 total slots**: one protected user/instruction reception-idle slot and one execution slot.
+- The reception-idle slot is included in those two; it is not an additional idle floor. Do not require "pool 2 + minimum idle 2", "minimum ready 2", or any equivalent extra two idle slots.
+- Additional execution slots are bounded, explicit additions beyond the base two. The model may propose add/remove; Host admission enforces actual memory/KV/thread/thermal/resource ceilings.
+- Holding cost begins with additional slots beyond the base pool. The attributable verified-failure multiplier remains 1.05 and must not double-count existing penalty signals.
+- The current work branch adds `PeerSlotPool` and connects `DuplexTaskManager` acquire/release. This is a partial lifecycle foundation only; typed inbox, occupancy/context/KV/resource admission, cost accounting, Notebook/Timer/snapshot and full race/restore tests remain open.
+
+### B. H-Net→NCM→H-Net ordering
+
+- Build the pre-comparison integration scaffold now: H-Net Encoder → typed boundary adapter → NCM codec/generator → H-Net Decoder/dechunker.
+- The adapter contract must preserve chunk boundaries/lengths, masks/padding, NCM level metadata, codebook/checkpoint identity and generated-vs-observed residual separation.
+- Add deterministic shape/round-trip fixtures for variable-length and multi-chunk inputs, stale/incompatible identity rejection, and target-residual leakage rejection.
+- Stop at the integration/contract gate before matched quality comparison. Independent H-Net/NCM baselines, P1 provenance/holdout and reproducible data remain prerequisites for comparison, joint fine-tuning or adoption.
+- This changes the *construction order*, not the independent quality/benchmark gate or the optional adoption decision.
+
+### C. Burn × StarPU/DARTS
+
+- Burn is the tensor/kernel execution layer. StarPU is the coarse task-DAG/data movement layer. DARTS is the locality-aware scheduling policy within StarPU.
+- They are complementary, not alternative executors. Build the first composed proof as a Burn CPU operation invoked inside a StarPU CPU codelet, with identity/version, cancellation, failure, data ownership and parity checks.
+- Do not dispatch per token/per neuron. Reuse ResourceBudget/ResourceGovernor, PlacementLedger and ResidentMemoryStore; do not duplicate hard-limit, canonical-state or placement ownership.
+- Device buffer/queue interop, Android/Qualcomm NPU portability and default-path replacement remain separate verified gates. Existing Python/NumPy/PyTorch/wgpu/Vulkan paths remain unchanged until parity, restore, resource and end-to-end tests pass.
+
+### D. Current implementation status (work branch only)
+
+- P0: NativeActionDecoder already records pending proposals, but normal model tool-selection remains disconnected and the active 26-token checkpoint lacks the JSON protocol vocabulary. No candidate checkpoint has been trained/promoted; execution remains disabled.
+- P0.5: PeerSlotPool + DuplexTaskManager integration has been added on the work branch. Focused Actions run failed without step records; test status is unknown, not passed. Inbox/accounting/Notebook/Timer/snapshot and full concurrency/recovery gates remain open.
+- P1: common provenance/license/family split/holdout/manifest/hash/resume/restore/resource-preflight gate remains incomplete.
+- OS isolation: the current Virtual Linux path is not an OS security boundary. No verified kernel-enforced backend or adversarial proof is claimed; arbitrary code execution remains disabled.
+- H-Net adapter source, Burn source integration and StarPU/DARTS source integration have not yet been implemented. Only their construction order/contracts were updated.
+- Detailed work state and next steps: `docs/2026-11-29_runtime-implementation-worklog.md`.
+
+This override records the active target and honest work state. It does not mark P0/P0.5/P1, OS isolation, H-Net composition, Burn or StarPU/DARTS complete.
