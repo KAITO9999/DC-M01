@@ -18,13 +18,17 @@ class LiteRTTensorProtocolTest {
         model: ByteArray = byteArrayOf(1, 2, 3),
         inputs: List<LiteRTWireTensor>,
         outputNames: List<String>,
+        signature: String = "",
     ): ByteArray {
-        val size = 8L + model.size + inputs.sumOf { 2L + it.name.toByteArray().size + 2L + it.shape.size * 4L + 4L + it.data.size } +
+        val signatureBytes = signature.toByteArray(Charsets.UTF_8)
+        val size = 10L + signatureBytes.size + model.size + inputs.sumOf { 2L + it.name.toByteArray().size + 2L + it.shape.size * 4L + 4L + it.data.size } +
             outputNames.sumOf { 2L + it.toByteArray().size }
         val buffer = ByteBuffer.allocate(size.toInt()).order(ByteOrder.BIG_ENDIAN)
         buffer.putInt(model.size)
         buffer.putShort(inputs.size.toShort())
         buffer.putShort(outputNames.size.toShort())
+        buffer.putShort(signatureBytes.size.toShort())
+        buffer.put(signatureBytes)
         buffer.put(model)
         inputs.forEach { item ->
             val name = item.name.toByteArray(Charsets.UTF_8)
@@ -66,6 +70,7 @@ class LiteRTTensorProtocolTest {
         assertEquals(listOf(LiteRTWireDType.INT32, LiteRTWireDType.FLOAT32), decoded.inputs.map { it.dtype })
         assertEquals(listOf(listOf(1, 2), listOf(1, 2)), decoded.inputs.map { it.shape })
         assertEquals(listOf("logits", "next_state"), decoded.outputNames)
+        assertEquals("", decoded.signature)
     }
 
     @Test
@@ -129,6 +134,36 @@ class LiteRTTensorProtocolTest {
         val header = ByteBuffer.wrap(payload).order(ByteOrder.BIG_ENDIAN)
         assertEquals(2, header.short.toInt())
         assertEquals(6, header.short.toInt())
+    }
+
+
+    @Test
+    fun decodesNamedSignatureForSeparatePrefillAndDecodeGraphs() {
+        val values = ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN).putFloat(0.5f).array()
+        val decoded = LiteRTTensorProtocol.decodeRequest(
+            request(
+                inputs = listOf(tensor("hidden", LiteRTWireDType.FLOAT32, listOf(1), *values.toTypedArray())),
+                outputNames = listOf("next"),
+                signature = "decode_step",
+            ),
+        )
+        assertEquals("decode_step", decoded.signature)
+    }
+
+    @Test
+    fun rejectsMalformedOrOverlongSignatures() {
+        val values = byteArrayOf(0, 0, 0, 0)
+        val request = request(
+            inputs = listOf(tensor("hidden", LiteRTWireDType.FLOAT32, listOf(1), *values)),
+            outputNames = listOf("next"),
+            signature = "valid",
+        )
+        val invalidUtf8 = request.clone()
+        invalidUtf8[10] = 0xc3.toByte()
+        invalidUtf8[11] = 0x28
+        assertThrows(IllegalArgumentException::class.java) {
+            LiteRTTensorProtocol.decodeRequest(invalidUtf8)
+        }
     }
 
     @Test
