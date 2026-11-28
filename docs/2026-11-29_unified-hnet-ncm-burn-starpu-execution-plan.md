@@ -70,14 +70,14 @@ Required leakage tests:
 4. Train the canonical Native shared-GRU hierarchical generator and fixed discrete corruption baseline. Keep paper-faithful Transformer NCM isolated as an external reference.
 5. Preserve generator/codec/tokenizer/checkpoint lineage and rollback.
 
-**P4 H-Net interoperability (after P1-NCM candidate evidence exists):**
+**Pre-comparison H-Net→NCM→H-Net integration scaffold (build before matched comparison):**
 1. Audit the H-Net source/architecture and establish independent Byte and byte-level BPE baselines.
 2. Train/evaluate H-Net Byte and H-Net-on-BPE segmentation independently; report chunk boundary entropy, chunk length distribution, reconstruction and downstream task quality.
 3. Test the shared latent interface and mappings M0/M1/M2.
 4. Test residual modes and leakage fixtures.
 5. Compare H-Net-only, NCM-only, H-Net→NCM with no target residual, and H-Net→NCM with generated residual codes/correction.
 6. Only after stable separate baselines, run staged joint fine-tuning. Keep a frozen-codec/frozen-encoder comparison to identify which component causes changes.
-7. Record adopt/reject/defer. H-Net composition remains optional; it is not a prerequisite for P5.
+7. Stop at the integration/contract gate before matched comparison. H-Net composition remains an optional candidate for adoption, but its pre-comparison adapter/round-trip scaffold is built now; comparison is a separate later gate after independent baselines and P1 provenance.
 
 ### 2.5 Required ablations
 
@@ -127,7 +127,7 @@ Burn and StarPU/DARTS can be composed, but neither is a drop-in replacement for 
 
 **Burn-first construction (B0-B6):** follow `docs/2026-11-29_burn-first-native-execution-plan.md`. B0 source/ownership audit starts immediately; B1 isolated CPU substrate and B2 operation-level ports may proceed alongside P1 without changing the active Python runtime. B3 shared-GRU state/checkpoint integration waits for the Native state contract/P3 bridge. B4 device backends follow CPU correctness. B5 training/autodiff/quantization is version-gated. B6 promotes components individually after parity, restore, resource and end-to-end gates.
 
-**StarPU/DARTS (optional, deferred):** no Burn-vs-StarPU comparison is scheduled. Only if a later measured coarse task/data-locality bottleneck remains, evaluate a StarPU adapter after ResourceBudget/model-plan ownership is stable. StarPU is not a prerequisite for Burn, does not own canonical state or hard limits, and must not create per-token/per-neuron tasks. Any default runtime replacement, physical placement or OS-isolation work remains behind P5→DC-M v1.0→P6.
+**StarPU/DARTS (implemented as a complementary layer):** build the coarse task/data scheduling adapter alongside the Burn CPU path. First proof is Burn CPU operation inside StarPU CPU codelet with explicit identity/version, cancellation, failure and parity handling. StarPU/DARTS does not own canonical state or hard limits and must not create per-token/per-neuron tasks. Device-buffer/queue interop remains a separate compatibility gate.
 
 ### 3.4 Acceptance gates
 
