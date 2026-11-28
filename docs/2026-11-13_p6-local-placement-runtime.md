@@ -79,3 +79,18 @@ The current TinyCharGRU output/action path is **not yet connected** to emit this
 - `git diff --check`: passed.
 - Regression fix: an empty device-awareness domain now retains `cpu_count: null` while its domain status remains `unavailable`; no missing telemetry is represented as zero.
 - The seven skips are retained as existing environment-dependent skips; no test failure occurred. Termux emitted existing linker visibility warnings for `/vendor/lib64/libSNPE.so` and a Python 3.14 multiprocessing `fork()` deprecation warning; neither changed the test result.
+ 
+## 2026-11-28 target architecture transition — Resource Budget Autonomy (PLAN ONLY)
+
+The preceding sections document the implemented 2026-11-13 workload-local single-backend placement baseline. They remain valid as historical implementation evidence and rollback/comparison baseline, but the `model_choice="CPU|GPU|NPU"` / `selected_backend` interface is **not the target model-facing architecture**.
+
+The future target is defined in `docs/2026-11-28_resource-budget-autonomy-track.md`:
+
+- CPU/GPU/NPU and their memory/transfer domains become independent resource-budget domains that may be used concurrently.
+- Host provides ResourceBudgetVector (soft budget, hard ceiling, burst reserve, usage, headroom, telemetry confidence); the model controls its compute plan, task decomposition, concurrency, precision, cache/prefetch and pause/defer behavior within those budgets.
+- Physical device capability and per-device kernel adapters remain. Internal worker dispatch may resolve compatible implementations, but it must not turn the model-facing decision back into a single backend choice or override the model's resource plan.
+- `WorkloadPerformanceLedger` remains useful as per-domain performance/transfer evidence. It is no longer the authority that chooses one backend for each workload.
+- `ResourceGovernor` currently observes system-wide utilization and thermal state; it does not yet attribute occupancy to DC-M. `ResourceAwareExecutionController` currently enforces cooperative CPU slot/Affinity changes, not a general CPU/GPU/NPU quota.
+- Sustained model-attributable occupancy cost must be separated from global pressure and execution failure, then connected through existing Learning Signal IR / REWARD_DECAY and VOC. It must not reduce verified correctness reward.
+
+This is a design target only. The existing planner/scheduler code, tests, and active runtime path are unchanged until RB-0 through RB-7 acceptance gates pass. Do not remove the current baseline before a new resource-budget path has matched quality, resource accounting, and rollback evidence.
