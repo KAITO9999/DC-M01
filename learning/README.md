@@ -76,3 +76,10 @@ Large latent tensors and repeated per-iteration states should not be committed t
 - Timer traces persist purpose, monotonic elapsed measurement, session/boot identity and any wall-clock deadline needed across restart.
 - Immutable snapshots persist revision, timestamp, component versions, scope and hash. Reads do not mutate live state; restore is separate.
 - Large slot/KV states and tensors use content hashes/run artifact IDs rather than Git blobs. Keep source schemas/tests in Git and run artifacts in `learning/experiments/` or designated artifact store.
+
+
+## External learning-data source catalogue
+
+- `configs/learning_data_sources.json` is the curated HTTP reference index for initial capability acquisition. It records source URLs, revision/hash information, license claims, data format, intended objective, required adapter and activation status.
+- It is deliberately separate from `configs/acquisition_sources.json`: the latter is an executable allowlist, not a general bookmark list. Its current empty state is intentional because external HTTP acquisition is frozen and has no approved transport.
+- Catalogue entries do not automatically download, approve, promote or train data. Keep active train/valid/test splits and candidate sources separate, and preserve the rules above.
