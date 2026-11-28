@@ -292,3 +292,25 @@
 4. Qwen runtime and shared GRU have different target tasks and state semantics. Their runtime engines may be optimized independently; state must not be conflated.
 5. No source or license is inferred from a dependent repository. Vendor code, datasets, model weights, tokenizer, multimodal projector and generated artifacts require separate terms review.
 6. For new source references, link to the exact paper or official repository, not a search-result mirror.
+
+
+## 8. Reasoning-process and tool-interaction research
+
+### S32 — Continuous Interaction Diffusion (CID)
+
+- Status: **[CANDIDATE] [MECHANISM-ONLY] [REFERENCE-ONLY]**
+- Paper: https://arxiv.org/abs/2608.10438
+- Proposed contribution: diffusion-native asynchronous tool-augmented reasoning. Typed Cognitive Tensor (TCT) separates Fact, Thought and Display channels; information requests can be raised during internal reasoning, tool execution can overlap continued computation, and returned facts can be bound back to relevant thought state.
+- DC-M use: research a CID-style intent/runtime adapter connected to existing TaskTree, MemoryWorkbench evidence, VerifiedToolTraceStore and ResourceBudget/ResourceState. Preserve existing host ownership, provenance, permission and rollback contracts.
+- Candidate integration: AP-MDM for editable thought-state operations; DiffuPlan-style targeting for choosing which plan/thought regions to revise; NCM/H-Net for internal representation and hierarchy.
+- Evidence limit: paper architecture is not proof of a measured end-to-end speedup or production-ready generic tool runtime. Start with read-only tools. Side-effecting calls require separate host authorization and verification.
+- Required measurements: tool-call precision/recall, unnecessary calls, time-to-first-useful-result, end-to-end latency, computation/tool-wait overlap, stale-result rate, revision scope, evidence lineage and resource cost.
+
+### S33 — Any-Process Masked Diffusion Model (AP-MDM)
+
+- Status: **[CANDIDATE] [MECHANISM-ONLY]**
+- Paper: https://arxiv.org/abs/2510.06190
+- Proposed contribution: learned unmask/remask/insert/delete operations for editable, variable-length generation and adaptive parallelism.
+- DC-M use: candidate editor for revising internal thought/plan representations; not a replacement for NCM's hierarchical codec, H-Net segmentation, or Resource/Scheduler.
+- Evidence limit: ICLR 2026 paper reports theoretical parallel-time/space results and structured-task accuracy/generalization, but no AP-MDM-specific wall-clock latency or tokens/sec comparison against AR. Delete is argued to reduce wasted FLOPs by freeing sequence space; this is not a measured speedup claim.
+- Benchmark requirement: compare end-to-end latency, per-step forward cost, total forward count, FLOPs, peak memory, throughput and matched-quality results against AR, vanilla MDM and AP-MDM. Include edit-induced extra steps and sequence-length changes.
