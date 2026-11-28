@@ -58,8 +58,8 @@ class LiteRTTensorProtocolTest {
         val decoded = LiteRTTensorProtocol.decodeRequest(
             request(
                 inputs = listOf(
-                    tensor("token_ids", LiteRTWireDType.INT32, listOf(1, 2), *intData.toTypedArray()),
-                    tensor("hidden", LiteRTWireDType.FLOAT32, listOf(1, 2), *floatData.toTypedArray()),
+                    tensor("token_ids", LiteRTWireDType.INT32, listOf(1, 2), *intData),
+                    tensor("hidden", LiteRTWireDType.FLOAT32, listOf(1, 2), *floatData),
                 ),
                 outputNames = listOf("logits", "next_state"),
             ),
@@ -104,7 +104,7 @@ class LiteRTTensorProtocolTest {
         assertThrows(IllegalArgumentException::class.java) {
             LiteRTTensorProtocol.decodeRequest(
                 request(
-                    inputs = listOf(tensor("input", LiteRTWireDType.FLOAT32, listOf(1), *nan.toTypedArray())),
+                    inputs = listOf(tensor("input", LiteRTWireDType.FLOAT32, listOf(1), *nan)),
                     outputNames = listOf("output"),
                 ),
             )
@@ -127,8 +127,8 @@ class LiteRTTensorProtocolTest {
             .putInt(7).putInt(9).array()
         val payload = LiteRTTensorProtocol.encodeResponse(
             listOf(
-                tensor("logits", LiteRTWireDType.FLOAT32, listOf(1, 2), *floats.toTypedArray()),
-                tensor("next_state", LiteRTWireDType.INT32, listOf(1, 2), *ints.toTypedArray()),
+                tensor("logits", LiteRTWireDType.FLOAT32, listOf(1, 2), *floats),
+                tensor("next_state", LiteRTWireDType.INT32, listOf(1, 2), *ints),
             ),
         )
         val header = ByteBuffer.wrap(payload).order(ByteOrder.BIG_ENDIAN)
@@ -142,7 +142,7 @@ class LiteRTTensorProtocolTest {
         val values = ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN).putFloat(0.5f).array()
         val decoded = LiteRTTensorProtocol.decodeRequest(
             request(
-                inputs = listOf(tensor("hidden", LiteRTWireDType.FLOAT32, listOf(1), *values.toTypedArray())),
+                inputs = listOf(tensor("hidden", LiteRTWireDType.FLOAT32, listOf(1), *values)),
                 outputNames = listOf("next"),
                 signature = "decode_step",
             ),
