@@ -47,8 +47,6 @@ class DuplexPeerSlotIntegrationTests(unittest.TestCase):
             self.assertTrue(both_active.wait(1))
             self.assertEqual(peak_active, 2)
 
-            second_status = manager.poll(second["task_id"])
-            first_status = manager.poll(first["task_id"])
             active_rows = [
                 row for row in manager.inspect()["slot_pool"]["slots"]
                 if row["role"] == "execution" and row["state"] == "active"
@@ -57,7 +55,6 @@ class DuplexPeerSlotIntegrationTests(unittest.TestCase):
             self.assertEqual({row["task_id"] for row in active_rows},
                              {first["task_id"], second["task_id"]})
 
-            extra_row = next(row for row in active_rows if row["slot_id"] == extra)
             self.assertEqual(manager.remove_execution_slot(extra), "draining")
             release.set()
             deadline = time.monotonic() + 2
