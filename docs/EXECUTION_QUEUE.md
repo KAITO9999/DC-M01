@@ -170,3 +170,13 @@ Notebook/Timer/snapshot usage learning can follow their API stabilization and do
 
 ## 2026-11-21 clarification — idle floor
 The required minimum is two **unassigned idle slots**, in addition to any active slots. It is not satisfied by counting active slots as ready capacity. If resources cannot preserve that idle floor, host admission control pauses new assignments and drains safely. The master plan §19–20 is authoritative for the target architecture and build/learning sequence.
+
+
+## 2026-11-29 CID / editable-reasoning research addition (PLAN ONLY)
+
+- Add **Continuous Interaction Diffusion (CID)** as a research candidate for thought-time asynchronous tool access. CID's proposed Typed Cognitive Tensor separates Fact / Thought / Display channels and supports tool-intent detection, asynchronous tool execution while internal reasoning continues, and evidence-linked integration of returned facts. Treat the paper's architecture as a research reference, not a verified speedup or production-ready implementation.
+- Position CID beside the existing Tool/Action boundary, MemoryWorkbench evidence, TaskTree planning, VerifiedToolTraceStore and ResourceBudget/ResourceState. Reuse those existing ownership and provenance mechanisms; do not create a second workflow lifecycle, evidence store, or permission system.
+- Research questions: (1) whether CID's typed cognitive state can map onto NCM hierarchical representations; (2) whether AP-MDM can serve as the edit operator for thought-state revision; (3) how DiffuPlan-style target selection can localize revisions; (4) whether asynchronous tool latency can overlap useful NCM/Mamba-3 computation; (5) how to attribute tool-result usefulness, waiting cost, duplicate calls and stale evidence.
+- Initial scope: read-only retrieval tools first. Side-effecting tools remain host-authorized, allowlisted and independently verified; model intent never grants execution permission.
+- Evaluation: matched task/quality, tool-call precision/recall, unnecessary-call rate, time-to-first-useful-result, end-to-end latency, overlap ratio, stale-result rate, revision scope, evidence lineage, resource cost and recovery correctness. Compare sequential ReAct baseline, async CID-style baseline, and CID + AP-MDM editor.
+- Dependency: research/prototype only; does not reorder the master implementation plan, activate autonomous tool selection, enable tool execution, change checkpoints, or authorize training. Promote only after source/code/license audit and a small read-only prototype with traceable host decisions.
