@@ -1,0 +1,174 @@
+{
+  "schema_version": 1,
+  "catalogue_date": "2026-11-28",
+  "purpose": "Initial capability acquisition candidates for DC-M",
+  "status": "reference_only",
+  "important_boundaries": [
+    "This file is a curated HTTP source catalogue, not an acquisition allowlist or active training manifest.",
+    "No data is downloaded, transformed, approved, or added to active train/valid/test splits by this catalogue.",
+    "The current AcquisitionBroker HTTP path is frozen and has no approved transport; its local JSONL importer only accepts prompt plus completion/answer and is limited to 5 MiB and 5,000 rows.",
+    "Each source requires a format-specific adapter, immutable revision/hash verification, provenance capture, deduplication, family-level split, and independent evaluation before training."
+  ],
+  "sources": [
+    {
+      "id": "babylm_2026_strict_small",
+      "priority": "P0",
+      "role": "base_language_pretraining",
+      "language": [
+        "en"
+      ],
+      "dataset_url": "https://huggingface.co/datasets/BabyLM-community/BabyLM-2026-Strict-Small",
+      "revision": "7a2b988b634304ff0497e259f8a78025ee218f0e",
+      "revision_pinned": true,
+      "license": "MIT (as declared by the dataset card)",
+      "attribution": "BabyLM-community; cite BabyLM Turns 4 (2026), arXiv:2602.20092",
+      "format": "plain_text",
+      "reported_scale": "10M tokens; 54.4 MB repository",
+      "objective": "causal_language_model_next_token",
+      "file_urls": [
+        "https://huggingface.co/datasets/BabyLM-community/BabyLM-2026-Strict-Small/resolve/7a2b988b634304ff0497e259f8a78025ee218f0e/bnc_spoken.train.txt",
+        "https://huggingface.co/datasets/BabyLM-community/BabyLM-2026-Strict-Small/resolve/7a2b988b634304ff0497e259f8a78025ee218f0e/childes.train.txt",
+        "https://huggingface.co/datasets/BabyLM-community/BabyLM-2026-Strict-Small/resolve/7a2b988b634304ff0497e259f8a78025ee218f0e/gutenberg.train.txt",
+        "https://huggingface.co/datasets/BabyLM-community/BabyLM-2026-Strict-Small/resolve/7a2b988b634304ff0497e259f8a78025ee218f0e/open_subtitles.train.txt",
+        "https://huggingface.co/datasets/BabyLM-community/BabyLM-2026-Strict-Small/resolve/7a2b988b634304ff0497e259f8a78025ee218f0e/simple_wiki.train.txt",
+        "https://huggingface.co/datasets/BabyLM-community/BabyLM-2026-Strict-Small/resolve/7a2b988b634304ff0497e259f8a78025ee218f0e/switchboard.train.txt"
+      ],
+      "split_policy": "Published files are training corpora only. Create DC-M document/source-family validation and test splits before training; do not use any evaluation-only BabyLM materials as training.",
+      "dc_m_fit": "Best first candidate for general language-form acquisition in a small model. Its English-only distribution does not replace a Japanese base-language corpus.",
+      "adapter_required": "Raw-text streaming/chunking and a causal next-token pretraining objective. Current completion-only JSONL SFT loader is not compatible.",
+      "risk_notes": [
+        "The dataset card declares MIT; preserve the dataset citation and review constituent-corpus provenance/terms before redistribution.",
+        "Do not interpret the 10M-token corpus as a general reasoning or instruction-following dataset."
+      ],
+      "activation": "candidate_only"
+    },
+    {
+      "id": "sft_general_japanese_60k",
+      "priority": "P0",
+      "role": "japanese_instruction_following",
+      "language": [
+        "ja"
+      ],
+      "dataset_url": "https://huggingface.co/datasets/OysterCoreAI/SFT-General-Japanese-60K",
+      "revision": "main",
+      "revision_pinned": false,
+      "license": "Apache-2.0 (as declared by the dataset card)",
+      "attribution": "OysterCoreAI; retain LICENSE, ATTRIBUTION.md and upstream row provenance",
+      "format": "JSON/JSONL shards; two-turn messages",
+      "reported_scale": "60,000 rows; repository approximately 191 MB",
+      "objective": "supervised_instruction_tuning",
+      "split_policy": "The published dataset has a train split only. Pin an immutable commit, deduplicate, then create template/source-family grouped train/valid/test splits; keep independently checked fact tasks out of blind factual training.",
+      "dc_m_fit": "Strong Japanese instruction/style candidate for a later SFT phase, after the base language path is established.",
+      "adapter_required": "Convert each user/assistant messages pair to DC-M prompt/completion; the current importer does not read messages arrays.",
+      "risk_notes": [
+        "This is instruction tuning data, not a Japanese raw-text pretraining corpus.",
+        "It is a derivative of llm-jp/magpie-sft-v1.0; preserve upstream provenance and verify the exact revision and attribution chain.",
+        "Quality filtering and scores are not independent verification of factual correctness."
+      ],
+      "activation": "candidate_only"
+    },
+    {
+      "id": "gsm8k",
+      "priority": "P1",
+      "role": "multi_step_arithmetic_reasoning",
+      "language": [
+        "en"
+      ],
+      "dataset_url": "https://huggingface.co/datasets/openai/gsm8k",
+      "revision": "Upstream raw GitHub files; verify SHA-256 before use",
+      "revision_pinned": false,
+      "license": "MIT",
+      "attribution": "Cobbe et al., Training Verifiers to Solve Math Word Problems (2021), arXiv:2110.14168; OpenAI grade-school-math repository",
+      "format": "JSONL",
+      "objective": "word_problem_to_verified_numeric_answer",
+      "files": [
+        {
+          "split": "train",
+          "url": "https://raw.githubusercontent.com/openai/grade-school-math/master/grade_school_math/data/train.jsonl",
+          "rows": 7473,
+          "bytes": 4166206,
+          "sha256": "17f347dc51477c50d4efb83959dbb7c56297aba886e5544ee2aaed3024813465",
+          "use": "candidate_training_only_after_adapter_and_answer_verification"
+        },
+        {
+          "split": "test",
+          "url": "https://raw.githubusercontent.com/openai/grade-school-math/master/grade_school_math/data/test.jsonl",
+          "rows": 1319,
+          "bytes": 749738,
+          "sha256": "3730d312f6e3440559ace48831e51066acaca737f6eabec99bccb9e4b3c39d14",
+          "use": "evaluation_only_never_training"
+        }
+      ],
+      "split_policy": "Keep the official test file evaluation-only. Derive any additional validation split from training problems by problem-family/template, not random row assignment.",
+      "dc_m_fit": "Extends the current narrow integer-string task toward word-problem interpretation, multi-step arithmetic and answer verification.",
+      "adapter_required": "Map question to prompt and extract/verify the final answer from answer. Training file has 7,473 rows, above the broker's 5,000-row cap; batch or partition it without changing the official test set.",
+      "risk_notes": [
+        "The solution field contains worked calculations; separate final-answer supervision from optional explanation targets.",
+        "Never use model self-agreement as the only answer validator."
+      ],
+      "activation": "candidate_only"
+    },
+    {
+      "id": "tinypython_tasks",
+      "priority": "P1",
+      "role": "foundational_python_instruction_to_code",
+      "language": [
+        "en"
+      ],
+      "dataset_url": "https://huggingface.co/datasets/BertilBraun/TinyPython",
+      "revision": "main",
+      "revision_pinned": false,
+      "license": "Apache-2.0 (as declared by the dataset card)",
+      "attribution": "Bertil Braun; cite the TinyPython Tasks dataset; check applicable teacher-model terms",
+      "format": "JSON/JSONL",
+      "reported_scale": "Dataset card default: 2.19M rows; repository reports 3.92 GB",
+      "objective": "task_description_to_python_function",
+      "source_fields": [
+        "task_description",
+        "code",
+        "task_family",
+        "operation_tags",
+        "model",
+        "seed"
+      ],
+      "split_policy": "Publisher provides one train split. Build a small balanced subset and split by task_family, seed lineage and teacher-model provenance before any training; create independent executable tests.",
+      "dc_m_fit": "Task-level Python syntax, identifiers, typed function signatures, list/dict/string operations and elementary control flow. Complements the existing GitHub-CC0 code-continuation curriculum.",
+      "adapter_required": "Map task_description to prompt and code to completion; first curate a bounded subset rather than ingest the full corpus.",
+      "risk_notes": [
+        "Synthetic teacher-generated data; structural checks do not establish semantic correctness.",
+        "The dataset card describes about 2.19M rows, while the current viewer reports 8.78M rows and the repository reports 3.92 GB; reconcile revision/config/file inventory before sampling.",
+        "The publisher says small and big runs are not train/validation/test splits."
+      ],
+      "activation": "candidate_only"
+    },
+    {
+      "id": "function_calling_ja_trial",
+      "priority": "P2",
+      "role": "japanese_tool_routing_reference",
+      "language": [
+        "ja"
+      ],
+      "dataset_url": "https://huggingface.co/datasets/springofwindslabs/function-calling-ja-trial",
+      "file_url": "https://huggingface.co/datasets/springofwindslabs/function-calling-ja-trial/resolve/main/data.jsonl",
+      "revision": "main",
+      "revision_pinned": false,
+      "license": "Apache-2.0 (as declared by the dataset card)",
+      "attribution": "springofwindslabs; 50-row public trial",
+      "format": "JSONL",
+      "reported_scale": "50 rows; data.jsonl approximately 56.8 kB",
+      "objective": "tool_schema_selection_and_argument_formatting",
+      "source_fields": [
+        "tools",
+        "conversations"
+      ],
+      "split_policy": "Reference examples only until an immutable revision is pinned and tools are mapped to DC-M's actual allowlist. Never copy external tool permissions into DC-M.",
+      "dc_m_fit": "Japanese tool-call structure and argument-formatting reference. Existing DC-M-local tool_demo_v2 is more aligned with actual local host contracts.",
+      "adapter_required": "Convert conversation turns to prompt/completion and filter/rewrite every proposed action against DC-M's current host allowlist.",
+      "risk_notes": [
+        "Published examples include third-party tool schemas such as Stripe; these do not correspond to DC-M's tool contracts.",
+        "A schema-valid proposal is not proof of a successful or safe tool execution."
+      ],
+      "activation": "reference_only"
+    }
+  ]
+}
