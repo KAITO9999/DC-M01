@@ -655,6 +655,7 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
 | [Latent ECoT](2026-11-28_research-track-latent-ecot-efficiency.md) | explicit reasoningから段階的latentizationへの移行とaction-oriented効率の再現調査 | upstream license/reproducibility audit、Coconut/LaRA baseline。独立moduleを最初から作らない |
 | [PEARL](2026-11-28_research-track-pearl-predictive-embedding.md) | 検証済み視覚tool trajectoryの予測表現へのinternalization | P2 visual quality、画像tool trajectory corpus、P0/P1 provenance/evaluator |
 | [FlowAgent](2026-11-28_research-track-flowagent-tool-planning.md) | 長期tool taskのstate-conditioned plan prior、引数grounding、replan/stop | P0 protocol/trace、P1 provenance・family split。flow prior前にnon-flow baseline |
+| [NCM selective state reuse](2026-11-15_ncm-semantic-tokenizer-integration.md) §Selective state reuse | dLLM-Cache由来の領域別再利用候補管理とSPA-Cache由来の低次元proxy・選択的部分更新を、単一共有GRU/NCM階層状態へ適応 | P1-NCM codec/generator・fixed corruption baseline。永続cache/restoreはP3 full state bridge後 |
 
 ### 21.3 重複を避ける統合判断
 
