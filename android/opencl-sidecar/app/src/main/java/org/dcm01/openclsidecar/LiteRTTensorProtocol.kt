@@ -66,7 +66,7 @@ internal object LiteRTTensorProtocol {
         val inputs = ArrayList<LiteRTWireTensor>(inputCount)
         var totalInputElements = 0L
         repeat(inputCount) {
-            val tensor = readTensor(input, hasValues = true)
+            val tensor = readTensor(input)
             require(inputNames.add(tensor.name)) { "input tensor names must be unique" }
             totalInputElements += elementCount(tensor.shape)
             require(totalInputElements <= MAX_TENSOR_ELEMENTS) {
@@ -102,7 +102,7 @@ internal object LiteRTTensorProtocol {
                 "total output elements exceed the supported limit"
             }
             val expectedBytes = count * tensor.dtype.elementBytes
-            require(tensor.data.size.toLong() == expectedBytes) {
+            require(tensor.data.size.toLong() == expectedBytes.toLong()) {
                 "output tensor byte length does not match its shape and dtype"
             }
             validateData(tensor.dtype, tensor.data, count)
@@ -125,7 +125,7 @@ internal object LiteRTTensorProtocol {
         return response.array()
     }
 
-    private fun readTensor(input: ByteBuffer, hasValues: Boolean): LiteRTWireTensor {
+    private fun readTensor(input: ByteBuffer): LiteRTWireTensor {
         val name = readName(input)
         requireRemaining(input, 2)
         val dtype = LiteRTWireDType.fromCode(input.get().toInt() and 0xff)
