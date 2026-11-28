@@ -18,6 +18,7 @@ from src.foundations.compute.litert_npu_sidecar import (
     VERSION,
     LiteRTNpuSidecarClient,
     LiteRTNpuSidecarError,
+    LiteRTTensorGraphExecutor,
 )
 
 
@@ -247,6 +248,60 @@ class LiteRTNpuSidecarClientTests(unittest.TestCase):
             client.infer_tensors(
                 b"model",
                 [TensorInput("input", "float16", (1,), [1.0])],
+                ["output"],
+            )
+
+
+    def test_tensor_graph_executor_exposes_npu_only_after_runtime_enumeration(self):
+        class FakeClient:
+            def probe(self):
+                return {
+                    "backend": "LiteRT",
+                    "npu_available": True,
+                    "cpu_available": True,
+                    "gpu_plugin_packaged": True,
+                    "available_accelerators": ["CPU", "NPU"],
+                    "gpu_execution_fully_confirmed": False,
+                }
+
+        npu = LiteRTTensorGraphExecutor("NPU", client=FakeClient()).probe()
+        gpu = LiteRTTensorGraphExecutor("GPU", client=FakeClient()).probe()
+        cpu = LiteRTTensorGraphExecutor("CPU", client=FakeClient()).probe()
+        self.assertTrue(npu["ready"])
+        self.assertFalse(gpu["ready"])
+        self.assertTrue(cpu["ready"])
+
+    def test_tensor_graph_executor_produces_scheduler_compatible_callable(self):
+        expected = [TensorOutput("state", "float32", (1,), (3.5,))]
+
+        class FakeClient:
+            def __init__(self):
+                self.calls = []
+
+            def infer_tensors(self, model, inputs, outputs, *, accelerator, profile):
+                self.calls.append((model, inputs, outputs, accelerator, profile))
+                return expected
+
+        client = FakeClient()
+        executor = LiteRTTensorGraphExecutor("NPU", client=client)
+        inputs = [TensorInput("hidden", "float32", (1,), [0.5])]
+        run = executor.as_callable(b"model", inputs, ["state"])
+        self.assertEqual(run(), expected)
+        self.assertEqual(client.calls[0][0], b"model")
+        self.assertEqual(client.calls[0][2], ("state",))
+        self.assertEqual(client.calls[0][3], "NPU")
+        self.assertFalse(client.calls[0][4])
+
+    def test_tensor_graph_executor_propagates_npu_failure_without_fallback(self):
+        class FakeClient:
+            def infer_tensors(self, *_args, **_kwargs):
+                raise LiteRTNpuSidecarError(-2, "NPU compile failed")
+
+        executor = LiteRTTensorGraphExecutor("NPU", client=FakeClient())
+        with self.assertRaisesRegex(LiteRTNpuSidecarError, "NPU compile failed"):
+            executor.execute(
+                b"model",
+                [TensorInput("input", "float32", (1,), [1.0])],
                 ["output"],
             )
 
