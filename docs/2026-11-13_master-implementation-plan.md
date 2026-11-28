@@ -293,6 +293,7 @@ P3〜P5の実装と並行して、docs/2026-11-13_p6-learning-method-review.md�
 2. canonical ownerとdevice mirrorを区別し、upload/download/sync完了後にのみmirror versionを更新。
 3. GPUはpersistent/tiled recurrent kernel、structured block sparseを候補にする。llvmpipeはGPU性能根拠にしない。
 4. NPUはAndroid app/native boundaryでQAIRT/HTP等の実API・shared buffer・permissionを検証。NNAPI reference CPUをNPU実行と呼ばない。
+5. StarPU / DARTSはP6の候補runtimeとして段階評価する。まずDARTSのdata-locality/out-of-core schedulingを、既存WorkloadAwareScheduler・PlacementLedger・ResidentMemoryStore・BackendExecutionRouterと責務比較する。既存logical ID/generation/quality gate/ResourceGovernorはDC-M側に保持し、StarPUのdata handles・replica/coherency・task DAG・transfer schedulingはadapter経由で利用する。既存executorはcodelet候補として個別適格性・parityを確認し、NPU/Android対応を仮定しない。P5後のv1.0 gateを越えるまでは研究・prototypeのみで、default runtime置換は禁止。比較はcompute/transfer/sync/end-to-end latency、transfer bytes、peak memory、throughput、P50/P95/P99、parity/fallbackを含む。
 5. backendごとにstartup / compute / transfer / sync / end-to-end / CPU time / memory / power / thermalを測る。
 6. sandbox候補はAndroid isolatedProcess Service（別isolated UID・権限を持たないprocess、broker IPC）か、Linux namespaces + seccomp + rlimits/cgroupsを組み合わせたnsjail/bubblewrap等。環境が提供するkernel capability/権限を先に検査し、単一機能の存在だけで安全認定しない。
 7. workspace外へのread/write、symlink/path traversal、network、child process、fork bomb、CPU/RAM/time/output/file quota、signal/group cleanup、環境変数漏洩を攻撃テストする。
@@ -746,6 +747,7 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
 4. **P1共通gateを整える。** 現行の数値文字列80/20 task familyからCode/NCMへ飛ばず、source/license/family split/holdout/manifest/resume/restore/resource preflightを先に確立する。
 5. **P1-NCM比較の正本を確定する。** canonical Residual-VQ codec→freeze→shared-GRU generator→fixed corruptionを基準にする。ローカルで作成したBLT-D/NCM/H-Net diffusion候補はGitHub mainに対応ファイルがまだ見つからないため、同期・差分・architecture compatibilityを確認するまではlocal experimental扱いとする。
 6. **研究trackはauditから開始する。** Coconut/LaRA/Latent ECoT/PEARL/FlowAgentはlicense・task・baseline auditまでを先行可能とし、データ生成・学習・runtime接続は各依存gate後に行う。
+7. **P6 backend research（PLAN ONLY）:** StarPU 1.5+ DARTSのAPI/version/build/licensing/Android portabilityを確認し、DC-M existing scheduler/placement/runtimeとの統合候補を文書化する。P5後のv1.0 gate前はdefault-path変更・長時間benchmark・backend切替を行わない。
 
 ### 21.7 GitHub mainの実装状態照合 (2026-11-28)
 
