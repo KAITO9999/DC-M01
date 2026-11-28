@@ -21,7 +21,8 @@
 13. `docs/2026-11-28_crosscutting-replacement-audit.md`: GitHub mainの実装経路・既存機構・置換候補・モデル向けfeature・事前計算・互換性区分をまとめた横断コード監査。計画の詳細資料であり、P5→v1.0→P6 gateを変更しない。
 14. `docs/2026-11-28_research-sources-index.md`: 現行実装・候補runtime・研究予定で参照した論文、公式docs、upstream codeのsource index。ライセンス・対象platform・証拠限界を個別に確認する。
 15. `docs/2026-11-29_integrated-runtime-reasoning-architecture.md`: Burn × StarPU/DARTS × Effective Neuron、H-Net × Mamba-3 × NCM/RQ-MoE、LRT/DiffuPlan/CID、labelled snapshot retrieval、計算/コード委託の横断統合設計。既存phase gateと責務所有権は変更しない。
-16. `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md`: H-NetのEncoder/Main/Decoderを一つの機能グラフとして扱うNCM統合、残差経路の生成安全性、Burn×StarPU/DARTSの段階的置換境界と次の実行手順。
+16. `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md`: H-NetのEncoder/Main/Decoderを一つの機能グラフとして扱うNCM統合と残差経路の生成安全性。
+17. `docs/2026-11-29_burn-first-native-execution-plan.md`: StarPU比較を前提にせず、Burn CPU基盤→Native演算→共有GRU→device backendを段階構築する先行実行計画。
 
 古い予定表・監査スナップショットは、固有の根拠・判断履歴を持つ場合は削除せず「履歴/置換済み」と明示する。現行の判断は正本から参照し、古い内容が実行順や現在状態を上書きしないようにする。
 
@@ -738,7 +739,7 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
    - Active Path固定、ownership map、lineage、rollback、full tests、品質/資源/安全評価。巨大hub分割は個別impact reviewと承認後のみ。
 10. **P6 — physical device execution / resource enforcement / OS-enforced isolation。**
     - P5後のv1.0 baselineに対して実CPU/GPU/NPU execution adapter・transfer/sync・ResourceBudgetVector enforcement・OS isolation/quota・adversarial testsを検証する。単一backend選択をモデル向け制御の中心に戻さず、複数resource domainを同時利用できる実行経路を評価する。
-    - Resource Budget Autonomy RB-0/RB-1のownership/telemetry auditはSI-0/P6 researchと並行可能。RB-2/RB-3のbudget/model contractはP0/P0.5 APIとの整合後、RB-4のoccupancy costはSI-1 ComputeAllowance/VOC確定後に行う。StarPU/DARTS RB-5はP5→v1.0後、Burn RB-6はstaged migration gateに従う。旧single-backend pathのretirementはRB-7のmatched evaluation/rollback後に限る。
+    - Resource Budget Autonomy RB-0/RB-1のownership/telemetry auditはSI-0と並行可能。RB-2/RB-3のbudget/model contractはP0/P0.5 APIとの整合後、RB-4のoccupancy costはSI-1 ComputeAllowance/VOC確定後に行う。Burn B0-B2はP1共通gateと並行して先行構築し、GRU統合はP3 state contractに従う。StarPU/DARTS RB-5は必要性が確認された場合のみ後段で扱い、Burnの前提・比較対象にはしない。旧single-backend pathのretirementはRB-7のmatched evaluation/rollback後に限る。
 11. **P7 — integrated evaluation/release。**
     - 全task family holdout、quality/latency/resource/security、migration/rollbackを統合評価する。
 
@@ -931,8 +932,9 @@ Detailed architecture and stepwise acceptance procedure: `docs/2026-11-29_unifie
 - Burn is a tensor/kernel execution candidate; StarPU/DARTS is a task-DAG/data-locality runtime candidate. They are complementary, not direct substitutes.
 - Burn can replace a specific PyTorch/hand-written execution component only after stateful GRU, weight/checkpoint, numerical parity, restore, fallback and matched end-to-end tests.
 - StarPU/DARTS can replace or underlay only coarse task/data scheduling after ResourceBudgetVector/model-plan ownership is stable. It must not own Effective Neuron logical IDs, canonical placement state, hard limits or model intent.
-- The ordered P6 procedure is Burn CPU parity → independent StarPU/DARTS CPU benchmark → StarPU CPU codelet invoking Burn CPU operation → coarse Effective Neuron/subgraph mapping → shadow comparison → supported device interop → migration/rollback. No per-token/per-neuron task explosion; no assumed Android/Qualcomm NPU support.
-- RB-0/RB-1 source/telemetry audit may proceed early. RB-5/RB-6 prototypes and RB-7 retirement remain behind P5→DC-M v1.0→P6.
+- **Burn is constructed first and independently of StarPU:** B0 source/ownership audit immediately; B1 isolated Burn CPU substrate alongside P1 common-data work; B2 operation-level Native ports; B3 shared-GRU state/checkpoint adapter when the P3 state contract is stable; B4 device backends; B5 training/autodiff/quantization; B6 component promotion and rollback. See `docs/2026-11-29_burn-first-native-execution-plan.md`.
+- Burn B0-B2 do not require waiting for P5/v1.0/P6 because they do not replace the active runtime, alter checkpoints or enable arbitrary execution. Stateful GRU integration follows its Native state-contract dependency. Default-path replacement, physical placement, OS isolation and unrestricted execution remain behind the applicable P5→v1.0→P6 gates.
+- StarPU/DARTS is deferred and optional. No Burn-vs-StarPU comparison is scheduled. Consider StarPU only later if a measured coarse task/data-locality bottleneck remains; it is not a prerequisite for Burn or an owner of model/resource state.
 
 ### 22.3 Next actionable work
 
