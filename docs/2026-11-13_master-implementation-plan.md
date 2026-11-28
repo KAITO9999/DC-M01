@@ -806,3 +806,86 @@ The detailed track is `docs/2026-11-28_embedding-representation-and-cuvs-track.m
 - **HIGH PRIORITY / INDEPENDENT TRACK:** investigate NVIDIA cuVS as an optional vector quantization/indexing adapter for compatible NVIDIA CUDA hosts. Its purpose is to provide a model-neutral vector lookup surface across separately versioned representation adapters; it is not an H-Net/NCM inference engine and does not make unrelated latent spaces directly comparable.
 - **CROSS-CUTTING:** investigate early-capability retention during width expansion, the 2026 Subspace Trap result, low-dimensional readout formation through easy-to-hard curricula, and Nested Dropout / bottleneck methods. Reuse the existing P1-NCM Nested Dropout investigation rather than creating a duplicate.
 - These additions are research/scheduling only. Active checkpoints, provider selection, Native model code, H-Net/NCM codec paths, and training defaults remain unchanged until their existing promotion gates and the new ablation gates pass.
+
+---
+
+## 2026-11-28 addendum — Representation integrity / collapse / capability-retention gates
+
+**Status: SCHEDULE / RESEARCH PLAN ONLY.** This update adds validation gates to the existing P1-NCM, P1 common learning gate, P4 H-Net interoperability and model-quality evaluation. It does not change active code, runtime/provider selection, tokenizer, checkpoint, training defaults or phase dependencies. Detailed NCM criteria are in `docs/2026-11-15_ncm-semantic-tokenizer-integration.md` §2026-11-28 addendum.
+
+### 21.8.1 P1-NCM — add a mandatory pre-freeze codec integrity gate
+
+Insert the following gate **between multiscale Residual-VQ codec training and codec freeze**. Codec freeze must not occur until this gate passes.
+
+1. Measure each residual codebook independently: assignment histogram, active-code fraction, dead-code ratio, entropy/perplexity, vector similarity/duplicates, covariance spectrum/effective rank, quantization error, commitment loss, reconstruction error and residual energy.
+2. Measure temporal behavior across training and curriculum/data-distribution changes. A healthy aggregate utilization score must not conceal a dead later residual level.
+3. Do not enforce uniform code usage by default. Diagnose collapse from under-utilization together with poor feature-space coverage, distortion/reconstruction degradation, effective-rank loss or downstream regression.
+4. Establish vanilla nearest-code assignment as the baseline. Compare Wasserstein/optimal-transport distribution matching, EMA/update variants, dead-code reactivation, stochastic-to-deterministic quantization, and whole-codebook/non-stationary update candidates (e.g. SimpleVQ-/NSVQ-/TransVQ-inspired mechanisms) as separate ablations where compatible.
+5. Treat each prevention method as a candidate, not a universal guarantee. State theoretical assumptions and finite-sample limitations; compare quality, distortion, stability and resource cost rather than utilization alone.
+6. If any residual level fails its predeclared multi-seed/holdout thresholds or shows persistent collapse, keep the codec unfrozen and preserve the failed candidate/report. Do not freeze a known-collapsed codec.
+7. Freeze only after per-level health, reconstruction, information retention, deterministic encode/decode replay, version fingerprints and checkpoint restore pass. Record an explicit adopt/reject/defer decision.
+
+This is a gate addition to the canonical route; it does not replace the existing Byte/BPE baseline → codec → freeze → shared-GRU generator → fixed corruption → policy order.
+
+### 21.8.2 P1-NCM / P4 — distinguish adjacent collapse modes
+
+Add separate diagnostics; do not collapse them into one “codebook utilization” metric:
+
+- **Codebook collapse:** assignment concentration / dead discrete codes, per residual level.
+- **Residual-level collapse:** later levels contribute negligible information or are rarely selected.
+- **Representation/dimensional collapse:** nominal width remains but effective rank, covariance spectrum or between-example separability degenerates.
+- **H-Net segmentation collapse:** boundary/chunk-length/segmentation-pattern distributions degenerate or harm reconstruction and downstream quality.
+
+For H-Net Byte and byte-level BPE, record boundary rate/entropy, chunk-length distribution, segmentation-pattern frequency, reconstruction fidelity and downstream task quality. Keep Byte/BPE independent baselines before NCM↔H-Net composition. Preserve the existing rule that composition is adopted only when matched ablations show complementary benefit rather than redundant compression or detail loss.
+
+### 21.8.3 P1 common gate — prevent capability forgetting and false promotion
+
+Extend the existing source/license/family split/holdout/manifest/resume/restore gate:
+
+1. Maintain a frozen pre-training reference checkpoint for every continual-training, fine-tuning or distillation candidate.
+2. Evaluate **old-capability retention** and **new-capability acquisition** separately on independent task-family/source holdouts. Add unseen-family transfer where relevant.
+3. Run the old-capability regression suite before and after every candidate training stage; report per-task/per-family regressions, not only aggregate loss or accuracy.
+4. Preserve tokenizer/vocabulary identity, checkpoint lineage, optimizer/RNG state, deterministic resume equivalence, restore and rollback evidence.
+5. Rehearsal, mixed-task replay, regularization and distillation constraints are mitigation candidates to ablate, not automatic changes to the canonical curriculum.
+6. No promotion from lower validation loss, one aggregate score or one holdout window alone.
+
+### 21.8.4 Quantization — isolate representation loss from training loss
+
+For Qwen and Native candidate checkpoints, retain the full-precision master as the reference and generate each quantized candidate directly from that master. Do not chain lower-precision conversions as the canonical route.
+
+Compare BF16/F16 and each target quantization under matched model, tokenizer, prompts, context, sampling and task sets. Record task correctness, logit divergence/calibration, perplexity where applicable, long-context retention, generation stability, latency, memory and fallback behavior. In particular, IQ4_NL is a lossy execution candidate, not evidence of codebook collapse and not equivalent to the BF16 master. Promotion requires capability-specific quality gates, not file-size or bit-width alone.
+
+### 21.8.5 Memory / retrieval — measure the complete information path
+
+Extend retrieval evaluation to four independently observable stages:
+
+1. canonical source/evidence stored;
+2. candidate retrieved and ranked;
+3. selected context survives token-budget trimming and is actually injected into the provider;
+4. final answer preserves the relevant fact/evidence and its provenance.
+
+Measure recall@k, MRR/nDCG where appropriate, source/evidence coverage, ranking stability, truncation/drop reasons, injected-token coverage and answer/evidence correctness. A stored item missing from retrieval or prompt injection is a retrieval/presentation miss, not model forgetting. Keep Workbench/TaskTree/evidence as canonical state; indexes and compressed context remain derived projections.
+
+### 21.8.6 P3 state restoration — preserve ownership boundaries
+
+Keep provider/runtime state restoration separate from semantic knowledge retention:
+
+- Qwen KV/Gated DeltaNet/convolution state remains owned by llama.cpp unless an explicit supported export/import contract is proven.
+- Native GRU hidden state, model weights, tokenizer, optimizer/RNG and Effective Neuron state retain typed/versioned component contracts.
+- Adapter existence or a serializable snapshot primitive is not end-to-end restore proof. Require restart/restore tests, state fingerprints, component completeness, output/step parity and rollback.
+- Do not transfer Qwen recurrent/KV state directly into Native GRU state or treat a logical placement ledger as physical memory movement.
+
+### 21.8.7 Updated execution order and dependency rules
+
+1. **Now / low-load, before NCM codec training:** add the metrics, manifest fields, per-level reporting and frozen-reference evaluation contract to the P1 candidate configuration/report schema. No active model/checkpoint changes.
+2. **P1 common gate:** complete data provenance/family splits/independent holdouts/resume/restore and old-capability regression suite before any substantial NCM or continual-learning run.
+3. **P1-NCM codec:** establish Byte and BPE baselines; train candidate codec; run per-level collapse/effective-rank/reconstruction gates; compare prevention ablations; only then freeze.
+4. **P1-NCM generator/corruption:** train the shared-GRU-compatible generator against the frozen, integrity-passing codec; evaluate per-level information retention, unseen scales/lengths and fixed-corruption baseline before model-controlled policy.
+5. **P4 H-Net interoperability:** independently measure Byte/BPE/H-Net segmentation first; connect to the accepted NCM version only after P1-NCM passes. Keep cross-space alignment explicit.
+6. **Quantization:** compare full-precision master and direct quantized candidates independently of codec training; keep IQ4_NL as a measured external-provider format, not the Native master.
+7. **Memory/retrieval and P3 restore:** run stored→retrieved→injected→answered coverage tests and provider-specific full restore tests as separate gates; neither is inferred from the other.
+8. **Promotion:** every candidate remains isolated and rollbackable. Only promote after multiple seeds/independent holdouts, quality/resource parity and explicit adopt/reject/defer evidence.
+
+### 21.8.8 Completion and evidence boundary
+
+This addendum is complete as a **schedule/documentation update only** when committed. It does not mean the collapse metrics, training gates, quantization comparisons, retrieval coverage tests or full state-restore tests have been implemented or passed. The current Native dense `nn.Embedding` baseline does not itself have a VQ codebook; the new codebook gate applies to the planned Residual-VQ NCM codec and any later codebook-based representation. Existing NCMInferencePath and HNetLite remain separate from a trained NCM codec/generator.
