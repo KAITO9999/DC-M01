@@ -374,3 +374,17 @@ Research evidence is not a guarantee of DC-M gains. The source workloads, resour
 - Research sources reviewed for DRF, Gavel, StarPU/DARTS, cgroup v2, NVIDIA MPS, Burn quantization and STE/QAT.
 - This document is a design/implementation plan only. No source code, runtime config, checkpoint, dataset, active profile, training run or benchmark was changed or executed.
 - Master plan and execution queue integration are recorded separately; all RB stages remain PLAN ONLY until their acceptance gates are met.
+
+
+## 10. Burn × StarPU/DARTS: replacement boundary clarification (2026-11-29)
+
+**Detailed procedure:** `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md`.
+
+Burn and StarPU/DARTS are complementary layers, not competing replacements:
+
+- Burn may replace a specific tensor/kernel execution component (for example, a Native inference operation currently executed by PyTorch or a hand-written kernel) only after stateful GRU semantics, weights, numeric tolerance, checkpoint/hidden-state restore, fallback and matched end-to-end benefit pass.
+- StarPU/DARTS may replace or underlay only the coarse task/data scheduling portion of WorkloadAwareScheduler/ComputePlacementPlanner. It does not replace Burn, ResourceGovernor, ResourceBudgetVector, Effective Neuron logical state, PlacementLedger or ResidentMemoryStore.
+- The combined path is a candidate: StarPU CPU codelet → Burn CPU operation. Device buffer/queue interop is a later independent compatibility gate; do not assume Burn Vulkan/wgpu and StarPU GPU workers share buffers or queues.
+- Keep CPU reference and existing scheduler as rollback baselines. Do not schedule one task per token/neuron; use sufficiently coarse independent groups/subgraphs.
+- Ordering remains P5→DC-M v1.0→P6. Before that, RB-0/RB-1 source and telemetry audit may proceed; RB-5 DARTS and RB-6 Burn implementation/prototypes remain gated. RB-7 retires the old single-backend decision only after shadow evaluation, matched end-to-end evidence and rollback.
+- Android/Adreno/Qualcomm NPU support and Burn QAT remain unverified/version-specific until separately demonstrated.
