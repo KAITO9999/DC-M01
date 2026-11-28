@@ -311,3 +311,15 @@ Kernelだけの速さでは採用しない。外部providerとNative GRUはモ�
 - model-facing DataAccessDescriptor and model-selected placement: 未実装候補。
 - Qwen token budget optimization and FTS5 retrieval unification: 未実装候補。
 - No code/config/checkpoint/training/provider/backend changes in this audit.
+
+
+## 2026-11-29 replacement-scope clarification — Burn vs StarPU/DARTS
+
+The candidates must not be treated as alternatives at the same layer:
+
+- Burn targets tensor/kernel execution and may replace a specific PyTorch or hand-written execution component after stateful GRU, weights, numeric parity, checkpoint/restore, fallback and matched end-to-end evaluation.
+- StarPU/DARTS targets coarse task-DAG/data scheduling. It may replace/underlay the relevant scheduling portion only after ResourceBudgetVector and model-plan ownership are stable; it does not replace the executor or hard resource governance.
+- A composed StarPU CPU codelet invoking Burn CPU is a separate experiment, not an assumed integration. Device interop and Android/Qualcomm support require independent proof.
+- Keep current PyTorch/CPU and WorkloadAwareScheduler/ComputePlacementPlanner baselines until P5→v1.0→P6, matched evaluation and rollback pass. No one-token/one-neuron task scheduling.
+
+The detailed sequence is in `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md`.
