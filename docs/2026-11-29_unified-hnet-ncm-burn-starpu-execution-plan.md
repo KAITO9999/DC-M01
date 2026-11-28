@@ -71,13 +71,13 @@ Required leakage tests:
 5. Preserve generator/codec/tokenizer/checkpoint lineage and rollback.
 
 **Pre-comparison H-Net→NCM→H-Net integration scaffold (build before matched comparison):**
-1. Audit the H-Net source/architecture and establish independent Byte and byte-level BPE baselines.
-2. Train/evaluate H-Net Byte and H-Net-on-BPE segmentation independently; report chunk boundary entropy, chunk length distribution, reconstruction and downstream task quality.
-3. Test the shared latent interface and mappings M0/M1/M2.
-4. Test residual modes and leakage fixtures.
-5. Compare H-Net-only, NCM-only, H-Net→NCM with no target residual, and H-Net→NCM with generated residual codes/correction.
-6. Only after stable separate baselines, run staged joint fine-tuning. Keep a frozen-codec/frozen-encoder comparison to identify which component causes changes.
-7. Stop at the integration/contract gate before matched comparison. H-Net composition remains an optional candidate for adoption, but its pre-comparison adapter/round-trip scaffold is built now; comparison is a separate later gate after independent baselines and P1 provenance.
+1. Audit the H-Net source/architecture and NCM codec/generator contracts; do not start matched quality comparisons in this phase.
+2. Define one typed boundary adapter carrying chunk boundaries, chunk lengths, padding/masks, sequence lengths, NCM level metadata, codebook/version identity and residual-mode metadata.
+3. Connect the H-Net Encoder output to the NCM codec/generator input without conflating Byte/BPE token IDs with NCM code IDs.
+4. Connect generated NCM codes and generated boundary metadata to the H-Net Decoder/dechunker. Keep observed-prefix residuals distinct from generated residual codes; never expose unavailable target-side residuals during free generation.
+5. Add deterministic contract fixtures for variable-length inputs, empty/single/multiple chunks, padding/mask alignment, level count, encode/decode shape, boundary round-trip and target-residual leakage rejection.
+6. Verify that the adapter preserves identity/version, rejects stale or incompatible codebook/checkpoint metadata, and can run a deterministic synthetic round-trip without training or benchmark claims.
+7. Stop at the pre-comparison integration gate. Only after independent H-Net/NCM baselines and P1 provenance/holdout are ready may matched quality/compute comparisons and joint fine-tuning begin.
 
 ### 2.5 Required ablations
 
@@ -139,14 +139,14 @@ Burn and StarPU/DARTS can be composed, but neither is a drop-in replacement for 
 
 ## 4. Project-wide order and next action
 
-The master plan remains authoritative. H-Net composition remains P4-gated; Burn B0-B2 may be constructed early in an isolated path, while stateful GRU integration, device promotion and default-path replacement retain their own dependencies.
+The master plan remains authoritative. Build the H-Net→NCM→H-Net adapter/round-trip scaffold before matched comparison; comparison and joint training remain gated by independent baselines and P1 provenance/holdout. Burn and StarPU/DARTS CPU composition may be constructed early in an isolated path, while stateful GRU integration, device promotion and default-path replacement retain their own dependencies.
 
 1. **Immediate: P0 protocol-capable action boundary.** Preserve current checkpoints; produce and validate a candidate with the required structured-output vocabulary/schema; keep tool execution disabled; prove fail-closed behavior and pending approval trace.
-2. **Then: P0.5 peer-slot foundation.** Implement bounded slot identity/lifecycle, baseline pool and minimum idle floor, typed inbox, occupancy accounting, immutable snapshot and race/stale/restore/resource tests.
+2. **Then: P0.5 peer-slot foundation.** Implement bounded slot identity/lifecycle with a total base pool of 2 (reception/idle 1 + execution 1), no separate minimum-idle floor, typed inbox, occupancy accounting, immutable snapshot and race/stale/restore/resource tests.
 3. **Then: P1 common data/reproducibility gate.** Provenance/license, family-disjoint splits, independent holdout, manifest/hash, deterministic run identity, resume equivalence, candidate restore/rollback and resource preflight.
 4. **After the common gate:** P1 code and canonical NCM codec → frozen codec → shared-GRU generator → fixed corruption baseline. SI-0 ownership/reward-path audit can proceed in parallel as low-load source audit.
-5. **P2 → P3 → P4 → P5:** preserve the master plan dependency chain. H-Net Byte/BPE and H-Net↔NCM composition are P4 research, after independent baselines; they do not block P5.
-6. **Burn-first:** B0-B2 source audit, CPU substrate and stable operation ports begin before P5→v1.0 in an isolated candidate path; B3 waits for the P3 state bridge; B4-B6 follow their device/promotion gates. StarPU/DARTS is optional and deferred. Default-path replacement, physical placement and OS-enforced isolation remain behind P5→DC-M v1.0→P6.
+5. **P2 → P3 → P4 → P5:** preserve the master plan dependency chain. H-Net→NCM→H-Net adapter/round-trip scaffolding is built before comparison; H-Net Byte/BPE training and matched composition evaluation follow independent baselines and P1 provenance/holdout.
+6. **Burn-first:** B0-B2 source audit, CPU substrate and stable operation ports begin before P5→v1.0 in an isolated candidate path; B3 waits for the P3 state bridge; B4-B6 follow their device/promotion gates. StarPU/DARTS is built as the coarse task/data scheduling layer complementary to Burn; the first integration target is Burn CPU inside StarPU CPU codelets. Default-path replacement, physical placement and OS-enforced isolation remain behind P5→DC-M v1.0→P6.
 7. **P7:** integrated quality/resource/security/release evaluation.
 
 ### Immediate next task for the user/implementation operator
