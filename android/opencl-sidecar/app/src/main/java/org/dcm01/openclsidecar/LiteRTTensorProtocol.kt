@@ -3,6 +3,7 @@ package org.dcm01.openclsidecar
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.charset.CodingErrorAction
+import java.security.MessageDigest
 
 internal enum class LiteRTWireDType(
     val code: Int,
@@ -30,6 +31,8 @@ internal data class LiteRTWireTensor(
 
 internal data class LiteRTTensorGraphRequest(
     val modelBytes: ByteArray,
+    val modelSha256: String,
+    val modelReference: Boolean,
     val signature: String,
     val inputs: List<LiteRTWireTensor>,
     val outputNames: List<String>,
@@ -42,9 +45,20 @@ internal object LiteRTTensorProtocol {
     const val MAX_NAME_BYTES = 128
     const val MAX_FRAME_BYTES = 12 * 1024 * 1024 + 8
 
-    fun decodeRequest(payload: ByteArray): LiteRTTensorGraphRequest {
-        require(payload.size in 11..MAX_FRAME_BYTES) { "tensor graph request size is invalid" }
+    fun decodeRequest(
+        payload: ByteArray,
+        modelReference: Boolean = false,
+    ): LiteRTTensorGraphRequest {
+        require(payload.size in (if (modelReference) 42 else 11)..MAX_FRAME_BYTES) {
+            "tensor graph request size is invalid"
+        }
         val input = ByteBuffer.wrap(payload).order(ByteOrder.BIG_ENDIAN)
+        val requestedModelSha256 = if (modelReference) {
+            val digest = ByteArray(32).also(input::get)
+            digest.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        } else {
+            null
+        }
         val modelSize = input.int
         val inputCount = input.short.toInt() and 0xffff
         val outputCount = input.short.toInt() and 0xffff
@@ -56,11 +70,18 @@ internal object LiteRTTensorProtocol {
         require(signature.none { it.code < 0x20 || it.code == 0x7f }) {
             "tensor graph signature contains control characters"
         }
-        require(modelSize in 1..MAX_MODEL_BYTES) { "model size is outside the supported bound" }
+        if (modelReference) {
+            require(modelSize == 0) { "cached model reference must not include model bytes" }
+        } else {
+            require(modelSize in 1..MAX_MODEL_BYTES) { "model size is outside the supported bound" }
+        }
         require(inputCount in 1..MAX_TENSORS) { "input tensor count must be between 1 and 64" }
         require(outputCount in 1..MAX_TENSORS) { "output tensor count must be between 1 and 64" }
         requireRemaining(input, modelSize)
         val modelBytes = ByteArray(modelSize).also(input::get)
+        val modelSha256 = requestedModelSha256 ?: MessageDigest.getInstance("SHA-256")
+            .digest(modelBytes)
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
         val inputNames = HashSet<String>()
         val inputs = ArrayList<LiteRTWireTensor>(inputCount)
@@ -83,7 +104,7 @@ internal object LiteRTTensorProtocol {
             outputNames += name
         }
         require(!input.hasRemaining()) { "tensor graph request contains trailing bytes" }
-        return LiteRTTensorGraphRequest(modelBytes, signature, inputs, outputNames)
+        return LiteRTTensorGraphRequest(modelBytes, modelSha256, modelReference, signature, inputs, outputNames)
     }
 
     fun encodeResponse(outputs: List<LiteRTWireTensor>): ByteArray {
