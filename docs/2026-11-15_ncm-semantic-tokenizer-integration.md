@@ -431,3 +431,81 @@ The detail in this document is the NCM design/learning specification. Global ord
 - H-Net reference implementation: https://github.com/goombalab/hnet
 
 The NCM paper is a research reference, not evidence that DC-M's shared-GRU adaptation or model-directed corruption controller already works. Evaluate the DC-M-specific adaptation independently.
+
+## 2026-11-28 addendum — Residual-VQ collapse prevention and information-retention gates
+
+**Status: PLAN ONLY.** This addendum strengthens the canonical P1-NCM candidate gates. It does not change the active model, tokenizer, checkpoint, provider, training configuration, or runtime path. A codebook metric passing in one run is not a universal mathematical guarantee against collapse.
+
+### A. Required pre-freeze codebook health gate
+
+Apply the following measurements **per residual level/codebook**, not only to the concatenated hierarchy:
+
+- assignment histogram, active-code fraction, dead-code ratio, assignment entropy and perplexity;
+- code-vector norms, pairwise similarity/duplicate-code rate, covariance spectrum and effective rank;
+- quantization error, commitment/codebook losses, reconstruction error and per-level residual energy;
+- code usage and reconstruction quality over time, including after curriculum/data-distribution transitions;
+- downstream task quality and recovery on independent source-family/sequence-length holdouts.
+
+Do not require a uniform assignment histogram by default. A skewed empirical data distribution can make non-uniform use appropriate. Diagnose collapse from code under-utilization **together with** poor coverage, rising quantization/reconstruction error, low effective rank, or downstream degradation. Report raw histograms and normalized metrics so a single scalar cannot hide a dead residual level.
+
+### B. Prevention candidates — compare, do not assume
+
+Establish a vanilla nearest-code assignment baseline first. Then compare, as isolated ablations where compatible:
+
+1. balanced/optimal-transport or Wasserstein distribution matching between encoder-feature and codebook assignment distributions;
+2. EMA/codebook update variants and dead-code reinitialization/reactivation;
+3. stochastic-to-deterministic quantization schedules;
+4. whole-codebook / non-stationary adaptation candidates, including SimpleVQ- or NSVQ/TransVQ-inspired update mechanisms where their assumptions fit;
+5. Nested Dropout / prefix-level training to test whether coarse levels remain useful independently.
+
+Distribution matching is a candidate regularizer, not a license to force every code to equal frequency. Measure whether it improves coverage without worsening distortion, semantic fidelity, or downstream quality. Any theoretical guarantee must be stated with its assumptions (distribution, dimensionality, optimization and finite-sample conditions); do not describe empirical utilization as a universal guarantee.
+
+### C. Freeze gate — freeze only after the codec passes
+
+Before codec freeze, require:
+
+- all residual levels to pass predeclared dead-code / effective-rank / reconstruction thresholds on multiple seeds;
+- no persistent collapse trend during the final training window or after a data/curriculum shift;
+- reconstruction and per-level information retention to pass independent holdouts;
+- a controlled comparison showing the selected prevention method improves the joint quality/resource objective over the vanilla baseline;
+- deterministic encode/decode replay, codebook/version fingerprints, and checkpoint restore.
+
+If a level fails, keep the codec trainable and diagnose/reinitialize/retrain that level; do not freeze a known-collapsed codec. Preserve the failed candidate and its metrics rather than overwriting it. Thresholds must be calibrated from the baseline distribution and declared before the final comparison, not invented after seeing the result.
+
+### D. Representation and segmentation collapse diagnostics
+
+Keep distinct failure modes separate:
+
+- **Codebook collapse:** a small subset of discrete codes receives most assignments.
+- **Dimensional/representation collapse:** nominal width remains large while covariance/effective rank or between-example separability shrinks.
+- **Residual-level collapse:** later residual levels carry negligible information or are rarely selected.
+- **H-Net segmentation collapse:** boundary/chunk-length distributions degenerate, or a small set of segmentation patterns dominates and harms reconstruction/downstream quality.
+
+For H-Net Byte and byte-level BPE baselines, record boundary rate/entropy, chunk-length distribution, segmentation-pattern frequency, reconstruction fidelity and downstream task quality. Compare these independently before NCM↔H-Net composition. Do not treat codebook utilization as a substitute for segmentation diagnostics.
+
+### E. Generator and corruption-policy information-retention gate
+
+After codec freeze, compare clean-code reconstruction/decoding and generator outputs against the frozen codec reference. Track per-level code prediction, semantic/detail retention, long-range dependency tasks, unseen sequence lengths/scales, calibration and stop/continue decisions. Fixed corruption remains the first reproducible baseline; model-controlled corruption/scale policy is a later candidate and must not be allowed to hide codec information loss.
+
+Keep the codec decoder and original source/target references available. Generated or compressed representations are derived candidates, not replacements for canonical source/evidence state.
+
+### F. Shared P1 learning-quality gates
+
+Before any candidate training or promotion, reuse the P1 common gate and add:
+
+- old-task retention and new-task acquisition measured separately on independent task-family/source holdouts;
+- pre/post-training regression suite for already validated capabilities, plus transfer to unseen task families;
+- checkpoint lineage, tokenizer/vocabulary identity, optimizer/RNG state, deterministic resume and restore/rollback evidence;
+- no automatic promotion from a lower validation loss or a single aggregate score.
+
+For any teacher distillation or continual fine-tuning, preserve a frozen reference checkpoint and compare against it on the same old-capability holdouts. Rehearsal, regularization, or mixed-task replay are candidate mitigations only after ablation; do not silently alter the canonical curriculum.
+
+### G. Quantization and retrieval are separate loss boundaries
+
+- Keep a full-precision master checkpoint as the reference. Generate each lower-precision candidate directly from that master; do not use chained quantization as the canonical path.
+- Compare BF16/F16 and each quantized format on matched prompts/tasks, including task correctness, calibration/logit divergence, perplexity where applicable, long-context retention, generation stability, latency and memory. Quantization quality is not measured by bit-width or file size alone.
+- For memory/retrieval, measure four separate stages: stored source coverage → retrieval recall/ranking → selected context after token-budget trimming → answer/evidence fidelity. Include recall@k, MRR/nDCG where appropriate, source/evidence coverage, truncation/drop reasons and answer correctness. A source present in storage but absent from retrieved or injected context is a retrieval/presentation miss, not model forgetting.
+
+### H. Completion evidence
+
+The P1-NCM collapse/retention gate is complete only when the selected codec candidate has per-level metrics, multi-seed/holdout evidence, deterministic replay/restore, generator/corruption comparisons, and an explicit adopt/reject/defer decision. Until then, NCM remains candidate-only; current NCMInferencePath and HNetLite do not satisfy this gate.
