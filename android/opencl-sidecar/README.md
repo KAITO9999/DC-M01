@@ -146,6 +146,19 @@ python scripts/accelerator_benchmark.py \\
 
 The benchmark requests each backend explicitly and compares outputs; a failed request is not retried on another backend. This verifies the transport and one-op accelerator path, not DC-M01 model quality or sustained performance. Use `--profile-npu` for a Qualcomm OPTRACE run.
 
+
+### Model upload cache
+
+The first successful tensor-graph request uploads the TFLite model bytes and identifies the model by SHA-256. Later requests from the same Termux client send the 32-byte digest plus the selected signature and tensor values, not the model file again.
+
+- The APK stores models only in its private `cacheDir/dcm01-models` directory, under a filename derived from the verified SHA-256. Callers cannot submit cache paths.
+- Model bytes are checked against the supplied digest before the cache file is committed. A referenced cache entry is checked again after APK process restart.
+- At most three cached model files are retained; active compiled sessions are not evicted from their backing file cache.
+- If the APK restarts, Android clears its cache, or an entry is evicted, the sidecar returns a dedicated cache-miss status. The client retries that request once with the full model bytes.
+- Older APK builds that do not recognize the cached-reference opcodes return the normal unknown-operation status; the client then keeps using the original inline request path for that client instance.
+
+This optimization removes repeated model-file IPC for recurrent/decode calls. Tensor values still traverse the local socket on every inference; this is not zero-copy shared memory or an NPU-resident recurrent-state handle.
+
 ### Accelerator request versus actual placement
 
 The Qualcomm device gate uses `Build.SOC_MODEL` (`SM8850` → Hexagon v81), not `BuiltinNpuAcceleratorProvider.isDeviceSupported()` as a hard requirement: that generic provider heuristic checks the OEM manufacturer and can reject a Samsung handset carrying a Qualcomm SoC.
