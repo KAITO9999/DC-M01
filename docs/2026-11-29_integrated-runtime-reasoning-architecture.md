@@ -250,3 +250,28 @@ Fallback条件にはworker unavailable、queue/deadline超過、resource budget�
 - Burn: https://burn.dev/docs/burn/ ; quantization support status: https://burn.dev/books/burn/performance/quantization.html
 
 All results above are upstream reference claims until independently reproduced under DC-M's data, hardware, state contract and matched compute budget.
+
+
+## 8. Unified H-Net × NCM composition and residual-safe generation (2026-11-29)
+
+The detailed, stepwise schedule is in `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md`.
+
+- H-Net Encoder/Main/Decoder are functional stages of one architecture, not three separately deployed resident models. NCM is integrated as the central multiscale latent codec/generator through a shared representation contract.
+- Target graph: H-Net Encoder + dynamic boundaries → latent/boundary adapter → NCM multiscale residual-VQ → coarse-to-fine generator → H-Net Decoder/dechunker.
+- H-Net chunk hierarchy and NCM residual-code hierarchy remain distinct. Compare independent, aligned and nested mappings; do not double-compress by default.
+- The H-Net residual path is a useful complement only when generation-safe. Observed input residual may be used for conditioning; target/future residual must not reach the decoder. Convert useful target residual information into generated NCM residual codes or a decoder correction predicted only from generated codes and valid conditioning.
+- Separate codec reconstruction, conditional continuation and free generation. Add explicit leakage tests and train/inference mask parity.
+- P1-NCM baseline and shared-GRU generator remain as currently scheduled. Formal H-Net Byte/BPE training and H-Net→NCM composition remain P4-gated. Paper-faithful Transformer NCM is an isolated external reference; no second resident Native model is added.
+- Mamba-3 H-Net replacement, Mamba-3 NCM generator and RQ-MoE quantizer remain independent ablations.
+
+## 9. Burn × StarPU/DARTS replacement clarification (2026-11-29)
+
+- Burn is the tensor/kernel executor candidate; StarPU/DARTS is the coarse task/data scheduler candidate. They complement one another and are not direct replacements.
+- Burn replacement is component-scoped and requires stateful GRU/weight/checkpoint/numeric parity, restore, fallback and matched end-to-end benefit.
+- StarPU/DARTS replacement is limited to coarse task/data scheduling and requires ResourceBudgetVector ownership, data-handle mapping, transfer/coherence correctness, matched end-to-end benefit and rollback. Effective Neuron and DC-M retain canonical logical state and placement ownership.
+- P5→v1.0→P6 remains mandatory. Before that, source/API/license/ownership audit and benchmark design only. After the gate: Burn CPU parity → StarPU DARTS CPU benchmark → StarPU CPU codelet invoking Burn CPU operation → coarse group/subgraph mapping → shadow evaluation → supported device interop.
+- No per-token/per-neuron task dispatch and no assumed Android/Adreno/Qualcomm NPU support.
+
+## 10. Current execution pointer
+
+The next incomplete project gate is P0 protocol-capable action boundary, followed by P0.5 peer-slot foundation and P1 common data/reproducibility gate. H-Net composition remains P4; Burn/StarPU implementation remains P6. See the unified execution plan for exact deliverables.
