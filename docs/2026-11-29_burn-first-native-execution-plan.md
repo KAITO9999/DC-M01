@@ -1,14 +1,14 @@
 # 2026-11-29 — Burn-first Native execution construction plan
 
-> **Status: PLAN ONLY.** This plan moves construction of the Burn execution path ahead of StarPU/DARTS. It does not claim that Burn code has been implemented, does not change the active Python runtime/checkpoints, and does not authorize default-path replacement or arbitrary code execution.
+> **Status: PLAN ONLY.** This plan constructs Burn and StarPU/DARTS as complementary execution layers: Burn for tensor/kernel operations, StarPU for coarse task DAG/data movement, and DARTS for locality-aware scheduling. It does not claim that Burn code has been implemented, does not change the active Python runtime/checkpoints, and does not authorize default-path replacement or arbitrary code execution.
 
 ## 1. Decision
 
 - Burn is the primary planned Rust tensor/kernel execution path for DC-M Native.
-- Do not schedule a Burn-vs-StarPU comparison. StarPU/DARTS is not a competing executor and is not a prerequisite for Burn.
+- Do not compare Burn against StarPU as interchangeable executors. Build a Burn CPU operation adapter invoked by StarPU CPU codelets; validate the composition against the existing Python/NumPy path.
 - Keep the current Python implementation as a correctness/reference and rollback path while the Rust/Burn path is brought up. It is not retained merely to preserve compatibility after a component has passed migration and rollback gates.
 - Build Burn in useful slices before the whole-project P5/v1.0 gate. Physical default-path replacement, OS isolation and unrestricted execution remain separately gated.
-- StarPU/DARTS is deferred to a later optional task/data scheduling layer only if actual coarse-grained scheduling or data-locality needs remain after Burn and the existing DC-M resource contracts are in place.
+- StarPU/DARTS is part of the early candidate path as the coarse task/data scheduler. It must reuse ResourceBudgetVector, PlacementLedger and ResidentMemoryStore; it cannot override model task intent or Host hard ceilings.
 
 ## 2. Why Burn first
 
@@ -35,7 +35,7 @@ Pin the exact Burn version and enabled Cargo features in the implementation mani
 - **ResourceGovernor / ResourceBudgetVector:** owns host hard ceilings, budgets, telemetry confidence and admission.
 - **PlacementLedger / ResidentMemoryStore:** remain the canonical identity and ownership layer for resident state and placement.
 - **Python path:** reference/fallback until each migrated component passes its own gate.
-- **StarPU/DARTS:** optional later coarse task/data scheduling only; not part of the initial Burn construction.
+- **StarPU/DARTS:** initial coarse scheduling/data layer; CPU codelets invoke the Burn CPU operation adapter. GPU/device interop is later.
 
 Do not create a second resource governor, cache manager, placement ledger, hidden-state owner or task lifecycle.
 
@@ -114,7 +114,7 @@ The Python implementation is a reference for correctness and a fallback during m
 
 ## 6. Immediate next action
 
-Start B0 by inspecting the actual DC-M repository source tree and locating the existing Native GRU/tensor execution call path. Then create the isolated Burn CPU crate and its first deterministic operation fixture. Do not start with a whole-model rewrite, GPU port, QAT, StarPU integration or active checkpoint conversion.
+Start B0 by auditing the actual Native GRU/tensor call path, Rust crate ownership and StarPU availability/version/license. Then create the isolated Burn CPU operation and a StarPU CPU codelet adapter with deterministic fixtures. Do not start with a whole-model rewrite, GPU port, QAT or active checkpoint conversion.
 
 ## 7. Completion boundary
 
