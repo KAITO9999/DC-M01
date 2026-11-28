@@ -291,9 +291,9 @@ See `docs/2026-11-29_integrated-runtime-reasoning-architecture.md` §5 for the c
 
 **Acceptance:** 高利用率だが競合なし/高progressのtask、競合が強い長時間占有task、外部アプリのみ高負荷、DC-M自身の占有、no-progress task、missing telemetryの各fixtureで期待どおりにcostが変化する。正解rewardとcostが分離される。
 
-### RB-5 — Optional deferred StarPU/DARTS adapter (not a Burn prerequisite)
+### RB-5 — StarPU/DARTS coarse task/data scheduler (complementary to Burn)
 
-- Burn B0-B2 must already have been developed independently; RB-5 is considered only if a later coarse task/data-locality bottleneck is measured. No Burn-vs-StarPU comparison is scheduled.
+- Build the StarPU CPU codelet adapter alongside Burn B0-B2. Burn executes tensor operations; StarPU schedules coarse tasks and data movement; DARTS applies locality-aware unlock/eviction. They are not competing alternatives and no Burn-vs-StarPU bake-off is scheduled.
 - 最初はdata locality、prefetch、transfer overlap、memory evictionの比較から開始する。DARTSのworker schedulingがmodel resource planを上書きしない制約を確認。
 - StarPU data handleとResidentMemoryStore/PlacementLedgerのcanonical identity/generation/dirty range/transfer recordの対応を設計する。
 - CPU/GPU実機で再現できるtaskから開始。Android/Qualcomm NPUは別のportability/SDK gateであり、StarPU supportを仮定しない。
@@ -338,7 +338,7 @@ See `docs/2026-11-29_integrated-runtime-reasoning-architecture.md` §5 for the c
 - unknown/stale telemetry、GPU/NPU attribution unavailable
 - thermal pressure上昇と回復、budget lease expiry、burst return
 - task pause/resume、checkpoint restore、device loss、OOM、timeout、parity mismatch
-- 1/2/3+ peer-slotでのstarvation、fairness、minimum idle floor維持
+- 1/2/3+ peer-slotでのstarvation、fairness、受付/待機1枠の維持
 
 報告値はquality、verified progress、VOC、各resource utilization/attribution、occupancy cost、transfer/sync、peak memory、queue latency、P50/P95/P99、energy/thermalを分離する。単一のnet rewardだけで採否を決めない。
 
@@ -347,7 +347,7 @@ See `docs/2026-11-29_integrated-runtime-reasoning-architecture.md` §5 for the c
 - RB-0/RB-1のsource auditとtelemetry schema設計はSI-0、P6 research auditと並行可能。
 - RB-2/RB-3の実装はP0 action protocolとP0.5 peer-slotのAPI/occupancy契約との整合を取る。model output未接続ならoffline fixtureまで。
 - RB-4はSI-1 ComputeAllowance/VOCとLearning Signal IRのownership確定後に行う。
-- Burn B0-B2 starts before P5→v1.0 in an isolated candidate path; B3 follows the P3 state contract; device/default-path promotion remains gated. RB-5 StarPU/DARTS is deferred and optional after P5→v1.0 only if justified. Android/NPU support and QAT remain version-specific gates.
+- Burn B0-B2 starts before P5→v1.0 in an isolated candidate path; B3 follows the P3 state contract; device/default-path promotion remains gated. RB-5 StarPU/DARTS CPU adapter is built alongside Burn B0-B2; physical device interop and default-path promotion remain dependency-gated. Android/NPU support and QAT remain version-specific gates.
 - RB-7の旧path retirementは新方式のmatched evaluationとrollback gate後だけ。
 
 ## 8. Research references
