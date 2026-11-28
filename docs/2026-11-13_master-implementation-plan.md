@@ -39,7 +39,7 @@
 ### 1.3 Specialization / backends
 
 - `LatentExpertPool` / MoEは必須構造にしない。既存実装を削除せず、Dense / Effective Neuron / MoE / 併用の比較対象として保持する。
-- CPUを常に正解の基準実装とする。GPU/NPUは実カーネル・転送・同期込みのend-to-end優位を確認できた場合だけ採用。
+- CPUを常に正解の基準実装とする。GPU/NPU実装は能力・数値parity・転送/同期を検証したworker capabilityとして登録し、CPU/GPU/NPUを同時利用できる実行資源群として扱う。モデル向けの単一backend選択を基本制御にしない。
 - PIM/CAM/専用neuromorphicは実機または再現可能なsimulatorがあるまで研究候補。現行Termuxで動く前提を置かない。
 - sandbox profileの要求値保存と、OSが強制する隔離・CPU/RAM/ストレージquotaは別物。PRootや設定ファイルをセキュリティ境界と表現しない。
 
@@ -50,6 +50,9 @@
 - 負荷の高いときは保守処理を延期または小分けにし、メモリ/ストレージの危機時だけCPU負荷を考慮した小さな緊急整理を許す。未知の計測値は0扱いせず`unavailable`として扱う。
 - 自動整理は可逆な圧縮/アーカイブを優先し、不可逆削除は別の明示的ポリシーと検証を必要とする。
 - 閾値は端末/実行経路/実測履歴に応じて調整可能にし、固定値は安全上限・初期fallbackとしてのみ使う。
+- 計算資源はCPU/GPU/NPU・各memory・transfer/I/O等のResourceBudgetVectorとして独立管理し、soft budget / hard ceiling / burst reserve / actual usage / headroom / confidenceを分ける。system-wide pressureとmodel-attributable occupancyを混同しない。
+- Hostはhard ceiling・権限・実在能力・thermal safetyを強制する。モデルは提示されたsoft budget内で処理分割・並列度・精度・cache/prefetch・常駐・延期/停止を自律的に調整する。単一backendを選ぶ判断をモデル向け契約の必須項目にしない。
+- 継続占有コストは帰属可能な使用量×継続時間とscarcity/contentionを基礎に緩やかに増やし、利用低下時は回復させる。長時間という理由だけで罰せず、欠測/外部processの使用量をモデル自身の占有として課金しない。詳細はResource Budget Autonomy trackを正本とする。
 
 ### 1.5 Internal representation / output projection
 
@@ -68,6 +71,7 @@
 - 不明・未検証・計測不能は中立とし、失敗として罰しない。同一原因の連続失敗のみを罰増強し、新しい仮説や異なる探索失敗を同一エラーにまとめない。
 - 罰減衰はscope-localに適用し、記録を消さず将来の影響だけを弱める。報酬減衰/占有コストは該当する効率・保持・追加処理に限定し、正確性/成功の価値を消さない。各制御にfloor/capと回復条件を設け、実行不能化を防ぐ。
 - 経過時間だけで罰を増やさない。長時間でも実行中・進捗中の作業は継続可能にする。アイドル/停滞は資源消費と観測可能な進捗・状態変化を組み合わせて判定する。明示的deadlineやhost timeoutは別のhard limit。
+- 通常の継続的resource occupancyは検証済み失敗ではない。帰属可能な占有costはREWARD_DECAY/resource-cost consumerへscope-localに接続し、PENALTYはOOM・timeout・実際のquota violation等の検証済み失敗に限定する。quality correctness rewardを資源costで上書きしない。
 - 報酬履歴で将来の資源費用を値引きしない。success/milestone reward、progress shaping、efficiency bonus、resource/occupancy cost、policy penaltyを別軸で保持する。
 - Evaluatorとhard limitはhost-ownedとし、モデル自己申告で正解/成功を発行したり、評価器・上限を書き換えたりできない。既存reward ledger/WorkspaceEconomics等をこの契約に対応付け、二重台帳を作らない。
 
@@ -639,7 +643,7 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
 
 ### 21.1 この更新の効力
 
-本節は2026-11-28に追加された独立研究予定7件を、既存の全体計画へ統合した現在の優先順である。旧§6「次に実装する順」と docs/EXECUTION_QUEUE.md の2026-11-21時点のActive項目を、本節の順序で置き換える。
+本節は2026-11-28に追加された独立研究・実装予定8件を、既存の全体計画へ統合した現在の優先順である。旧§6「次に実装する順」と docs/EXECUTION_QUEUE.md の2026-11-21時点のActive項目を、本節の順序で置き換える。
 
 - P0〜P7の全体phaseと既存の完了条件は維持する。新規研究trackのP0/P1等の番号はtrack内の順序であり、DC-M全体のphase番号ではない。
 - 単一共有GRU、TaskTree唯一のworkflow lifecycle、Workbenchのtyped memory/evidence、host-owned evaluator・permission・hard limit・rollbackを変更しない。
@@ -651,6 +655,7 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
 | Track | 統合上の役割 | 主な依存 |
 |---|---|---|
 | [Self-Improvement / Active Learning](2026-11-28_self-improvement-learning-track.md) | Curiosity、Learning Signal、失敗診断、VOC、task curriculumを横断する制御・評価track。独立agent群や第二reward ledgerは作らない | SI-0はsource audit後に開始可能。SI-2はP0 trace、SI-3は安定したholdout probe、SI-5のmodel proposerはP0 protocol readiness |
+| [Resource Budget Autonomy](2026-11-28_resource-budget-autonomy-track.md) | 単一backend選択から複数resource budgetとモデル自律的な負荷調整へ移行する横断track。既存Governor/Feedback/Placement/Peer-slot/VOCを再利用する | RB-0/RB-1 auditはSI-0/P6 researchと並行可能。RB-2/RB-3はP0/P0.5契約、RB-4はSI-1/VOC、RB-5はP5→v1.0後 |
 | [Coconut](2026-11-28_research-track-coconut-continuous-thought.md) | 同一GRUのcontinuous latent thought feedbackを検証する基本baseline | P1共通data/reproducibility gate、TinyCharGRUのstate/embedding契約 |
 | [LaRA-VLA](2026-11-28_research-track-lara-vla-iterative-latent-action.md) | latent stateを離散action proposal前に反復更新するaction-oriented ablation | P0 protocol-capable checkpoint、Action Gateway/trace、Coconut等との共通latent adapter比較 |
 | [Latent ECoT](2026-11-28_research-track-latent-ecot-efficiency.md) | explicit reasoningから段階的latentizationへの移行とaction-oriented効率の再現調査 | upstream license/reproducibility audit、Coconut/LaRA baseline。独立moduleを最初から作らない |
@@ -749,13 +754,14 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
 6. **研究trackはauditから開始する。** Coconut/LaRA/Latent ECoT/PEARL/FlowAgentはlicense・task・baseline auditまでを先行可能とし、データ生成・学習・runtime接続は各依存gate後に行う。
 7. **P6 backend research（PLAN ONLY）:** StarPU 1.5+ DARTSのAPI/version/build/licensing/Android portabilityを確認し、DC-M existing scheduler/placement/runtimeとの統合候補を文書化する。P5後のv1.0 gate前はdefault-path変更・長時間benchmark・backend切替を行わない。
 8. **Burn段階移行（PLAN ONLY）:** BurnをRust Native MLの長期候補として、既存PyTorch/NumPy/wgpu経路を一括置換せず段階比較する。順序は (a) model/checkpoint/GRU state/数値parity契約の確立、(b) CPU推論の独立prototype、(c) 学習/autodiff/QATの比較、(d) 既存wgpu device/queue共有を含むVulkan経路、(e) attention/MoE/visual等の拡張。各段階で同一weights/data/seedによる品質・再現性・メモリ・速度比較とfallbackを通過した部分だけ昇格する。PyTorchは学習/正解参照として保持し、Burnをdefaultにする前に全対象componentのcheckpoint変換・restore・holdout parityを検証する。
-9. **モデル向け実行配置表現（PLAN ONLY）:** model context/decision inputに、論理データIDと実際の所在・実行経路を明示する。CPU RAM / GPU VRAM / NPU memory / shared or unified memory / SSD backingを区別し、device/backend、read/write access、size/shape/dtype、resident/pinned状態、generation/version、転送元→先、実測latency/bandwidth、available capacity、confidence/measurement ageをtyped featureとして提示する。モデルは配置/実行先を提案できるが、実在性・容量・権限・熱制限はhost/ResourceGovernorが検証し、PlacementLedger/ResidentMemoryStoreを正本として重複台帳を作らない。
-10. **QAT対応の数値表現とbenchmark feedback（PLAN ONLY）:** 現行QAT（chunk-wise staged fake quantization、STE、TQ4 proxy）は浮動小数点のモデルparameterを対象にし、proxy評価は診断用途、現行昇格/配備はfloat master基準であることを維持する。別途、モデルに提示するresource/benchmark数値（RAM/VRAM容量・使用量、transfer latency/bandwidth、compute latency、P50/P95/P99、throughput、quality/error等）を、単位・scale・range・missing/uncertain状態を明示した正規化/量子化表現へ変換し、QAT学習時にも同じ量子化境界をfake-quantize + STE等で模擬する。生の計測値・単位・測定条件・標本数・分布は監査用に保持し、丸めた値で正解ラベルやhost hard limitを置換しない。benchmarkは測定済み/推定/未計測を区別し、model-facing compact viewと監査用raw viewを分離する。QATの量子化対象をweightsから入力feature/activationへ広げる場合は独立ablationで誤差・学習能力・汎化を確認する。
+9. **モデル向け実行配置・ResourceState表現（PLAN ONLY）:** model context/decision inputに、論理データIDと実際の所在・実行経路に加えてCPU/GPU/NPU・各memory・transferのResourceBudgetVectorを提示する。device/backendは物理capability/measurementの属性として残すが、モデルに単一backendを選択させるaction fieldを中心にしない。read/write access、size/shape/dtype、resident/pinned状態、generation/version、転送元→先、実測latency/bandwidth、soft budget/hard headroom、burst、confidence/measurement ageをtyped featureとして提示する。モデルはtask分割・並列度・計算粒度・精度・cache/prefetch・常駐/延期等を自律的に決め、Hostは実在性・容量・権限・熱制限・hard ceilingのみを強制する。PlacementLedger/ResidentMemoryStoreを正本として重複台帳を作らない。詳細は[Resource Budget Autonomy](2026-11-28_resource-budget-autonomy-track.md)を参照。
+10. **QAT対応の数値表現とbenchmark feedback（PLAN ONLY）:** 現行QAT（chunk-wise staged fake quantization、STE、TQ4 proxy）は浮動小数点のmodel parameterを対象にし、proxy評価は診断用途、現行昇格/配備はfloat master基準であることを維持する。ResourceBudgetVector / telemetry / benchmark数値（RAM/VRAM容量・使用量、transfer latency/bandwidth、compute latency、P50/P95/P99、throughput、quality/error、occupancy cost等）を、単位・scale・range・missing/uncertain状態を明示した正規化/量子化model featureへ変換し、学習時にも同じ境界をfake-quantize + STE等で模擬する。生の計測値・単位・測定条件・標本数・分布は監査用に保持し、丸めた値で正解ラベルやhost hard limitを置換しない。benchmarkは測定済み/推定/未計測を区別し、model-facing compact viewと監査用raw viewを分離する。resource-state feature quantizationはweight/activation QATとは別ablationにする。Burn公式現行docsではQAT未対応とされるため、Burn側で実装・parityが確認できるまでQAT gateを満たした扱いにしない。
 11. **推論互換性を満たした後の大規模runtime置換（PLAN ONLY）:** 互換性維持そのものを目的化しない。Qwen系外部モデル（GGUF/IQ4_NL等）の推論経路とNative共有GRUの推論経路が、それぞれ実際にロード・推論・状態復元まで成立し、同一条件の現行経路よりend-to-endで高速かつ品質を維持できるなら、framework / executor / kernel / memory manager / scheduler / backend routerを含む大規模な入れ替えを許容する。既存API・内部データ構造・backend構成への互換shimは、実利用者または移行期間に必要なものだけ残し、互換性のためだけに遅い旧経路を恒久維持しない。
    - Qwen系とGRUは別々に合格判定し、さらに同時常駐・交互実行・並列実行時の干渉も評価する。IQ4_NL等の量子化形式は実際の対象モデル/演算でロードとkernel実行を確認し、形式名だけで対応済みと判断しない。
    - 比較条件はモデル/weights・量子化・入力/context長・batch・出力品質・hardware/backend・warm/cold状態を揃え、startup/load、compute、transfer、sync、end-to-end latency、throughput、P50/P95/P99、peak RAM/VRAM、転送量、電力/thermal sustained behaviorを記録する。転送込みend-to-endの優位を必須とし、kernel単体の速度だけで昇格させない。
    - Qwenは固定評価prompt/holdoutでtask quality・出力破損・長文安定性を、GRUはhidden-state step/cache/full-sequence parity・checkpoint load/restore・holdout qualityを検証する。モデル形式やcheckpointの変換が必要なら変換前後の品質・復元可能性・lineageを確認する。
    - 新経路が品質許容範囲内で一貫して高速、資源効率も改善し、rollback可能なら段階的にdefaultへ昇格できる。条件を満たした範囲では既存実装を広く置換してよく、PyTorch等の旧frameworkをtraining/referenceとして残すことも必須ではない。ただし評価基準・raw benchmark・モデル資産・変換元checkpoint・rollback手段は保持する。
+12. **Resource Budget Autonomy（PLAN ONLY）:** [専用track](2026-11-28_resource-budget-autonomy-track.md)に従い、単一backend selectionをCPU/GPU/NPU・memory・transfer等のResourceBudgetVectorへ置き換える。RB-0/RB-1 ownership/attribution auditをSI-0/P6 researchと並行し、RB-2 budget contract、RB-3 model-facing autonomy、RB-4 progressive occupancy cost/VOCをP0/P0.5/SI-1契約に接続する。RB-5 StarPU 1.5 DARTSはP5→v1.0後にdata-locality/out-of-core候補として比較し、モデル予算を上書きしないadapterが成立する場合のみ採用候補にする。RB-6 Burnはstaged migrationへ統合し、公式QAT未対応versionではQAT済みと扱わない。RB-7で新方式のmatched evaluation/rollbackが成立した後だけ旧single-backend selection pathをretireする。すべてPLAN ONLY。
 
 ### 21.7 GitHub mainの実装状態照合 (2026-11-28)
 
