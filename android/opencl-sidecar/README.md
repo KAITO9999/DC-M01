@@ -116,6 +116,7 @@ outputs = executor.execute(
         TensorInput("token_ids", "int32", (1, 16), token_ids),
     ],
     ["latent_next", "recurrent_state_next", "token_logits"],
+    signature="decode_step",
 )
 ```
 
@@ -130,7 +131,7 @@ run_npu_graph = executor.as_callable(
 # Supply {"NPU": run_npu_graph, ...} to the existing workload dispatcher.
 ```
 
-The NPU adapter is registered under the separate `compiled_tensor_graph` task family. It does **not** make NPU available for the legacy TinyCharGRU/Qwen `model_inference` route. DC-M's model/export pipeline must produce a compatible TFLite graph first. This API is suitable for NCM/H-Net graph exports that fit the supported LiteRT operators, tensor types, static shape contracts and Qualcomm compiler support; it does not execute PyTorch checkpoints, GGUF models, arbitrary custom operators, or a raw model architecture directly. Dynamic dimensions must be represented by separate fixed-shape graph variants; dynamic resizing is not implemented.
+The NPU adapter is registered under the separate `compiled_tensor_graph` task family. It does **not** make NPU available for the legacy TinyCharGRU/Qwen `model_inference` route. DC-M's model/export pipeline must produce a compatible TFLite graph first. This API is suitable for NCM/H-Net graph exports that fit the supported LiteRT operators, tensor types, static shape contracts and Qualcomm compiler support; it does not execute PyTorch checkpoints, GGUF models, arbitrary custom operators, or a raw model architecture directly. Dynamic dimensions must be represented by separate fixed-shape graph variants; dynamic resizing is not implemented. Use `signature` to address separate prefill/decode or fixed-shape graph signatures within one model; include model/checkpoint fingerprint plus signature in the workload's `subgraph_id` so measurements are not mixed across graph variants.
 
 ### Physical accelerator smoke test
 
@@ -151,6 +152,8 @@ The Qualcomm device gate uses `Build.SOC_MODEL` (`SM8850` → Hexagon v81), not 
 
 **Important LiteRT 2.3.2 behavior:** when the only requested accelerator is `Accelerator.NPU`, LiteRT internally adds `Accelerator.CPU` to support partially compiled models. The caller's explicit NPU request therefore does not guarantee that every graph operator executes on HTP. Unsupported subgraphs may be handled by CPU. The sidecar does not automatically retry a failed NPU request as a separate GPU or CPU request, but partial CPU compilation inside LiteRT is permitted by the pinned API.
 
+The compiled model's named input/output `TensorBuffer` objects are retained in the APK's bounded session cache, but input values and output values still cross the local socket on each call. There is not yet an opaque NPU-resident state-handle API or a direct `ResidentMemoryStore` / `PlacementLedger` mirror implementation for these graph buffers. The adapter therefore measures workload end-to-end behavior only; it does not claim directional CPU↔HTP transfer latency or physical DMA byte counts.
+ 
 The probe distinguishes:
 - `npu_available`: QNN runtime is ready and LiteRT enumerates an NPU accelerator.
 - `npu_request_succeeded`: the last explicitly requested NPU graph completed.
