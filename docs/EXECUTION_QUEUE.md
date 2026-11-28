@@ -24,6 +24,51 @@
 
 **Parallel work allowed:** SI-0 and track-level license/source audits; P1 dataset curation; PEA0/LE0/FA0 contract audits; offline task-split/merge examples. Parallel work does not waive P0/P0.5/P1 gates for model training, autonomous execution or peer-slot dispatch.
 
+## 2026-11-29 integrated architecture alignment (PLAN ONLY)
+
+The cross-cutting design is recorded in `docs/2026-11-29_integrated-runtime-reasoning-architecture.md`; the master plan remains the only project-wide phase-order authority.
+
+### INT-0 — source / ownership / compatibility audit
+- Reuse the current owner contracts: Effective Neuron logical state, ResourceBudget/ResourceGovernor, PlacementLedger/ResidentMemoryStore, TaskTree, MemoryWorkbench and VerifiedToolTraceStore.
+- Confirm upstream version, implementation, license, target devices and state/API compatibility before porting. No duplicate cache manager, scheduler, governor, workflow lifecycle or evidence store.
+
+### INT-1 — H-Net / Mamba-3 / NCM / RQ-MoE comparisons
+- Preserve the paper-faithful NCM Transformer generator and current Native single-shared-GRU candidate as distinct baselines.
+- Compare H-Net and Mamba-3 sequence modules, a separate Mamba-3 NCM-generator adaptation, and RQ-MoE residual quantization by staged ablation.
+- Preserve NCM level-wise coarse-to-fine generation and same-level parallel positions; a recurrent Mamba path is not "NCM-equivalent" unless its parallel semantics and matched-quality benefit are verified.
+- Training waits for P1 common provenance, holdout, deterministic replay and resource gates.
+
+### INT-2 — low-resolution cache / labelled snapshot similarity
+- Add only a derived low-resolution candidate index over labelled snapshots. Keep canonical snapshots and typed evidence separate.
+- Approximate similarity is discovery only. Require full state/model/checkpoint/schema/topology/conditioning/evidence identity and integrity before reuse or restore.
+- Start with run-local ephemeral cache; persistent state reuse waits for the P3 full-state bridge, restore and rollback gate.
+
+### INT-3 — LRT / DiffuPlan / CID reasoning
+- Stage LRT latent refinement, DiffuPlan selective plan revision, and CID phase-1 asynchronous read-only tool intent separately before composition.
+- Reuse TaskTree, MemoryWorkbench evidence, VerifiedToolTraceStore and ResourceBudget. Do not create a second workflow lifecycle or evidence path.
+- Model emits typed tool intent/proposal; Host owns permission, approval, hard quotas and execution. Read-only tools first.
+
+### INT-4 — delegated safe compute and fallback learning
+- Compare local safe calculators with bounded delegate workers for suitable larger/parallelizable calculations and read-only work.
+- Store request, input/output identity, tests, verifier, resource cost, worker outcome and fallback cause in existing TaskTree/verified trace contracts.
+- Model-generated arbitrary code/shell remains blocked until P6 OS-enforced isolation, quota/cleanup/security and blind-code gates pass.
+- Learn delegate-vs-local choice and fallback only from verified outcomes. Preserve accepted + executed + PASS + evidence eligibility for positive action training; do not turn unverified failure guesses into facts or positive samples.
+
+### INT-5 — Effective Neuron logical activation / placement contract
+- Define deterministic logical proposals under fixed IDs, topology/schema, model revision, seed and input; keep actual worker/device execution adaptive within Host hard limits.
+- Map active neuron groups/subgraphs to coarse tasks, not one task per token/neuron. Retain dense reference, state identity and rollback.
+
+### INT-6 — Burn × StarPU/DARTS integration
+- Keep Burn as a tensor/kernel execution candidate, StarPU as the task/data runtime and DARTS as data-locality-aware scheduling. Effective Neuron remains the logical activation/state owner.
+- Prototype Burn CPU parity and invocation through StarPU CPU codelets first. Device-buffer/queue interop and physical placement are later, P5→v1.0→P6-gated steps.
+- Do not assume Burn QAT, Android or Qualcomm NPU support. Maintain the current runtime baseline until matched parity, latency, resource and restore tests pass.
+
+### INT-7 — integrated evaluation
+- Compare isolated components and composed variants on matched task families/seeds/compute budgets.
+- Record task quality, latency/throughput, p50/p95/p99, peak memory, transfers/sync, active density, retrieval precision/false restore, tool-call precision, delegation/fallback success, thermal/energy, lineage and rollback.
+
+This queue entry is a schedule alignment only. It does not authorize code changes, training, checkpoint promotion, provider/runtime replacement, autonomous tool execution or arbitrary code execution. All INT items remain PLAN ONLY pending their phase gates.
+
 ## 2026-11-28 Resource Budget Autonomy alignment (PLAN ONLY)
 
 - The current `WorkloadAwareScheduler` / `ComputePlacementPlanner` implementation remains the historical single-backend baseline. It is not removed by this documentation update.
