@@ -72,7 +72,10 @@ class BackendCapabilityRegistry:
 
         cpu_tasks = sorted(
             task for task, backends in TASK_CAPABILITIES.items()
-            if "CPU" in backends and (task != "compiled_tensor_graph" or litert_cpu_ready)
+            if "CPU" in backends and (
+                (task == "compiled_tensor_graph" and litert_cpu_ready)
+                or (task != "compiled_tensor_graph" and cpu_detected)
+            )
         )
         gpu_tasks = sorted(
             task for task, backends in TASK_CAPABILITIES.items()
