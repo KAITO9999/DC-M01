@@ -181,7 +181,7 @@
 
 完了条件: codecのlossless/controlled reconstruction特性、level別情報量、freeze後generatorのholdout性能、single-GRU適合性、corruption/scale policyの校正、candidateからの復元が再現可能である。P4のsemantic pathがNCMを使う場合は、このゲートを通過したversion/hashだけを参照する。
 
-**2026-11-29 H-Net/Mamba-3/RQ-MoE research extension:** paper-faithful NCM (Transformer generator) remains a separate reference baseline. H-Net + Mamba-3 sequence modules, a Mamba-3 NCM-generator adaptation, and RQ-MoE residual quantization are separately identified experimental variants. They do not automatically replace the canonical single-shared-GRU Native route; see `docs/2026-11-29_integrated-runtime-reasoning-architecture.md` §2.
+**2026-11-29 H-Net/Mamba-3/RQ-MoE research extension:** paper-faithful NCM (Transformer generator) is an isolated external/non-resident reproduction baseline only, not a second Native DC-M main model. P1-NCM may compare its codec/generator and RQ-MoE quantizer variants after the P1 data/holdout gate. H-Net + Mamba-3 sequence-module comparison may be prepared as a separate candidate; formal H-Net Byte/BPE training/interoperability and H-Net→NCM composition remain under the existing P4 parallel research gate. No variant automatically replaces the canonical single-shared-GRU Native route; see `docs/2026-11-29_integrated-runtime-reasoning-architecture.md` §2.
 
 ### P2 — Visual structured learningを同じGRUへ接続する
 
@@ -250,7 +250,7 @@ Demo learning / process snapshot:
 
 #### P4 parallel research track — H-Net Byte/BPE segmentation and NCM interoperability
 
-NCMの初期codec/generator学習はP1-NCMで行う。P4では意味表現・Evidence・Demo Learningとの接続、およびH-Netとの相互運用だけを扱う。このtrackはP4の言語/evidence/demo gateを置き換えず、単一共有GRU方針も変更しない。
+NCMの初期codec/generator学習はP1-NCMで行う。H-Net + Mamba-3のsource/architecture auditや独立したreference比較は先行可能だが、H-Net Byte/BPEの本格学習・NCMとの相互運用・H-Net→NCM合成はP4のgate内で扱う。P4では意味表現・Evidence・Demo Learningとの接続、およびH-Netとの相互運用を扱う。このtrackはP4の言語/evidence/demo gateを置き換えず、単一共有GRU方針も変更しない。
 
 1. H-Netのdynamic segmentationを独立したsequence-processing候補として抽出し、**Byte**と**byte-level BPE**の両入力で評価する。Byte/BPEは別baselineとする。
 2. Byte、BPE、H-Net-on-Byte、H-Net-on-BPE、P1で学習・検証済みのNCM hierarchyを、同一データ/model/compute budgetで比較する。
@@ -329,7 +329,7 @@ P3〜P5の実装と並行して、docs/2026-11-13_p6-learning-method-review.md�
 
 The detailed candidate architecture is in `docs/2026-11-29_integrated-runtime-reasoning-architecture.md`. Its integration order is constrained by the existing P0–P7 phases:
 
-- **P1 / P1-NCM:** H-Net + Mamba-3 + NCM + RQ-MoE are compared as separately identifiable representation/generator variants after the P1 data, provenance, holdout and reproducibility gate. Preserve paper-faithful NCM and current single-GRU Native as distinct baselines.
+- **P1 / P1-NCM:** compare the NCM codec/generator and RQ-MoE quantizer variants after the P1 data, provenance, holdout and reproducibility gate; the paper-faithful Transformer generator is an isolated external reproduction baseline, not another resident Native model. H-Net + Mamba-3 can receive source/architecture audit and a standalone baseline. Formal H-Net Byte/BPE training/interoperability and H-Net→NCM composition remain under the P4 parallel research gate. Preserve the current single-GRU Native baseline.
 - **P3 → P4:** low-resolution labelled cache and snapshot similarity recall are designable early, but persistent state reuse waits for full snapshot identity, restore and rollback. Similarity produces a candidate, not automatic restoration.
 - **P4 / P0 trace:** LRT latent refinement, DiffuPlan selective plan revision and CID phase-1 asynchronous read-only tool access are staged separately before composition. Tool intents remain typed proposals through TaskTree/Host/VerifiedToolTraceStore; no permission bypass.
 - **P0/P0.5/P6:** safe calculation/read-only compute may use approved adapters and workers. Arbitrary code execution requires the P6 OS-enforced isolation and blind-code gates. Delegation/fallback evidence uses the existing verified learning path only under its eligibility rules.
