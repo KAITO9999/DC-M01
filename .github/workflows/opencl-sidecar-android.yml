@@ -23,6 +23,12 @@ on:
     paths:
       - "android/opencl-sidecar/**"
       - "src/foundations/compute/litert_npu_sidecar.py"
+      - "src/runtime_backends.py"
+      - "src/capability_routing.py"
+      - "src/foundations/compute/placement.py"
+      - "tests/test_litert_npu_sidecar.py"
+      - "tests/test_capability_routing.py"
+      - "tests/test_compute_placement.py"
       - "src/foundations/compute/qualcomm_npu_runtime.py"
       - "scripts/accelerator_*.py"
       - "scripts/prepare_qualcomm_npu_runtime.py"
