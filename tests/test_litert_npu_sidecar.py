@@ -22,6 +22,8 @@ from src.foundations.compute.litert_npu_sidecar import (
     LiteRTNpuSidecarClient,
     LiteRTNpuSidecarError,
     LiteRTTensorGraphExecutor,
+    build_tensor_graph_executor_map,
+    tensor_outputs_equivalent,
 )
 
 
@@ -417,6 +419,71 @@ class LiteRTNpuSidecarClientTests(unittest.TestCase):
             [OP_RUN_TENSORS, OP_RUN_TENSORS_REF, OP_RUN_TENSORS, OP_RUN_TENSORS],
         )
         self.assertFalse(client._tensor_model_reference_supported)
+
+
+    def test_scheduler_executor_map_uses_only_live_explicit_capabilities(self):
+        class FakeClient:
+            def probe(self):
+                return {
+                    "backend": "LiteRT",
+                    "cpu_available": True,
+                    "npu_available": True,
+                    "gpu_execution_fully_confirmed": False,
+                    "available_accelerators": ["CPU", "NPU"],
+                }
+
+        client = FakeClient()
+        executors = build_tensor_graph_executor_map(
+            b"model",
+            [TensorInput("hidden", "float32", (1,), [0.5])],
+            ["state"],
+            accelerator_candidates=("CPU", "GPU", "NPU"),
+            client=client,
+        )
+        self.assertEqual(set(executors), {"CPU", "NPU"})
+        self.assertTrue(all(callable(executor) for executor in executors.values()))
+
+    def test_scheduler_executor_map_rejects_mixed_profile_candidates(self):
+        class FakeClient:
+            def probe(self):
+                return {
+                    "backend": "LiteRT",
+                    "cpu_available": True,
+                    "npu_available": True,
+                    "available_accelerators": ["CPU", "NPU"],
+                }
+
+        with self.assertRaisesRegex(ValueError, "only be used with the NPU"):
+            build_tensor_graph_executor_map(
+                b"model",
+                [TensorInput("hidden", "float32", (1,), [0.5])],
+                ["state"],
+                accelerator_candidates=("CPU", "NPU"),
+                client=FakeClient(),
+                profile=True,
+            )
+
+    def test_tensor_output_parity_checks_metadata_and_numeric_tolerance(self):
+        reference = [
+            TensorOutput("state", "float32", (1, 2), (1.0, -2.0)),
+            TensorOutput("ids", "int32", (1,), (7,)),
+        ]
+        close = [
+            TensorOutput("state", "float32", (1, 2), (1.00001, -2.00001)),
+            TensorOutput("ids", "int32", (1,), (7,)),
+        ]
+        wrong_integer = [
+            TensorOutput("state", "float32", (1, 2), (1.0, -2.0)),
+            TensorOutput("ids", "int32", (1,), (8,)),
+        ]
+        wrong_shape = [
+            TensorOutput("state", "float32", (2,), (1.0, -2.0)),
+            TensorOutput("ids", "int32", (1,), (7,)),
+        ]
+        self.assertTrue(tensor_outputs_equivalent(close, reference))
+        self.assertFalse(tensor_outputs_equivalent(wrong_integer, reference))
+        self.assertFalse(tensor_outputs_equivalent(wrong_shape, reference))
+        self.assertFalse(tensor_outputs_equivalent(close, reference, atol=0.0, rtol=0.0))
 
 
 if __name__ == "__main__":
