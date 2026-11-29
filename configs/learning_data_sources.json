@@ -432,6 +432,34 @@
       "activation": "reference_only",
       "modality": "audio_text",
       "difficulty": "intermediate"
+    },
+    {
+      "id": "dsprites",
+      "priority": "P1",
+      "role": "2d_factorized_shape_and_spatial_representation",
+      "language": [
+        "und"
+      ],
+      "dataset_url": "https://www.tensorflow.org/datasets/catalog/dsprites",
+      "revision": "TFDS 2.0.0 (default catalog version; verify upstream asset revision)",
+      "revision_pinned": false,
+      "license": "Not explicitly stated on the TFDS catalog page; verify original DeepMind dataset terms before acquisition",
+      "attribution": "Matthey et al., dSprites: Disentanglement testing Sprites dataset (2017); cite the original dataset",
+      "format": "64x64 grayscale images with ground-truth shape, scale, rotation, X and Y latent factors",
+      "reported_scale": "737,280 images; download size 26.73 MiB",
+      "objective": "2d_factor_disentanglement_and_controlled_visual_transform_learning",
+      "split_policy": "Create deterministic train/validation/test partitions by latent-factor combinations; hold out combinations and transformation ranges rather than random adjacent rows.",
+      "dc_m_fit": "Very efficient controlled visual foundation for disentangling shape, scale, rotation and position before more complex pixel art.",
+      "adapter_required": "Image encoder plus typed latent-factor targets; preserve grayscale values and original latent labels.",
+      "hnet_fit": "High after vision integration: local image patches and factor-aligned hierarchical compression/reconstruction.",
+      "ncm_fit": "High after vision integration: predict missing latent factors and generate factor-controlled image concepts.",
+      "risk_notes": [
+        "The dataset contains only simple white square/ellipse/heart sprites and is not a natural-image or artistic-style corpus.",
+        "The TFDS catalog page does not expose a clear license statement; do not acquire or train until upstream terms are verified."
+      ],
+      "activation": "reference_only",
+      "modality": "image",
+      "difficulty": "foundational"
     }
   ],
   "recommended_curriculum": {
@@ -493,10 +521,11 @@
         "name": "2D visual primitives and pixel art",
         "difficulty": "foundational_to_intermediate",
         "source_ids": [
+          "dsprites",
           "pixel_art_atlas_1_4m"
         ],
         "insert_between": "Existing dSprites candidate, shape/color/position transforms, segmentation, caption correction and image-to-symbol reconstruction.",
-        "notes": "Pixel Art Atlas is synthetic 16x16 sprite data; captions are approximate and require image-caption auditing. dSprites is already documented in the spatial-symbol research note and should not be duplicated as a new entry until its exact revision/terms are pinned."
+        "notes": "Start with dSprites for controlled factor disentanglement, then Pixel Art Atlas for richer sprites and caption alignment. Pixel Art Atlas captions are approximate and require image-caption auditing."
       },
       {
         "order": 5,
