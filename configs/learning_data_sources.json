@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "catalogue_date": "2026-11-28",
-  "purpose": "Initial capability acquisition candidates for DC-M",
+  "catalogue_date": "2026-11-30",
+  "purpose": "Curated, staged HTTP source catalogue for DC-M language, reasoning, code and multimodal capability acquisition",
   "status": "reference_only",
   "important_boundaries": [
     "This file is a curated HTTP source catalogue, not an acquisition allowlist or active training manifest.",
@@ -169,6 +169,377 @@
         "A schema-valid proposal is not proof of a successful or safe tool execution."
       ],
       "activation": "reference_only"
+    },
+    {
+      "id": "soranoha_aozora_v02",
+      "priority": "P0",
+      "role": "japanese_raw_text_literature",
+      "language": [
+        "ja"
+      ],
+      "dataset_url": "https://soranoha.org/",
+      "file_urls": [
+        "https://soranoha.org/catalog.json",
+        "https://soranoha.org/releases/HEAD"
+      ],
+      "revision": "c373bb085971c6a88d8aa1c164788c53ebf304ab501a6f5188c3077ac5482916",
+      "revision_pinned": true,
+      "license": "Soranoha encoding CC0-1.0; underlying works are public domain or CC BY, with per-work rights metadata",
+      "attribution": "Soranoha corpus v0.2 release; cite Bor Hodošček and the exact release hash. Preserve per-work CC BY attribution where required.",
+      "format": "TEI XML and UTF-8 plain text; catalog metadata",
+      "reported_scale": "17,308 works in the current published release",
+      "objective": "japanese_language_pretraining_and_narrative_structure_learning",
+      "split_policy": "Split by author and work/source family; keep all passages from a work in one split. Preserve per-work rights_status and attribution.",
+      "dc_m_fit": "Best rights-traceable Japanese literary raw-text candidate in this review. Broadens sentence rhythm, dialogue, narration and literary vocabulary; it is not a modern light-novel corpus.",
+      "adapter_required": "TEI-aware extraction with ruby/gaiji handling, metadata and rights propagation; raw-text streaming/chunking for pretraining, plus separate narrative task generation.",
+      "hnet_fit": "High: long text sequences, paragraph/sentence boundaries, dialogue/narration transitions and hierarchical compression/reconstruction.",
+      "ncm_fit": "High: predict missing narrative concepts, entities, events, causal links and coarse-to-fine passage continuations; do not treat one tokenization as canonical.",
+      "risk_notes": [
+        "The corpus contains mostly public-domain works but also CC BY works; filter and preserve attribution per work.",
+        "Transcription/encoding may contain errors; compare against source editions for evaluation-grade examples.",
+        "Does not provide contemporary light-novel conventions or a reliable genre taxonomy for every work."
+      ],
+      "activation": "candidate_only",
+      "modality": "text",
+      "difficulty": "foundational_to_intermediate"
+    },
+    {
+      "id": "jamathcot",
+      "priority": "P1",
+      "role": "japanese_mathematical_word_problem_reasoning",
+      "language": [
+        "ja"
+      ],
+      "dataset_url": "https://huggingface.co/datasets/ao1neko/JaMathCoT",
+      "revision": "main",
+      "revision_pinned": false,
+      "license": "CC BY 4.0 as declared by dataset card; upstream source corpora require separate rights review",
+      "attribution": "ao1neko/JaMathCoT; preserve upstream dataset provenance and CC BY attribution",
+      "format": "Arrow dataset; Japanese problem/solution pairs",
+      "reported_scale": "24,460 rows reported by dataset card",
+      "objective": "japanese_math_problem_to_independently_verified_solution",
+      "split_policy": "Pin immutable commit; split by problem/template/source family. Independently solve and validate every promoted answer; do not use generated Python agreement as sole verification.",
+      "dc_m_fit": "Japanese mathematical language and worked-example coverage complementary to English GSM8K.",
+      "adapter_required": "Read Arrow records, normalize question/solution fields, independently recompute final answers and retain provenance.",
+      "hnet_fit": "High: mathematical statement parsing, multi-sentence solution hierarchy and proof-step chunking.",
+      "ncm_fit": "High: missing-step and next-concept prediction, equation transformation and solution completion.",
+      "risk_notes": [
+        "Teacher-generated reasoning is not fully human verified.",
+        "The card reports source corpora including FineWeb-2 Edu Japanese and LLM-jp Corpus v4; verify their underlying terms before ingestion.",
+        "Do not train unverified intermediate reasoning as ground truth."
+      ],
+      "activation": "candidate_only",
+      "modality": "text",
+      "difficulty": "intermediate_to_advanced"
+    },
+    {
+      "id": "arc_agi_1",
+      "priority": "P1",
+      "role": "abstract_visual_symbolic_rule_induction",
+      "language": [
+        "und"
+      ],
+      "dataset_url": "https://github.com/fchollet/ARC-AGI",
+      "revision": "master",
+      "revision_pinned": false,
+      "license": "MIT as declared by the official repository; pin the exact data commit",
+      "attribution": "François Chollet / ARC-AGI; retain repository license and citation",
+      "format": "JSON grid input/output task files",
+      "reported_scale": "800 tasks: 400 public training and 400 public evaluation in the ARC-AGI-1 release",
+      "objective": "few_shot_grid_rule_induction_and_exact_grid_generation",
+      "split_policy": "Use only the 400 public training tasks for learning. Keep all public evaluation tasks outside training, online feedback and prompt-tuning loops.",
+      "dc_m_fit": "Useful for abstraction, rule inference, visual symbol manipulation and minimal-example generalization.",
+      "adapter_required": "Encode grids as typed 2D symbol arrays and target exact output arrays; evaluate exact grid equality and pixel accuracy separately.",
+      "hnet_fit": "High: grid rows/regions and repeated structures provide hierarchical segmentation and compression targets.",
+      "ncm_fit": "High: infer latent transformation concepts and generate missing output cells/regions in coarse-to-fine stages.",
+      "risk_notes": [
+        "Benchmark memorization invalidates the intended generalization test; hold out task families and keep the official evaluation untouched.",
+        "This is symbolic grid data, not natural-image or 3D visual training."
+      ],
+      "activation": "candidate_only",
+      "modality": "symbolic_2d",
+      "difficulty": "intermediate_to_advanced"
+    },
+    {
+      "id": "pixel_art_atlas_1_4m",
+      "priority": "P1",
+      "role": "2d_pixel_art_image_text",
+      "language": [
+        "en"
+      ],
+      "dataset_url": "https://huggingface.co/datasets/Angais/pixel-art-atlas-1.4m",
+      "revision": "main",
+      "revision_pinned": false,
+      "license": "CC0-1.0 to the extent of rights held by the publisher; third-party/model terms are not waived",
+      "attribution": "Angais Pixel Art Atlas; preserve source/revision and Krea 2 Community License provenance notes",
+      "format": "Parquet RGBA images and English captions; 16x16 sprites",
+      "reported_scale": "1,409,404 rows; approximately 694 MB repository; ZIP archive reported as 259 MB",
+      "objective": "pixel_image_caption_alignment_and_visual_concept_reconstruction",
+      "split_policy": "Pin immutable commit; group by subject and prompt family; construct unseen-subject and unseen-composition holdouts. Audit image-caption agreement before using captions as labels.",
+      "dc_m_fit": "Strong low-resolution 2D starter with explicit captions, transparency and repeated object categories.",
+      "adapter_required": "Image decoder and vision encoder are required; preserve RGBA/alpha and native pixel grid. Do not flatten images into text-only SFT.",
+      "hnet_fit": "High after a vision frontend exists: local patch/chunk boundaries, repeated pixel motifs and reconstruction.",
+      "ncm_fit": "High after a vision frontend exists: multi-scale shape/color concept completion and masked-patch generation.",
+      "risk_notes": [
+        "Images are synthetic AI-generated outputs; the publisher's CC0 applies only to rights it can waive and does not grant Krea model rights.",
+        "Captions are approximate prompts and were not systematically verified against images.",
+        "The published validation split does not guarantee subject-disjoint evaluation."
+      ],
+      "activation": "candidate_only",
+      "modality": "image",
+      "difficulty": "foundational_to_intermediate"
+    },
+    {
+      "id": "clevr_no_images",
+      "priority": "P1",
+      "role": "symbolic_scene_graph_and_compositional_reasoning",
+      "language": [
+        "en"
+      ],
+      "dataset_url": "https://cs.stanford.edu/people/jcjohns/clevr/",
+      "revision": "v1.0",
+      "revision_pinned": true,
+      "license": "CC BY 4.0 as stated by the official dataset page",
+      "attribution": "Johnson et al., CLEVR: A Diagnostic Dataset for Compositional Language and Elementary Visual Reasoning",
+      "format": "Scene graph JSON, questions, functional programs; no-images package",
+      "reported_scale": "No-images package approximately 86 MB",
+      "objective": "scene_graph_question_answering_and_program_induction",
+      "split_policy": "Preserve official splits and hold out question/program templates for generalization tests.",
+      "dc_m_fit": "Low-cost symbolic foundation for object attributes, counting, comparison, spatial relations and compositional logic before image processing.",
+      "adapter_required": "Parse scene graphs and functional programs into typed symbolic state; this candidate does not provide image pixels.",
+      "hnet_fit": "High: hierarchical scene/object/relation structures and program sequences.",
+      "ncm_fit": "High: missing relation/object prediction and compositional program completion.",
+      "risk_notes": [
+        "No-images package cannot teach pixel-level vision or appearance recognition.",
+        "Keep question templates and generated variants grouped to avoid template leakage."
+      ],
+      "activation": "candidate_only",
+      "modality": "symbolic_scene",
+      "difficulty": "foundational_to_intermediate"
+    },
+    {
+      "id": "movi_d",
+      "priority": "P2",
+      "role": "2_5d_temporal_scene_and_pose_learning",
+      "language": [
+        "und"
+      ],
+      "dataset_url": "https://github.com/google-research/kubric/tree/main/challenges/movi",
+      "revision": "main",
+      "revision_pinned": false,
+      "license": "Verify the exact MOVi data release and asset-level terms before acquisition",
+      "attribution": "Google Research Kubric / MOVi dataset; cite the MOVi dataset paper and retain per-asset provenance",
+      "format": "Rendered video frames with RGB, depth, segmentation and camera/object pose metadata",
+      "reported_scale": "MOVi variants report approximately 9.75k training videos; total download size not confirmed",
+      "objective": "temporal_object_tracking_3d_state_prediction_and_2d_projection",
+      "split_policy": "Pin exact variant/shards; split by scene seed and source assets. Keep all frames from a video in one split.",
+      "dc_m_fit": "High-value bridge between 2D images and 3D state: object position, orientation, velocity, camera pose and occlusion across time.",
+      "adapter_required": "Decode selected video shards and align RGB/depth/masks/pose by frame; measure actual shard size before choosing a subset.",
+      "hnet_fit": "High: temporal chunking, motion boundaries and persistent object identity across frame sequences.",
+      "ncm_fit": "High: next-state concept prediction, occlusion completion and multi-scale temporal generation.",
+      "risk_notes": [
+        "Exact data license and per-asset rights must be verified before acquisition.",
+        "Do not assume the entire corpus fits a small storage budget; no reliable total size was confirmed.",
+        "Not an anime-style dataset; stylized 2.5D variants should be rendered from separately authorized assets."
+      ],
+      "activation": "reference_only",
+      "modality": "video_2_5d",
+      "difficulty": "intermediate_to_advanced"
+    },
+    {
+      "id": "objaverse_cc0_subset",
+      "priority": "P2",
+      "role": "3d_geometry_and_multiview_rendering",
+      "language": [
+        "und"
+      ],
+      "dataset_url": "https://huggingface.co/datasets/allenai/objaverse",
+      "revision": "main",
+      "revision_pinned": false,
+      "license": "Collection ODC-By 1.0; filter individual objects to CC0 1.0 only for the permissive subset",
+      "attribution": "Objaverse: A Universe of Annotated 3D Objects; retain object-level creator, source and license metadata",
+      "format": "3D assets and per-object metadata",
+      "reported_scale": "800K+ objects overall; approximately 3.5K CC0 objects reported; whole collection approximately 8.9 TB",
+      "objective": "3d_shape_representation_multiview_consistency_and_rendered_projection",
+      "split_policy": "Use only objects whose metadata explicitly says CC0 1.0; split by creator/source family and near-duplicate geometry, not random render frames.",
+      "dc_m_fit": "Useful for 3D shape priors and generating paired 2D/2.5D/photorealistic views with known camera and geometry state.",
+      "adapter_required": "Filter object-level license metadata before download; mesh validation, normalization and controlled multi-view rendering required.",
+      "hnet_fit": "High: geometry hierarchy, mesh patches, view sequences and compression/reconstruction.",
+      "ncm_fit": "High: coarse-to-fine shape concept completion and next-view/next-part prediction.",
+      "risk_notes": [
+        "Do not download the full collection; it is multi-terabyte.",
+        "Do not treat collection-level ODC-By as a blanket CC0 license; retain each object's individual license and attribution.",
+        "CC0 subset size and availability must be rechecked at the pinned revision."
+      ],
+      "activation": "candidate_only",
+      "modality": "3d",
+      "difficulty": "advanced"
+    },
+    {
+      "id": "open_images_v7_filtered",
+      "priority": "P3",
+      "role": "photorealistic_2d_visual_grounding",
+      "language": [
+        "en"
+      ],
+      "dataset_url": "https://storage.googleapis.com/openimages/web/index.html",
+      "revision": "V7",
+      "revision_pinned": true,
+      "license": "Annotations CC BY 4.0; images are listed as CC BY 2.0 individually, but Google does not warrant every image's license status",
+      "attribution": "Google Open Images V7; preserve annotation and per-image source/license metadata",
+      "format": "Photographs with boxes, masks, relationships, points and localized narratives",
+      "reported_scale": "Approximately 9M images overall; 1.9M with dense annotations",
+      "objective": "object_grounding_detection_segmentation_and_visual_relation_learning",
+      "split_policy": "Download only a small, license-verified subset; retain per-image source/license records and group near-duplicates/source series before splitting.",
+      "dc_m_fit": "Broad real-world visual grounding and object/scene relationships; complementary to synthetic pixel art and controlled 3D renders.",
+      "adapter_required": "Vision encoder, image downloader and annotation adapter required. Filter every image's license before use; annotations and pixels have separate rights.",
+      "hnet_fit": "High after vision integration: object regions, relation sequences and localized narrative chunking.",
+      "ncm_fit": "High after vision integration: missing-object/relation prediction and multi-scale visual completion.",
+      "risk_notes": [
+        "The official page explicitly says image rights are not warranted and should be verified per image.",
+        "The full dataset is far too large for an initial small-model curriculum; use a small, carefully filtered subset.",
+        "Do not assume CC BY 4.0 annotations license the underlying image pixels."
+      ],
+      "activation": "reference_only",
+      "modality": "image",
+      "difficulty": "intermediate_to_advanced"
+    },
+    {
+      "id": "jsut_basic5000",
+      "priority": "P3",
+      "role": "japanese_speech_and_audio_text_alignment",
+      "language": [
+        "ja"
+      ],
+      "dataset_url": "https://huggingface.co/datasets/FluidInference/JSUT-basic5000",
+      "revision": "main",
+      "revision_pinned": false,
+      "license": "Mixed component terms including CC BY 2.0/3.0/4.0, CC BY-SA 4.0 and copyright-free subsets; inspect LICENCE.txt per component",
+      "attribution": "JSUT corpus, Saruwatari Lab, University of Tokyo; cite the original JSUT paper and component source licenses",
+      "format": "Japanese speech audio and transcripts; component-specific subsets",
+      "reported_scale": "basic5000 component: 5,000 utterances",
+      "objective": "japanese_speech_recognition_and_audio_text_alignment",
+      "split_policy": "Pin revision; preserve component-specific licensing and split by speaker/source where metadata permits.",
+      "dc_m_fit": "Potential later Japanese audio capability, but not a current text-only training source.",
+      "adapter_required": "Audio frontend, waveform/feature pipeline and ASR alignment adapter required; keep audio and transcript objectives distinct.",
+      "hnet_fit": "Potentially high for temporal audio chunking and phoneme/word boundary hierarchies after audio frontend integration.",
+      "ncm_fit": "Potentially high for masked acoustic concept prediction and speech continuation after audio frontend integration.",
+      "risk_notes": [
+        "License is mixed by component; do not treat the repository as having one blanket license.",
+        "Some text derives from Wikipedia and TANAKA Corpus; preserve each component's attribution/share-alike conditions.",
+        "Do not activate before an audio model/frontend is connected."
+      ],
+      "activation": "reference_only",
+      "modality": "audio_text",
+      "difficulty": "intermediate"
     }
-  ]
+  ],
+  "recommended_curriculum": {
+    "status": "proposed_order_reference_only",
+    "interleave_policy": [
+      "Do not concatenate entire corpora into one undifferentiated stream. Sample by task_family and modality in bounded batches.",
+      "Keep a replay mixture from earlier mastered stages while introducing one harder family at a time; measure forgetting on held-out source families.",
+      "Separate raw next-token/pretraining, denoising/reconstruction, concept prediction, instruction SFT, and executable task objectives; do not force all sources into prompt/completion SFT.",
+      "For H-Net, prioritize sequence/chunk boundary discovery, hierarchical compression, and reconstruction targets. For NCM, prioritize masked/missing-concept prediction, multi-level concept completion, and coarse-to-fine generation targets.",
+      "Do not train a modality until its encoder/decoder and adapter are actually connected. Text-only TinyCharGRU cannot consume image, video, 3D or audio payloads."
+    ],
+    "phases": [
+      {
+        "order": 0,
+        "name": "Japanese language and narrative foundation",
+        "difficulty": "foundational",
+        "source_ids": [
+          "soranoha_aozora_v02",
+          "sft_general_japanese_60k"
+        ],
+        "insert_between": "Short Japanese narrative passages, dialogue, summaries, continuation, entity/setting consistency, genre recognition, omission detection and correction tasks.",
+        "notes": "Soranoha supplies rights-traceable public-domain/CC-BY literature, not modern light novels. Balance literary genres using per-work metadata; modern light-novel/horror style examples need separately authorized works or synthetic original examples."
+      },
+      {
+        "order": 1,
+        "name": "Basic instruction, format and correction",
+        "difficulty": "foundational_to_intermediate",
+        "source_ids": [
+          "sft_general_japanese_60k",
+          "function_calling_ja_trial"
+        ],
+        "insert_between": "Existing DC-M local tool_demo_v2, structured-output, intent-vs-literal-context, missing-input and verified correction examples.",
+        "notes": "Prefer DC-M-local host-contract examples over foreign tool schemas. Keep tool selection, tool result interpretation and final answer as separate targets."
+      },
+      {
+        "order": 2,
+        "name": "Mathematical and symbolic reasoning",
+        "difficulty": "foundational_to_advanced",
+        "source_ids": [
+          "gsm8k",
+          "jamathcot",
+          "arc_agi_1"
+        ],
+        "insert_between": "Arithmetic primitives, unit conversion, algebraic transformations, proof/checking, error localization, grid-rule induction and answer verification.",
+        "notes": "GSM8K official test remains evaluation-only. JaMathCoT needs independent re-solving and upstream rights review. ARC-AGI-1 public training tasks only; never mix public evaluation tasks into training."
+      },
+      {
+        "order": 3,
+        "name": "Programming and executable task learning",
+        "difficulty": "foundational_to_advanced",
+        "source_ids": [
+          "tinypython_tasks"
+        ],
+        "insert_between": "Existing Stage-A code curriculum and local compile/run/repair tasks; later expand across Python, Java, Rust, C and TypeScript only after per-language gates.",
+        "notes": "Use bounded, balanced task-family samples. Execute generated code in a sandbox and verify behavior; syntax plausibility is not correctness."
+      },
+      {
+        "order": 4,
+        "name": "2D visual primitives and pixel art",
+        "difficulty": "foundational_to_intermediate",
+        "source_ids": [
+          "pixel_art_atlas_1_4m"
+        ],
+        "insert_between": "Existing dSprites candidate, shape/color/position transforms, segmentation, caption correction and image-to-symbol reconstruction.",
+        "notes": "Pixel Art Atlas is synthetic 16x16 sprite data; captions are approximate and require image-caption auditing. dSprites is already documented in the spatial-symbol research note and should not be duplicated as a new entry until its exact revision/terms are pinned."
+      },
+      {
+        "order": 5,
+        "name": "2.5D scene understanding and stylized rendering",
+        "difficulty": "intermediate",
+        "source_ids": [
+          "clevr_no_images",
+          "movi_d"
+        ],
+        "insert_between": "Render filtered CC0 3D assets into orthographic/isometric and cel-shaded views; pair RGB with depth, masks, camera pose and scene graph.",
+        "notes": "CLEVR no-images teaches symbolic scene relations but is not visual input. MOVi-D has video/pose supervision; verify exact license, selected shard sizes and revision before acquisition. Anime-like style should be generated from authorized assets rather than scraped copyrighted anime frames."
+      },
+      {
+        "order": 6,
+        "name": "3D geometry and photorealistic visual grounding",
+        "difficulty": "intermediate_to_advanced",
+        "source_ids": [
+          "objaverse_cc0_subset",
+          "open_images_v7_filtered"
+        ],
+        "insert_between": "Multi-view consistency, mesh-to-render projection, depth/normal/segmentation, camera transforms, occlusion and image-to-3D state reconstruction.",
+        "notes": "Objaverse must be filtered by per-object CC0 metadata; the whole dataset is multi-terabyte and ODC-By at collection level. Open Images V7 images require per-image rights checks; annotations and images have different rights."
+      },
+      {
+        "order": 7,
+        "name": "Audio and speech as a separate modality",
+        "difficulty": "intermediate",
+        "source_ids": [
+          "jsut_basic5000"
+        ],
+        "insert_between": "Audio/text alignment, speech recognition, phoneme/word segmentation and transcription correction.",
+        "notes": "Only activate after a real audio frontend and adapter exist; JSUT components have mixed CC BY/CC BY-SA and upstream terms."
+      },
+      {
+        "order": 8,
+        "name": "Self-model, self-inference and self-improvement",
+        "difficulty": "advanced",
+        "source_ids": [
+          "dc_m_local_verified_feedback"
+        ],
+        "insert_between": "Runtime-generated baseline → prediction → external evaluator result → error class → corrected candidate → regression test → accept/reject/rollback traces.",
+        "notes": "Use measured DC-M execution/evaluation traces, not self-asserted confidence. Keep model self-description separate from measured capability and runtime state."
+      }
+    ]
+  }
 }
