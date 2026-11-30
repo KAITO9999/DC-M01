@@ -274,3 +274,30 @@ The detailed, stepwise schedule is in `docs/2026-11-29_unified-hnet-ncm-burn-sta
 ## 10. Current execution pointer
 
 The next incomplete project gate is P0 protocol-capable action boundary, followed by P0.5 peer-slot foundation and P1 common data/reproducibility gate. H-Net composition remains P4; Burn/StarPU implementation remains P6. See the unified execution plan for exact deliverables.
+
+## 11. DiffuPlan tool reasoning and dKV-Cache integration boundary (2026-12-01)
+
+### DiffuPlan — model-side planning, host-side execution
+
+DiffuPlan is the diffusion-agent planning-state approach, not a renamed NCM stage or a generic tool router. Its defining capability is to revise an existing plan state when later evidence changes an entity or search route, rather than only appending another reasoning message.
+
+- Keep the current TaskTree as the durable workflow and dependency source of truth. DiffuPlan may own a transient editable planning state; do not introduce a second persistent task graph.
+- The model proposes/revises typed plan steps and tool requests. The host remains authoritative for schema validation, allowlists, resource budgets, permission checks, execution, evidence capture and verification. Model reasoning never grants execution permission.
+- First tool candidates are bounded read-only operations already present in the runtime: memory.search, memory.read, workbench.search, workbench.read, memory.compute and web.search. Promote only the subset that passes tool-selection precision/recall, stale-evidence and end-to-end latency tests. Keep writes, shell/command execution, arbitrary code and remote side effects outside this initial path.
+- A tool result is untrusted evidence. DiffuPlan must be able to revise only affected plan steps, retain unaffected work, and revalidate dependencies before another tool request. A final answer is committed only after the existing host checks.
+- The current Qwen/llama.cpp path is autoregressive and does not implement DiffuPlan's diffusion-based editable planning state. Its existing terminal tool-call protocol is model-requested and host-validated, but it is not a DiffuPlan implementation. Do not label it as one.
+- Activation remains behind INT-3 dependencies: P0 typed action/trace, P1 reproducible evaluation data and P3 state identity. Until a compatible dLLM planner is connected, retain the existing bounded tool loop; do not emulate diffusion revision by adding more serial NCM passes.
+
+### dKV-Cache — DLM denoising cache only
+
+dKV-Cache (delayed KV-Cache; NeurIPS 2025) is separate from DCKV and from ordinary autoregressive prompt-KV caching.
+
+- It relies on iterative denoising with bidirectional attention and a changing masked-token set. The Decode variant delays reuse by one denoising step and periodically refreshes cached states; Greedy is a more aggressive, quality-sensitive variant.
+- It is not applicable to the current Qwen3.5 hybrid linear/full-attention llama.cpp execution path or the Native GRU path. Do not insert it into qwen35_cache.py or treat llama.cpp slot snapshots as dKV state.
+- Integrate only behind a DLM-specific denoising executor that exposes per-step token/mask state and per-layer K/V tensors. Start with dKV-Cache-Decode; evaluate Greedy separately after Decode correctness and quality parity. Preserve model-specific position-shift and remasking behavior.
+- The paper's reported 2–10× range is workload-dependent, not a guaranteed DC-M speedup. The official implementation notes that batch-size-1 acceleration can be insignificant or slower. Compare identical model/checkpoint, batch size, prompt/output lengths, denoising steps, remasking/sampling, refresh interval, device and quality metric. Report both wall-clock latency and tokens/s, plus cache refresh/recompute cost.
+- The tracked DC-M01 main branch currently has no dKV-Cache implementation or DLM denoising executor. Therefore the previously discussed ~20% gain cannot be attributed to a tracked dKV implementation from this branch; keep it as an unverified measurement until its exact runtime, baseline and benchmark are attached.
+
+References:
+- dKV-Cache (NeurIPS 2025): https://arxiv.org/abs/2505.15781 ; official code: https://github.com/horseee/dKV-Cache
+- DiffuPlan (2026): https://arxiv.org/abs/2610.24717
