@@ -361,22 +361,24 @@ class DCM01MemoryRuntime:
         """Mirror bounded interaction history into logical tiers, independent of device placement."""
         retained = {str(row["turn"]) for row in history}
         existing = {entry["key"]: entry["tier"] for entry in self.cognitive_memory.describe()["entries"]}
-        # Older turns become durable COLD records instead of being deleted when the
-        # bounded conversational window advances. Existing COLD records are retained.
-        for key, tier_name in existing.items():
-            if key not in retained and tier_name != MemoryTier.COLD.value:
-                self.cognitive_memory.move(key, MemoryTier.COLD)
-        hot_start = max(0, len(history) - self.cognitive_memory.hot_capacity)
-        for index, row in enumerate(history):
-            key = str(row["turn"])
-            fallback_tier = MemoryTier.HOT if index >= hot_start else MemoryTier.WARM
-            prior_tier = existing.get(key)
-            tier = (MemoryTier(prior_tier) if prior_tier in {MemoryTier.HOT.value, MemoryTier.WARM.value}
-                    else fallback_tier)
-            self.cognitive_memory.put(
-                key, dict(row), tier=tier,
-                verified=bool(row.get("verified", False)),
-            )
+        # Group the tier changes so the cold-store manifest is fsynced once per sync.
+        with self.cognitive_memory.batch_update():
+            # Older turns become durable COLD records instead of being deleted when the
+            # bounded conversational window advances. Existing COLD records are retained.
+            for key, tier_name in existing.items():
+                if key not in retained and tier_name != MemoryTier.COLD.value:
+                    self.cognitive_memory.move(key, MemoryTier.COLD)
+            hot_start = max(0, len(history) - self.cognitive_memory.hot_capacity)
+            for index, row in enumerate(history):
+                key = str(row["turn"])
+                fallback_tier = MemoryTier.HOT if index >= hot_start else MemoryTier.WARM
+                prior_tier = existing.get(key)
+                tier = (MemoryTier(prior_tier) if prior_tier in {MemoryTier.HOT.value, MemoryTier.WARM.value}
+                        else fallback_tier)
+                self.cognitive_memory.put(
+                    key, dict(row), tier=tier,
+                    verified=bool(row.get("verified", False)),
+                )
 
     def record_evaluated_outcome(
         self,
