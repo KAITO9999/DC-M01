@@ -41,6 +41,29 @@ class DiskBackedTieredMemoryTests(unittest.TestCase):
             restored = DiskBackedTieredCognitiveMemory(root, hot_capacity=1, warm_capacity=1)
             self.assertEqual(restored.get("a"), {"v": "a"})
 
+    def test_batch_update_flushes_manifest_once_and_persists_partial_state_on_error(self):
+        with tempfile.TemporaryDirectory() as root:
+            memory = DiskBackedTieredCognitiveMemory(root)
+            writes = 0
+            original_write = memory._write_manifest
+
+            def counted_write():
+                nonlocal writes
+                writes += 1
+                original_write()
+
+            memory._write_manifest = counted_write
+            with self.assertRaisesRegex(RuntimeError, "interrupt batch"):
+                with memory.batch_update():
+                    memory.put("first", {"v": 1}, tier=MemoryTier.COLD)
+                    memory.put("second", {"v": 2}, tier=MemoryTier.COLD)
+                    raise RuntimeError("interrupt batch")
+
+            self.assertEqual(writes, 1)
+            restored = DiskBackedTieredCognitiveMemory(root)
+            self.assertEqual(restored.get("first"), {"v": 1})
+            self.assertEqual(restored.get("second"), {"v": 2})
+
     def test_cold_payload_rejects_non_json_without_mutating_index(self):
         with tempfile.TemporaryDirectory() as root:
             memory = DiskBackedTieredCognitiveMemory(root)
