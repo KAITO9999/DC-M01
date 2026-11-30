@@ -5,7 +5,8 @@ import hashlib
 import json
 import os
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from time import monotonic, time
 from typing import Any
@@ -31,6 +32,8 @@ class DiskBackedTieredCognitiveMemory(TieredCognitiveMemory):
         self.root = Path(root).expanduser().resolve()
         self.cold_root = self.root / "cold"
         self.manifest_path = self.root / "manifest.json"
+        self._manifest_batch_depth = 0
+        self._manifest_dirty = False
         self.cold_root.mkdir(parents=True, exist_ok=True)
         self._load_manifest()
 
@@ -124,6 +127,12 @@ class DiskBackedTieredCognitiveMemory(TieredCognitiveMemory):
             self._entries[entry.key] = entry
 
     def _persist_manifest(self) -> None:
+        if self._manifest_batch_depth:
+            self._manifest_dirty = True
+            return
+        self._write_manifest()
+
+    def _write_manifest(self) -> None:
         rows = [
             {
                 "key": entry.key,
@@ -141,6 +150,19 @@ class DiskBackedTieredCognitiveMemory(TieredCognitiveMemory):
             ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False,
         ).encode("utf-8") + b"\n"
         self._atomic_write(self.manifest_path, payload)
+
+    @contextmanager
+    def batch_update(self) -> Iterator[None]:
+        """Defer manifest fsyncs until a related group of tier mutations is complete."""
+        with self._lock:
+            self._manifest_batch_depth += 1
+            try:
+                yield
+            finally:
+                self._manifest_batch_depth -= 1
+                if self._manifest_batch_depth == 0 and self._manifest_dirty:
+                    self._write_manifest()
+                    self._manifest_dirty = False
 
     def _enforce_capacity(self, tier: MemoryTier, *, exclude: str | None = None) -> None:
         TieredCognitiveMemory._enforce_capacity(self, tier, exclude=exclude)
