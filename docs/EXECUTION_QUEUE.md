@@ -254,12 +254,15 @@ The required minimum is two **unassigned idle slots**, in addition to any active
 - Dependency: research/prototype only; does not reorder the master implementation plan, activate autonomous tool selection, enable tool execution, change checkpoints, or authorize training. Promote only after source/code/license audit and a small read-only prototype with traceable host decisions.
 
 
-## 2026-12-02 diffusion-native tool execution efficiency study (PLAN ONLY)
+## 2026-12-02 latest integrated route (supersedes prior tool-execution note)
 
-- Add `docs/2026-12-02_diffusion-native-tool-execution-study.md` as the detailed research and staged evaluation plan.
-- Research finding: ReAct-style tool calls do not inherently reorder a diffusion token array, but naive stop/append/resume control can cause premature action commitment, structured-call errors, attention-mask/context leakage, stale observations and wasted denoising. Published dLLM agent studies report these failure modes; they do not prove universal instability.
-- Compare serial ReAct, ReWOO/plan-then-execute, LLMCompiler-style dependency DAG, diffusion-specific P-ReAct and CID-style asynchronous fact projection. Reported speedups across these papers are benchmark-specific and not directly comparable.
-- Candidate direction: barriered asynchronous execution DAG; dispatch only validated read-only ToolIntent spans, continue source-independent denoising during tool latency, and integrate observations at explicit synchronization boundaries. Evaluate CID-style localized thought-state revision only after the simpler P-ReAct/DAG baseline.
-- Reuse existing P0 action protocol / Host Action Gateway, TaskTree, VerifiedToolTraceStore, MemoryWorkbench and ResourceBudget/ResourceGovernor. Do not create another workflow lifecycle, evidence store, cache manager or permission system.
-- **Ordering:** low-load literature/source audit may proceed in parallel. The project-wide critical path remains P0 protocol-capable action boundary → P0.5 peer-slot foundation → P1 common data/reproducibility gate. Any runtime prototype starts read-only and remains separate from the active path; agentic SFT/RL waits for P1. Tool execution stays disabled until its existing P0 gate is accepted.
-- **Status:** research plan only. No model, checkpoint, active runtime, tool permission or execution behavior changed.
+- **Current route detail:** `docs/2026-12-02_unified-learning-and-runtime-roadmap.md`; global phase authority: `docs/2026-11-13_master-implementation-plan.md` (updated 2026-12-02).
+- **Quantizers:** add BSQ / LGQ / LFQ as text-latent candidates alongside canonical NCM residual-VQ. Image-domain results are not text-transfer proof; compare quantizer transplant, light adaptation, strong retraining and from-scratch under matched text holdouts.
+- **Compression ratio:** model may choose among supported r values; default r=16. Train across multiple r values. This is independent from NCM hierarchy.
+- **NCM:** select the best fixed hierarchy and freeze it. Audit actual source before reusing any terminal/sufficiency predictor; official NCM does not document adaptive level early-exit. Fixed-depth fallback remains.
+- **Fast BLT:** add Fast BLT as external reference and BLT-S fixed k=16 as first candidate. Freeze k initially; no adaptive speculation setting until the fixed baseline is evaluated.
+- **Planning/runtime:** GraphPlan is canonical plan representation; import LLMCompiler task-fetcher/asynchronous DAG execution mechanics. Record rollback/revision in a versioned tree lineage. Use P-ReAct for diffusion-aware early dispatch; standalone serial ReAct is removed from the implementation route (baseline only if useful).
+- **Write barrier:** during internal reasoning, allow calculation and read-only retrieval/inspection only. Queue writes as GraphPlan proposals and execute only after the explicit reasoning/commit boundary through Host validation/approval.
+- **Training source links:** seven sources are listed in the integrated roadmap. They are audit candidates only; mixed-license rows and evaluation splits require filtering/provenance review.
+- **Dependency order:** keep P0 → P0.5 → P1 common data gate. Representation/quantizer experiments follow P1 data readiness; hierarchy freeze precedes generator/policy learning; later promotion follows the existing P2–P7 gates.
+- **Status:** schedule/documentation only. No model, checkpoint, active runtime, tool permissions or training behavior changed.
