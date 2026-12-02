@@ -252,3 +252,14 @@ The required minimum is two **unassigned idle slots**, in addition to any active
 - Initial scope: read-only retrieval tools first. Side-effecting tools remain host-authorized, allowlisted and independently verified; model intent never grants execution permission.
 - Evaluation: matched task/quality, tool-call precision/recall, unnecessary-call rate, time-to-first-useful-result, end-to-end latency, overlap ratio, stale-result rate, revision scope, evidence lineage, resource cost and recovery correctness. Compare sequential ReAct baseline, async CID-style baseline, and CID + AP-MDM editor.
 - Dependency: research/prototype only; does not reorder the master implementation plan, activate autonomous tool selection, enable tool execution, change checkpoints, or authorize training. Promote only after source/code/license audit and a small read-only prototype with traceable host decisions.
+
+
+## 2026-12-02 diffusion-native tool execution efficiency study (PLAN ONLY)
+
+- Add `docs/2026-12-02_diffusion-native-tool-execution-study.md` as the detailed research and staged evaluation plan.
+- Research finding: ReAct-style tool calls do not inherently reorder a diffusion token array, but naive stop/append/resume control can cause premature action commitment, structured-call errors, attention-mask/context leakage, stale observations and wasted denoising. Published dLLM agent studies report these failure modes; they do not prove universal instability.
+- Compare serial ReAct, ReWOO/plan-then-execute, LLMCompiler-style dependency DAG, diffusion-specific P-ReAct and CID-style asynchronous fact projection. Reported speedups across these papers are benchmark-specific and not directly comparable.
+- Candidate direction: barriered asynchronous execution DAG; dispatch only validated read-only ToolIntent spans, continue source-independent denoising during tool latency, and integrate observations at explicit synchronization boundaries. Evaluate CID-style localized thought-state revision only after the simpler P-ReAct/DAG baseline.
+- Reuse existing P0 action protocol / Host Action Gateway, TaskTree, VerifiedToolTraceStore, MemoryWorkbench and ResourceBudget/ResourceGovernor. Do not create another workflow lifecycle, evidence store, cache manager or permission system.
+- **Ordering:** low-load literature/source audit may proceed in parallel. The project-wide critical path remains P0 protocol-capable action boundary → P0.5 peer-slot foundation → P1 common data/reproducibility gate. Any runtime prototype starts read-only and remains separate from the active path; agentic SFT/RL waits for P1. Tool execution stays disabled until its existing P0 gate is accepted.
+- **Status:** research plan only. No model, checkpoint, active runtime, tool permission or execution behavior changed.
