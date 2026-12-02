@@ -2,6 +2,9 @@
 
 # DC-M01 Active Path / Experimental Boundary
 
+
+> **Latest roadmap alignment (2026-12-02):** current candidate route and supersession decisions are in `docs/2026-11-13_master-implementation-plan.md` §23 and `docs/2026-12-02_unified-learning-and-runtime-roadmap.md`. This operational inventory does not imply those candidates are active: BSQ/LGQ/LFQ and model-controlled r (default 16), frozen NCM hierarchy, terminal/sufficiency reuse audit, Fast BLT / fixed BLT-S k=16, GraphPlan + LLMCompiler + P-ReAct and the post-reasoning write barrier remain scheduled/research-only. Current active provider/checkpoint and P0/P0.5/P1 status below are not changed by that roadmap.
+
 **Identity:** DC-M is the formal AI/system name; DC-M01 is this project/repository identifier. `TinyCharGRU` names the current small GRU implementation and its checkpoint lineage only. Do not present it as the formal DC-M name or as the completed final architecture.
 
 Status: runtime-path inventory refreshed 2026-11-10; architecture priority clarified 2026-11-13. `configs/runtime.json` currently selects `qwen35-memory` as the external resident-provider route, while `tinychargru` remains registered as the native provider/fallback. This records configuration/provider wiring, not proof that the Qwen process is currently running or can freshly start with the present missing mmproj file.
