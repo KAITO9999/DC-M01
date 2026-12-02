@@ -23,6 +23,7 @@
 15. `docs/2026-11-29_integrated-runtime-reasoning-architecture.md`: Burn × StarPU/DARTS × Effective Neuron、H-Net × Mamba-3 × NCM/RQ-MoE、LRT/DiffuPlan/CID、labelled snapshot retrieval、計算/コード委託の横断統合設計。既存phase gateと責務所有権は変更しない。
 16. `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md`: H-NetのEncoder/Main/Decoderを一つの機能グラフとして扱うNCM統合と残差経路の生成安全性。
 17. `docs/2026-11-29_burn-first-native-execution-plan.md`: StarPU比較を前提にせず、Burn CPU基盤→Native演算→共有GRU→device backendを段階構築する先行実行計画。
+18. `docs/2026-12-02_unified-learning-and-runtime-roadmap.md`: BSQ/LGQ/LFQ text transfer, model-controlled r policy, frozen NCM hierarchy, terminal prediction reuse, Fast BLT/BLT-S k=16, GraphPlan + LLMCompiler + P-ReAct, write barrier and candidate learning-source registry. This is the current integrated route detail; current decisions are mirrored in this master plan.
 
 古い予定表・監査スナップショットは、固有の根拠・判断履歴を持つ場合は削除せず「履歴/置換済み」と明示する。現行の判断は正本から参照し、古い内容が実行順や現在状態を上書きしないようにする。
 
@@ -941,3 +942,74 @@ Detailed architecture and stepwise acceptance procedure: `docs/2026-11-29_unifie
 The current queue's first incomplete gate remains P0 protocol-capable action boundary. Create a separate candidate lineage with required structured-output vocabulary, strict schema/fail-closed tests and pending approval trace; do not mutate current checkpoints or enable execution. After P0 acceptance, implement P0.5 peer-slot foundation, then complete P1 common data/reproducibility gate. SI-0 may proceed in parallel as a low-load source/ownership audit. H-Net composition and Burn/StarPU implementation are not the next task.
 
 This is a schedule/design update only. It does not mean any gate, model, runtime, training run or benchmark is complete.
+
+---
+
+## 23. 2026-12-02 統合学習・表現・推論実行ロードマップ（最新正本更新）
+
+**詳細手順:** `docs/2026-12-02_unified-learning-and-runtime-roadmap.md`。本節は本書の唯一の全体順序・依存ゲートを維持したまま、2026-12-02時点の新しい採否判断を正本へ反映する。これ以前の予定表・個別研究文書に異なる候補や順序が残る場合は、本節と詳細ロードマップを優先し、古い記述は履歴/比較基準として扱う。
+
+### 23.1 表現量子化候補: BSQ / LGQ / LFQ
+
+- P1-NCMのcanonical Residual-VQ baselineを保持し、BSQ / LGQ / LFQを独立したtext-latent quantizer候補として追加する。
+- 画像向けの公開結果は候補選定の根拠に限る。画像encoder/decoder重みの移植成功や、少量再学習でのtext品質回復が公開研究で確立したとは扱わない。quantizer moduleの移植とmodality-specific encoder/projection/decoderの適応を分けて検証する。
+- 比較はquantizer-only transplant → light adaptation → strong retraining → from-scratchの各条件を分離し、同一text data/model/compute/holdoutで評価する。
+- 評価はtext reconstructionだけでなく、semantic/detail retention、UTF-8/Unicode、code/math correctness、NCM downstream quality、per-bit/per-level utilization、effective rank、latency、memory、training costを含める。
+- 画像domainの参考: BSQ (ICLR 2025) https://arxiv.org/abs/2406.07548 ; LFQ/MAGVIT-v2 https://arxiv.org/abs/2310.05737 ; LGQ https://arxiv.org/abs/2602.16086 。画像rFID/throughputをtext性能へ外挿しない。
+
+### 23.2 モデル制御compression ratio r
+
+- **default r=16**。対応可能な複数のr値で学習し、モデルが要求/task/品質/資源条件に応じて対応済みrから選択できるpolicyを学習する。
+- rの候補値集合はcodec feasibilityとmatched testsで決め、未検証の固定リストを先に規定しない。
+- r選択はNCM hierarchy depth/level countとは独立した制御軸とする。rはencode開始前または明示segment境界で選択し、途中変更はrepresentation metadataとstate transitionが定義された場合のみ許す。
+- selectorが無い・不確実・unsupported・OODの場合はr=16へfallbackする。学習はverified quality/resource outcomesに基づき、token reductionだけを成功報酬にしない。
+
+### 23.3 NCM hierarchy固定と終端予測の再利用
+
+- NCM hierarchyの候補をmatched quality/costで比較し、最適値を選択後にconfigurationをfreezeする。初期runtimeではhierarchy depth/level countをrequestごとに可変にしない。
+- NCMの固定hierarchyとr selectorは別軸であり、混同しない。
+- NCM公式説明のcoarse-to-fine生成は各levelにつきforward evaluationを行うもので、一般的なinput-dependent early-exit controllerが標準搭載されているとは確認できない。
+- プロジェクト内の既存終端/十分性予測経路をsource auditし、EOS予測・推論終了予測・追加refinement不要判定のどれかを特定する。EOS headをそのままhierarchy sufficiency predictorとして流用しない。
+- 互換性があればenvironment fallbackと接続し、uncertain/OOD/quality failure時は固定depthへfallbackする。full-depth oracleに対するfalse early-exit、missed improvement、compute saved、tail latencyを測る。
+
+### 23.4 Fast BLT / BLT-S
+
+- Fast Byte Latent Transformerを外部比較候補として追加し、最初のBLT-S実験は**固定k=16**とする。
+- 初回評価ではBLT-S k設定・draft/verification policyをfreezeし、model-controlled kやadaptive speculation depthを同時導入しない。
+- BLT-Sはlocal decoderでpatch boundaryを越えてdraftし、full BLTでverifyする。greedy decodingでは標準BLT ARと同じ出力を保証する設計。論文ではtask/model別にmemory-bandwidth削減とacceptance rateのtrade-offが報告される。
+- BLT-Sは外部byte-level実行候補であり、NCMやNative shared-GRUを自動置換しない。比較はquality・latency・memory bandwidth・rollback・long-contextを揃える。
+- Paper: https://arxiv.org/abs/2605.08044
+
+### 23.5 計画・ツール実行: GraphPlan + LLMCompiler + P-ReAct
+
+- GraphPlanを計算器、read-only retrieval/search/file inspection、task dependency、plan、notes/evidence、verification、deferred writesを含む統一plan representationとして採用する。
+- LLMCompilerのplanner/task-fetcher/asynchronous parallel executor mechanicsをGraphPlanのexecutorへ移植する。別workflow managerは作らずTaskTree/既存task lifecycleと所有権を整理する。
+- rollback/revisionはimmutable revision IDとparent IDを持つversioned tree lineageで表現する。GraphPlan自体はDAG/graphとして保持し、node attempt/evidenceを消さずにrevision treeからrollback/replanする。
+- 拡散型のearly dispatchはP-ReActを採用する。standalone serial ReActは実装予定から除去し、必要時のみbenchmark baselineとして残す。
+- 内部推論中に許可するのは計算・read-only search/retrieval・file inspection・status checks等。file/Git/dataset/checkpoint/runtime等のwrite/mutation toolはhost barrierでblockedとし、plan完了後のcommit boundaryでschema/permission/dependency/budget/approvalを検証してから別phaseとして実行する。
+- tool resultはactive denoising token arrayへ直接追記せず、同期境界またはtyped Fact/evidence channelで統合する。
+- GraphPlan reference (2026 preprint): https://ssrn.com/abstract=6502119 ; LLMCompiler: https://proceedings.mlr.press/v235/kim24y.html ; P-ReAct: https://arxiv.org/abs/2602.07035
+
+### 23.6 学習データ候補の登録
+
+以下をP1 data provenance/license audit対象へ追加する。リンク登録は採用許可を意味しない。DeepSeek/amenokaku等のmixed licenseはrow/source単位でfilterし、upstream terms・redistribution・commercial useを確認する。NCM datasetsはevaluation assetを含むためholdout contaminationを防ぐ。
+
+- https://huggingface.co/datasets/trjxter/DeepSeek-V4-Flash-0731-Teacher-Distillation-40513x/blob/main/LICENSES.md?code=true
+- https://huggingface.co/datasets/Phonsiri/Qwen3.5-Distillation-Dataset/blame/5790602a3778daf547cf15c63ff2846aa907fb79/README.md#1
+- https://huggingface.co/datasets/hazyresearch/ncm-datasets
+- https://huggingface.co/datasets/HachiML/alpaca_jp_math
+- https://openhumanitiesdata.metajnl.com/
+- https://huggingface.co/datasets/globis-university/aozorabunko-clean
+- https://huggingface.co/datasets/kunishou/amenokaku-code-instruct
+
+### 23.7 統合手順
+
+1. P0 action boundary/write barrier → P0.5 peer-slot → P1 common data/provenance/holdout/resume/restore gateを維持する。
+2. P1でcanonical NCM residual-VQ baselineとBSQ/LGQ/LFQ text transferを比較し、複数rを学習する。
+3. NCM hierarchyをmatched evaluationで選択しfreezeする。
+4. frozen codec/hierarchy上でshared-GRU generatorとr selectorを学習・評価し、終端/十分性予測はsource audit後に別ablationで接続する。
+5. Fast BLT / BLT-S k=16を凍結条件で比較する。H-Net/BLT/NCMの合成は独立ablationとする。
+6. GraphPlan + LLMCompiler executor + P-ReAct + revision tree + post-reasoning write phaseを、既存TaskTree/VerifiedToolTraceStore/ResourceBudget/Host Gatewayへ統合する。
+7. P2–P7は既存のmaster dependency gatesに従い、品質・resource・restore・rollbackを通過した部品だけを昇格する。
+
+**Status:** 正本・予定表の更新のみ。quantizer、r-selector、NCM hierarchy、BLT-S、GraphPlan executor、P-ReAct、モデル重み、checkpoint、active runtime、学習処理は変更・有効化していない。
