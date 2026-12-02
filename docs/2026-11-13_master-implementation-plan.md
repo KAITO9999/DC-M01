@@ -985,7 +985,7 @@ This is a schedule/design update only. It does not mean any gate, model, runtime
 - GraphPlanを計算器、read-only retrieval/search/file inspection、task dependency、plan、notes/evidence、verification、deferred writesを含む統一plan representationとして採用する。
 - LLMCompilerのplanner/task-fetcher/asynchronous parallel executor mechanicsをGraphPlanのexecutorへ移植する。別workflow managerは作らずTaskTree/既存task lifecycleと所有権を整理する。
 - rollback/revisionはimmutable revision IDとparent IDを持つversioned tree lineageで表現する。GraphPlan自体はDAG/graphとして保持し、node attempt/evidenceを消さずにrevision treeからrollback/replanする。
-- 拡散型のearly dispatchはP-ReActを採用する。standalone serial ReActは実装予定から除去し、必要時のみbenchmark baselineとして残す。
+- 拡散型のearly dispatchはP-ReActを採用する。standalone serial ReActは実装予定から除去し、必要時のみbenchmark baselineとして残す。CIDは研究参照のみとし、GraphPlan + LLMCompiler + P-ReActを測定した後に具体的な不足が確認された場合だけ再検討する。
 - 内部推論中に許可するのは計算・read-only search/retrieval・file inspection・status checks等。file/Git/dataset/checkpoint/runtime等のwrite/mutation toolはhost barrierでblockedとし、plan完了後のcommit boundaryでschema/permission/dependency/budget/approvalを検証してから別phaseとして実行する。
 - tool resultはactive denoising token arrayへ直接追記せず、同期境界またはtyped Fact/evidence channelで統合する。
 - GraphPlan reference (2026 preprint): https://ssrn.com/abstract=6502119 ; LLMCompiler: https://proceedings.mlr.press/v235/kim24y.html ; P-ReAct: https://arxiv.org/abs/2602.07035
