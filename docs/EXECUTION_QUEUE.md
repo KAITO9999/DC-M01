@@ -244,7 +244,9 @@ Notebook/Timer/snapshot usage learning can follow their API stabilization and do
 The required minimum is two **unassigned idle slots**, in addition to any active slots. It is not satisfied by counting active slots as ready capacity. If resources cannot preserve that idle floor, host admission control pauses new assignments and drains safely. The master plan §19–20 is authoritative for the target architecture and build/learning sequence.
 
 
-## 2026-11-29 CID / editable-reasoning research addition (PLAN ONLY)
+## 2026-11-29 CID / editable-reasoning research addition (HISTORICAL RESEARCH; SUPERSEDED AS PRIMARY ROUTE)
+
+> Superseded on 2026-12-02: CID/AP-MDM is not the current primary tool-execution route. Use GraphPlan + LLMCompiler mechanics + P-ReAct as recorded in the latest master-plan §23 and unified roadmap. This historical section is retained for research provenance only; do not treat it as an active implementation instruction.
 
 - Add **Continuous Interaction Diffusion (CID)** as a research candidate for thought-time asynchronous tool access. CID's proposed Typed Cognitive Tensor separates Fact / Thought / Display channels and supports tool-intent detection, asynchronous tool execution while internal reasoning continues, and evidence-linked integration of returned facts. Treat the paper's architecture as a research reference, not a verified speedup or production-ready implementation.
 - Position CID beside the existing Tool/Action boundary, MemoryWorkbench evidence, TaskTree planning, VerifiedToolTraceStore and ResourceBudget/ResourceState. Reuse those existing ownership and provenance mechanisms; do not create a second workflow lifecycle, evidence store, or permission system.
