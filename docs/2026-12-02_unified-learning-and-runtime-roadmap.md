@@ -187,6 +187,7 @@ GraphPlan is a directed graph, not necessarily a tree. To make rollback and revi
 
 - Use **P-ReAct** as the diffusion-aware early-dispatch pattern: dispatch a validated tool-call span while source-independent denoising continues.
 - Remove standalone serial ReAct as an implementation/schedule target. It may remain a benchmark baseline only where needed to quantify the benefit.
+- CID remains a research reference only; it is not the primary scheduled tool-runtime architecture in this route. Revisit only if P-ReAct + GraphPlan/DAG measurements show a concrete state-integration bottleneck.
 - A tool call may dispatch only after the action span passes strict schema and argument validation.
 - Tool results must not be inserted into an actively denoising token array. Integrate observations at explicit synchronization boundaries or through a separate typed Fact/evidence channel.
 - Maintain request IDs, model-state generation IDs, freshness, deduplication and stale-result rejection.
