@@ -28,15 +28,25 @@ Provisional composition: DGE determines *when* to evict; R-KV can determine *whi
 
 DCKV's prompt-KV codec does not automatically encode Mamba-3 recurrent state, H-Net boundaries, NCM codebooks or TaskTree state. Those require explicit typed state records and versioned adapters.
 
-## 3. Dynamic execution and resource placement
+## 3. DiffuPlan, TaskTree and dynamic execution
+
+DiffuPlan is the intended paper reference, not the unrelated Differentiable Planning Library named DiffPlan. Its core is an editable plan state: later evidence can rewrite affected earlier spans while preserving unaffected content. The DC-M adaptation should keep:
+- DiffuPlan editable plan/canvas state and local edit masks;
+- TaskTree's canonical task IDs, dependency edges, lifecycle and execution status;
+- a validation/commit adapter that maps accepted plan edits to TaskTree revisions, invalidating only affected descendants;
+- evidence provenance and state-version checks so stale edits cannot overwrite newer observations.
+
+Do not make DiffuPlan and TaskTree competing task managers. DiffuPlan decides *which plan region to revise*; TaskTree remains authoritative for *what tasks exist and what has executed*.
+
+## 4. Dynamic execution and resource placement
 
 - **StarPU/DARTS:** candidate runtime for dynamic coarse-grained task/data assignment across eligible CPU/GPU/NPU workers. Candidate work units include chunk groups, NCM levels, multimodal subgraphs and memory batches—not individual tokens or neurons.
 - **TaskTree:** remains the canonical workflow/task dependency and lifecycle structure.
-- **DiffPlan:** proposes targeted plan/state revisions and identifies affected dependency regions; it must not overwrite TaskTree's canonical lifecycle directly. Apply revisions through validated TaskTree updates.
+- **DiffuPlan:** maintains an editable planning state and reconstructs only affected plan spans when later evidence changes an earlier assumption. Treat it as the model-side editable planning representation; commit accepted edits into TaskTree through validation rather than letting the diffusion state bypass TaskTree's canonical lifecycle. The paper's shared block-diffusion model uses block-causal Action Mode and full-canvas Edit Mode.
 - **ResourceGovernor / ResourceBudgetVector:** retain hard ceilings, admission, telemetry confidence and fallback authority.
 - **PlacementLedger / ResidentMemoryStore:** retain canonical identity and physical placement ownership. External scheduler handles are temporary mappings only.
 
-## 4. Static World and Dynamic World
+## 5. Static World and Dynamic World
 
 ### Static World
 Versioned, integrity-checked, relatively persistent information:
@@ -54,7 +64,7 @@ Live, mutable execution state and the routes that operate on it:
 
 The Dynamic World view must distinguish **resource inventory**, **current placement**, **available execution route**, and **observed utilization**. A device being present does not mean a compatible execution route is available. A buffer being mapped does not mean its contents are current. Static snapshots are restored into Dynamic World only after schema/model/topology identity and integrity checks pass.
 
-## 5. Execution backend decision: PyTorch + NumPy baseline; Burn conditional
+## 6. Execution backend decision: PyTorch + NumPy baseline; Burn conditional
 
 The inspected repository contains PyTorch model execution and a Torch-free NumPy inference path, but no Burn execution implementation or DC-M-specific Burn-vs-PyTorch/NumPy end-to-end benchmark.
 
@@ -65,7 +75,7 @@ Therefore:
 - Adoption requires matched end-to-end latency (p50/p95/p99), throughput, transfer/sync/allocation costs, memory, state/checkpoint parity, sustained device behavior and maintenance/build cost.
 - If PyTorch + NumPy is sufficient or Burn does not win end-to-end, do not add the Burn runtime.
 
-## 6. Upstream reference code inventory
+## 7. Upstream reference code inventory
 
 Both upstream implementations use MIT licenses.
 
@@ -83,7 +93,7 @@ Important dependency constraint:
 
 The code size is manageable for a focused source integration. It does not justify importing every training/evaluation utility or every upstream dependency into the active runtime. Keep paper-faithful reference code isolated and trim only after call-site and test ownership are mapped.
 
-## 7. Conservative legacy trimming rules
+## 8. Conservative legacy trimming rules
 
 Current known legacy components:
 - `src/ai/native/hnet_lite.py` — 16,123 bytes; H-Net-inspired GRU experiment, not upstream H-Net.
@@ -99,14 +109,14 @@ Do not delete these solely by name. Before removal:
 
 The existing `NCMInferencePath` is explicitly a heuristic adapter, and `HNetLite` is an H-Net-inspired experiment. Neither is to be presented as the actual NCM/H-Net implementation.
 
-## 8. Implementation order
+## 9. Implementation order
 
 1. Map active Qwen and Native call paths, state ownership and existing cache/snapshot formats.
 2. Place the paper-faithful NCM/H-Net reference modules in an isolated research package with upstream attribution and optional dependencies.
 3. Define the shared representation/boundary contract for H-Net → NCM → H-Net.
 4. Define Mamba-3 state management and the Block-wise DLM comparison without changing the active provider.
 5. Integrate DCKV, R-KV and DGE as separate, testable cache stages; first verify compatibility with the actual KV owner.
-6. Define Static World / Dynamic World typed records and connect DiffPlan proposals to TaskTree revisions.
+6. Define Static World / Dynamic World typed records and connect DiffuPlan's editable state to validated TaskTree revisions.
 7. Add StarPU/DARTS only at coarse-grained scheduling boundaries after a measurable scheduling/data-locality bottleneck is identified.
 8. Trim old implementations only after call graph, tests and rollback references prove they are unused or safely adapted.
 
