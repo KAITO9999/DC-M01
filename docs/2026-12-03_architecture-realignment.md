@@ -1,0 +1,113 @@
+# DC-M architecture realignment — 2026-12-03
+
+> Status: architecture direction / implementation audit baseline. This document supersedes conflicting Burn-first statements in older plans. It does not change the active provider, checkpoint, model weights or runtime.
+
+## 1. Target architecture
+
+The current target is a connected sequence and state system:
+
+`H-Net → NCM → H-Net`
+
+- **H-Net input stage:** dynamic chunking and hierarchical encoding of the observed sequence.
+- **NCM middle stage:** learned multiscale residual-code representation and coarse-to-fine generation. The paper-faithful reference retains same-level parallel position prediction.
+- **H-Net output stage:** decode/dechunk generated representations back to the output sequence. The decoder must not receive target/future encoder residuals unavailable at generation time.
+- **Mamba-3:** model-side state/sequence management backbone candidate. It governs logical sequence-state evolution; it does not own physical device truth, OS resource limits or worker scheduling.
+- **Block-wise DLM:** a separately evaluated generation/execution mode. Its block-level bidirectional/parallel semantics must be preserved and compared against NCM's level-wise parallelism rather than being treated as a synonym for NCM.
+
+H-Net chunk hierarchy and NCM residual-code levels remain separate axes. Their alignment, nesting or independent operation must be measured; do not assume that stacking both hierarchies improves quality or efficiency.
+
+## 2. KV state: DCKV + R-KV + DGE
+
+The mechanisms have distinct responsibilities and must not be collapsed into one cache algorithm:
+
+- **DCKV — Learned Transform Coding of the Prompt KV Cache in Hybrid Language Models:** learned transform/quantization/entropy coding for compact KV persistence or movement. Treat its reported results as paper-specific; verify compatibility with DC-M's layer types, model, precision and restore path.
+- **R-KV — Redundancy-aware KV Cache Compression for Reasoning Models:** decoding-time selection balancing attention importance and key-vector redundancy, with a bounded cache plus a buffer for new tokens.
+- **DGE — Draft-Guided Eviction:** delay eviction until a short draft trajectory (the cited paper's default analysis uses the first two answer tokens) exists, then apply an eviction policy using trajectory information. DGE changes eviction timing, not the underlying selection score.
+
+Provisional composition: DGE determines *when* to evict; R-KV can determine *which* entries to retain; DCKV can encode/decode the retained KV snapshot. This is a compatibility hypothesis, not an established combined result. Validate ordering, error accumulation, restore equivalence and end-to-end latency before enabling the stack.
+
+DCKV's prompt-KV codec does not automatically encode Mamba-3 recurrent state, H-Net boundaries, NCM codebooks or TaskTree state. Those require explicit typed state records and versioned adapters.
+
+## 3. Dynamic execution and resource placement
+
+- **StarPU/DARTS:** candidate runtime for dynamic coarse-grained task/data assignment across eligible CPU/GPU/NPU workers. Candidate work units include chunk groups, NCM levels, multimodal subgraphs and memory batches—not individual tokens or neurons.
+- **TaskTree:** remains the canonical workflow/task dependency and lifecycle structure.
+- **DiffPlan:** proposes targeted plan/state revisions and identifies affected dependency regions; it must not overwrite TaskTree's canonical lifecycle directly. Apply revisions through validated TaskTree updates.
+- **ResourceGovernor / ResourceBudgetVector:** retain hard ceilings, admission, telemetry confidence and fallback authority.
+- **PlacementLedger / ResidentMemoryStore:** retain canonical identity and physical placement ownership. External scheduler handles are temporary mappings only.
+
+## 4. Static World and Dynamic World
+
+### Static World
+Versioned, integrity-checked, relatively persistent information:
+- snapshots and serialized model/runtime state;
+- memos, knowledge records and evidence;
+- NCM codebooks/tokenizer metadata and H-Net boundary/representation metadata;
+- manifests, lineage, schema versions and rollback references.
+
+### Dynamic World
+Live, mutable execution state and the routes that operate on it:
+- RAM, VRAM and NPU-resident buffers;
+- active model/recurrent state, temporary KV and activation buffers;
+- CPU/GPU/NPU workers, queues, transfer paths, synchronization and runtime availability;
+- physical placement, residency, dirty ranges, versions and execution telemetry.
+
+The Dynamic World view must distinguish **resource inventory**, **current placement**, **available execution route**, and **observed utilization**. A device being present does not mean a compatible execution route is available. A buffer being mapped does not mean its contents are current. Static snapshots are restored into Dynamic World only after schema/model/topology identity and integrity checks pass.
+
+## 5. Execution backend decision: PyTorch + NumPy baseline; Burn conditional
+
+The inspected repository contains PyTorch model execution and a Torch-free NumPy inference path, but no Burn execution implementation or DC-M-specific Burn-vs-PyTorch/NumPy end-to-end benchmark.
+
+Therefore:
+- PyTorch + NumPy remains the baseline.
+- Burn is an optional candidate, not the default and not a prerequisite for StarPU/DARTS.
+- Consider Burn only for a concrete hotspot where Rust-side execution can avoid repeated cross-language calls and data conversion.
+- Adoption requires matched end-to-end latency (p50/p95/p99), throughput, transfer/sync/allocation costs, memory, state/checkpoint parity, sustained device behavior and maintenance/build cost.
+- If PyTorch + NumPy is sufficient or Burn does not win end-to-end, do not add the Burn runtime.
+
+## 6. Upstream reference code inventory
+
+Both upstream implementations use MIT licenses.
+
+| Reference | Upstream repository | Code/config/test footprint observed |
+|---|---|---:|
+| NCM | https://github.com/HazyResearch/ncm | approximately 241 KB |
+| H-Net | https://github.com/goombalab/hnet | approximately 103 KB |
+
+The figures are source/config/test files, not model weights or datasets. NCM's model core includes the next-concept generator, residual quantization and VQ-VAE components. H-Net's core includes the hierarchy, routing/dynamic chunking and sequence modules.
+
+Important dependency constraint:
+- NCM uses PyTorch, NumPy, Hydra/OmegaConf and Transformers-related tooling.
+- Official H-Net pins a Mamba-SSM source revision and depends on Triton, FlashAttention, causal-conv1d, einops and optree. Its upstream sequence stack is not a drop-in Android/Termux implementation.
+- The upstream H-Net uses Mamba-2-related components; a Mamba-3-based DC-M adaptation must be labelled as an adaptation, not as unmodified paper-faithful H-Net.
+
+The code size is manageable for a focused source integration. It does not justify importing every training/evaluation utility or every upstream dependency into the active runtime. Keep paper-faithful reference code isolated and trim only after call-site and test ownership are mapped.
+
+## 7. Conservative legacy trimming rules
+
+Current known legacy components:
+- `src/ai/native/hnet_lite.py` — 16,123 bytes; H-Net-inspired GRU experiment, not upstream H-Net.
+- `src/ai/duplex_inference.py:NCMInferencePath` — 14,530-byte containing module; heuristic prompt refinement, not paper NCM.
+- `scripts/train_hnet_lite.py` and `tests/test_hnet_lite*.py` — separate training/test path.
+
+Do not delete these solely by name. Before removal:
+1. enumerate imports/call sites and distinguish active runtime, experiments, tests and documentation;
+2. preserve a compatibility adapter only where a live caller requires it;
+3. move obsolete behavior behind an explicitly named legacy/experimental module;
+4. replace tests with paper-faithful mechanism tests and integration-boundary tests;
+5. remove duplicate code only after test coverage and rollback references are updated.
+
+The existing `NCMInferencePath` is explicitly a heuristic adapter, and `HNetLite` is an H-Net-inspired experiment. Neither is to be presented as the actual NCM/H-Net implementation.
+
+## 8. Implementation order
+
+1. Map active Qwen and Native call paths, state ownership and existing cache/snapshot formats.
+2. Place the paper-faithful NCM/H-Net reference modules in an isolated research package with upstream attribution and optional dependencies.
+3. Define the shared representation/boundary contract for H-Net → NCM → H-Net.
+4. Define Mamba-3 state management and the Block-wise DLM comparison without changing the active provider.
+5. Integrate DCKV, R-KV and DGE as separate, testable cache stages; first verify compatibility with the actual KV owner.
+6. Define Static World / Dynamic World typed records and connect DiffPlan proposals to TaskTree revisions.
+7. Add StarPU/DARTS only at coarse-grained scheduling boundaries after a measurable scheduling/data-locality bottleneck is identified.
+8. Trim old implementations only after call graph, tests and rollback references prove they are unused or safely adapted.
+
+No active runtime, checkpoint, training corpus, provider or default execution route is changed by this document.
