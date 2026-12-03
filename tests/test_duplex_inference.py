@@ -4,12 +4,15 @@ import unittest
 
 import torch
 
-from src.ai.duplex_inference import DuplexTaskManager, LegacyNCMRefinementPath
+from src.ai.duplex_inference import DuplexTaskManager, LegacyNCMRefinementPath, NCMInferencePath
 from src.ai.native.latent_experts import LatentExpertPool
 from src.ai.native.model import CharTokenizer, TinyCharGRU
 
 
 class DuplexInferenceTests(unittest.TestCase):
+    def test_legacy_ncm_name_remains_a_compatibility_alias(self):
+        self.assertIs(NCMInferencePath, LegacyNCMRefinementPath)
+
     def test_ncm_path_uses_single_pass_for_simple_requests(self):
         plan = LegacyNCMRefinementPath().plan("What time is it?")
         self.assertEqual(plan["mode"], "single_pass")
