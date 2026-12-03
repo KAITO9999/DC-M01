@@ -14,7 +14,7 @@ import torch
 from torch import nn
 
 from src.adaptive_core import KVStateCache
-from src.ai.duplex_inference import NCMInferencePath
+from src.ai.duplex_inference import LegacyNCMRefinementPath
 from src.ai.native.attention import (
     blockwise_scaled_dot_product_attention,
     dense_scaled_dot_product_attention,
@@ -861,7 +861,7 @@ class TinyCharGRU(nn.Module):
         state_cache: KVStateCache | None = None,
     ) -> dict[str, object]:
         """Run difficulty-gated coarse-to-fine refinement with the shared GRU."""
-        planner = NCMInferencePath()
+        planner = LegacyNCMRefinementPath()
         plan = planner.plan(
             prompt, context_count=len(structural_inputs), background_count=len(detail_inputs)
         )
