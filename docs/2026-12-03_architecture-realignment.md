@@ -99,7 +99,7 @@ Important dependency constraint:
 - Official H-Net pins a Mamba-SSM source revision and depends on Triton, FlashAttention, causal-conv1d, einops and optree. Its upstream sequence stack is not a drop-in Android/Termux implementation.
 - The upstream H-Net uses Mamba-2-related components; a Mamba-3-based DC-M adaptation must be labelled as an adaptation, not as unmodified paper-faithful H-Net.
 
-The code size is manageable for a focused source integration. A selected upstream core subset is now vendored under `third_party/research_refs/` (NCM: 14 files / 122,961 bytes; H-Net: 16 files / 91,168 bytes, including README/license/dependency metadata). It does not include weights, datasets or every upstream training/evaluation utility. No optional dependency was installed and no reference module is imported by the active runtime.
+The code size is manageable for a focused source integration. A selected upstream core subset is now vendored under `third_party/research_refs/` (NCM: 15 files / 124,144 bytes; H-Net: 16 files / 91,168 bytes, including README/license/dependency metadata). It does not include weights, datasets or every upstream training/evaluation utility. No optional dependency was installed and no reference module is imported by the active runtime.
 
 ## 8. Conservative legacy trimming rules
 
