@@ -1,3 +1,5 @@
+> **Current authority (2026-12-03):** use `docs/2026-11-13_master-implementation-plan.md` §§22–25 and `docs/2026-12-02_unified-learning-and-runtime-roadmap.md` §10. The 2026-11-29 Burn-first queue block below is historical/superseded. TaskTree-canonical and final shared-GRU assumptions in older queue entries are also superseded: GraphPlan is the target workflow authority; GRU is prototype-only. Do not treat stale queue wording as current implementation instruction.
+
 # DC-M01 execution queue
 
 ## 2026-11-29 Burn-first execution order (PLAN ONLY; supersedes earlier Burn/StarPU ordering)
