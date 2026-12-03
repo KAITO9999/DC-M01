@@ -131,50 +131,64 @@ Importance axesは個別保持し、低頻度だけでS/AをC/Dへ降格しな�
 - 永続snapshotの統合・alias・圧縮でcanonical IDを再利用しない。参照更新/rollback計画と旧ID→new ID mapを保存する。
 - P3 full state bridge前はrequest/run-local ephemeral cacheから始める。persistent restoreはP3 snapshot manifest / restart / rollback gate後。
 
-## 5. Effective Neuron activation/placement × Burn (StarPU/DARTS deferred)
+## 5. Effective Neuron activation / placement × StarPU-DARTS (Burn is conditional)
 
-### 5.1 部分決定論的な動的割当
+### 5.1 Partially deterministic dynamic allocation
 
 **Deterministic control plane**
-- logical neuron IDs、topology/schema fingerprint、canonical state owner、generation/version、dirty range。
-- Host hard ceilings、permission、device availability、ResourceBudget、memory safety、fallback条件。
-- stable tie-break、seed、state preconditions、採択したlogical planの再現可能な記録。
-- state restore / rollback transactionとintegrity。
+- logical neuron IDs, topology/schema fingerprint, canonical state owner, generation/version and dirty ranges.
+- Host hard ceilings, permissions, device availability, ResourceBudget, memory safety and fallback conditions.
+- stable tie-breaks, seed, state preconditions and replayable records of the accepted logical plan.
+- state restore / rollback transaction and integrity.
 
 **Adaptive execution plane**
-- 入力・task・uncertaintyに応じたactive neuron/group/frontierの選択。
-- 適格なdevice/workerの範囲内でのcoarse task placement、task unlock順、prefetch/transfer overlap、future-use-aware eviction。
-- event/sparse executionとdense fallbackの選択、batch/granularity、pause/defer。
-- model proposalとruntime observationに応じたsoft budgetの範囲内の再配分。
+- active neuron/group/frontier selection based on input, task and uncertainty.
+- coarse task placement among eligible devices/workers, task unlock order, prefetch/transfer overlap and future-use-aware eviction.
+- event/sparse execution versus dense fallback, batch/granularity and pause/defer.
+- soft-budget reallocation based on model proposals and runtime observations.
 
-「決定論的」は固定配置を意味しない。固定seed・同一state・同一policy/telemetry fixtureに対して論理的なactivation/placement proposalと選択理由をreplay可能にする。OS schedulerや並行workerの実時間順序まで常にbitwise再現できるとは仮定しない。
+Deterministic does not mean fixed placement. Given the same seed, state, policy and telemetry fixture, logical activation/placement proposals and their reasons should be replayable. Do not assume bitwise reproducibility of OS scheduling or concurrent worker timing.
 
-### 5.2 BurnとStarPU/DARTSの担当
+### 5.2 Execution responsibilities
 
-- **Burn:** DC-Mの先行構築対象。tensor/kernel execution、CPU/GPU等のbackend、Rust native inferenceを担当する。まずCPU substrateと安定したNative operationを構築し、GRU hidden-state step/checkpoint adapterはP3 state contract後に接続する。BurnのDevice選択を上位model policyへ露出しない。QATはtarget versionで実装・検証されるまで未対応扱いを維持する。
-- **Effective Neuron:** logical state / topology / activation planの正本。選択されたneuron groupやsubgraphをBurn側のoperationへ投影し、実行結果をstate versionへ反映する。
-- **StarPU/DARTS:** optional deferred task/data scheduling layer。Burnと比較する対象ではなく、Burnの構築・利用に必須でもない。後日coarse task scheduling/data localityの実測ボトルネックが残った場合だけ検討する。
+- **PyTorch + NumPy:** current primary implementation baseline for model/tensor operations and CPU-side state/data handling. Keep this as the correctness and latency reference unless a measured replacement proves better end-to-end behavior.
+- **Mamba-3:** model-side recurrent/sequence-state backbone and logical state evolution candidate. It does not own physical RAM/VRAM/NPU truth, OS resource limits or device placement.
+- **StarPU/DARTS:** dynamic coarse task/data scheduling candidate. It may map independent chunks, NCM levels, multimodal subgraphs and memory batches onto eligible workers/devices; it must not become a per-token/per-neuron dispatcher.
+- **Burn:** optional Rust tensor/kernel executor candidate only. It is not the default path and no Burn-first migration is authorized. Evaluate only when a concrete operation can remain within a low-overhead Rust boundary and can be compared against the existing PyTorch/NumPy implementation.
+- **Effective Neuron:** canonical logical neuron IDs, topology, activation state and versioned activation proposals.
+- **ResourceGovernor / ResourceBudgetVector:** canonical host limits, admission, telemetry confidence and fallback.
+- **PlacementLedger / ResidentMemoryStore:** canonical identity and ownership of resident state and physical placement.
+- **TaskTree:** canonical workflow/task lifecycle and dependency state.
 
-Python execution pathは移行中のcorrectness oracle/fallbackとして維持し、componentごとにBurnへ移行する。Burn Vulkan/wgpuの実device interop、transfer/syncの所有権は独立したcompatibility gateを通す。
+No execution backend or scheduler may create a competing resource governor, canonical state store, cache manager, placement ledger or task lifecycle.
 
-### 5.3 粒度・実行制約
+### 5.3 Burn adoption gate
 
-- 1 neuron単位・1 token単位のStarPU task化は初期候補から除外する。GRUの逐次hidden-state依存を保持し、十分に大きなneuron group、NCM level、multimodal subgraph、embedding/memory batchをcodelet候補にする。
-- DARTS worker placementはResourceBudgetで許されたworker/device/domain内だけに限定する。model planを別deviceへ勝手に変更したり、hard ceilingを越えない。
-- logical ID / generation / canonical ownerはDC-M側に置き、StarPU data handleはadapterの一時的physical mappingとする。二重canonical ledgerを作らない。
-- CPU referenceとdense parityを維持し、device mirrorはupload/download/sync完了後にversionを進める。stale mirrorやpartial transferはfallback/rollbackする。
-- Android/Qualcomm NPU、Adreno、Vulkan/wgpu対応を前提にしない。初期proofはPC/Linuxでよいが、実際のtarget platformとの移植性は別途判定する。
+Burn remains a candidate only if a matched benchmark demonstrates a material end-to-end advantage over PyTorch + NumPy for a specific DC-M workload. Measure:
+- p50/p95/p99 end-to-end latency, not only kernel time;
+- Python/Rust boundary calls, tensor conversion, allocation/copy, transfer and synchronization;
+- throughput, peak RAM/VRAM, CPU/GPU utilization and sustained thermal behavior;
+- numerical/state parity, checkpoint restore and failure fallback;
+- implementation/dependency/build cost and Android/Adreno portability.
 
-### 5.4 統合順序と採否
+A kernel-only speedup does not qualify if boundary/transfer/synchronization overhead erases it. If PyTorch + NumPy meets the workload target or Burn does not win end-to-end, retain the existing implementation and do not add a Burn runtime. No Burn crate or runtime switch is implied by this plan.
 
-1. Burn B0: existing source/call path/ownership audit。
-2. Burn B1: isolated CPU substrate and deterministic tensor fixtures, alongside P1 common data work。
-3. Burn B2: port stable Native operations one at a time; Python remains correctness oracle/fallback。
-4. Burn B3: connect stateful shared GRU only after the P3 Native state/checkpoint bridge is stable。
-5. Burn B4-B5: add device backends and training/autodiff/quantization one at a time, gated by actual backend/version support。
-6. Burn B6: promote components individually after parity, restore, resource and end-to-end acceptance; default-path replacement remains behind P5→v1.0→P6。
-7. StarPU/DARTS is deferred and optional; no Burn-vs-StarPU comparison. Consider it only if later measurements show a coarse task/data-locality bottleneck.
-8. Effective Neuron/MoE ablations remain their own model-quality study and are not prerequisites for building Burn.
+### 5.4 Scheduling granularity and constraints
+
+- Exclude one-token and one-neuron StarPU tasks from the initial design. Candidate codelets are sufficiently large independent neuron groups, NCM levels, multimodal subgraphs and embedding/memory batches.
+- DARTS placement is constrained to ResourceBudget-approved workers/devices/domains. It cannot override model intent or exceed hard ceilings.
+- Logical IDs, generation and canonical owner remain in DC-M. StarPU data handles are temporary physical mappings, not a second canonical ledger.
+- Maintain CPU reference and dense parity. Advance device-mirror versions only after upload/download/sync completes. Stale mirrors and partial transfers trigger fallback/rollback.
+- Do not assume Android/Qualcomm NPU, Adreno or Vulkan/wgpu support without target-device verification.
+
+### 5.5 Integration order
+
+1. Inventory existing PyTorch/NumPy/native execution paths and their ownership/call boundaries.
+2. Establish a matched latency baseline for representative operations and end-to-end requests.
+3. Define Mamba-3 model-state contracts separately from physical resource/placement contracts.
+4. Integrate StarPU/DARTS only around coarse independent work after TaskTree, ResourceBudget and PlacementLedger ownership are stable.
+5. Run Burn only as a bounded optional comparison if a specific hotspot justifies it; adopt per operation only after all gates above pass.
+6. Keep the current active provider/checkpoints unchanged until an explicit promotion decision and rollback proof.
 
 ## 6. 計算・コード作業の委託とfallback learning
 
