@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.ai.native.hnet_lite import HNetLite, build_training_example, collate_examples
+from src.ai.native.legacy.hnet_lite import HNetLite, build_training_example, collate_examples
 from src.ai.native.model import ByteTokenizer
 from src.foundations.execution.cpu_core_policy import plan_cpu_core_policy
 from src.foundations.execution.resource_pressure import read_resource_pressure
