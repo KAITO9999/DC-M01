@@ -2,7 +2,7 @@ import unittest
 
 import torch
 
-from src.ai.native.hnet_lite import (
+from src.ai.native.legacy.hnet_lite import (
     HNetLite,
     HNetLiteState,
     build_training_example,
