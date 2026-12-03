@@ -7,7 +7,7 @@ These directories contain selected upstream model source files for architecture 
 - Upstream: https://github.com/HazyResearch/ncm
 - Upstream tree: `af2cf6f63d4b4a1f8b0906a16388d6753f240992`
 - License: MIT; see `ncm/LICENSE`
-- Included: next-concept generator, Transformer/common blocks, residual quantization, VQ-VAE, VAE, tokenizer adapter and minimal utility/registry modules.
+- Included: next-concept generator, Transformer/common blocks, residual quantization, VQ-VAE, VAE, tokenizer adapter/base and minimal utility/registry modules.
 - Requirements in upstream: PyTorch, NumPy, OmegaConf, Hydra, Transformers and evaluation/generation packages as listed in `ncm/requirements.txt`.
 - The upstream model code uses top-level `models` and `utils` imports. For isolated research, add `third_party/research_refs/ncm` to the process import path only in a dedicated runner; do not add it globally to production.
 
