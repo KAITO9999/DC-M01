@@ -4,6 +4,8 @@
 
 ## 1. Target architecture
 
+Research references: [H-Net (arXiv:2507.07955)](https://arxiv.org/abs/2507.07955), [NCM (arXiv:2610.14162)](https://arxiv.org/abs/2610.14162), [Mamba-3 (arXiv:2603.15569)](https://arxiv.org/abs/2603.15569), [Efficient-DLM (ICML 2026)](https://proceedings.mlr.press/v306/fu26q.html).
+
 The current target is a connected sequence and state system:
 
 `H-Net → NCM → H-Net`
@@ -11,12 +13,14 @@ The current target is a connected sequence and state system:
 - **H-Net input stage:** dynamic chunking and hierarchical encoding of the observed sequence.
 - **NCM middle stage:** learned multiscale residual-code representation and coarse-to-fine generation. The paper-faithful reference retains same-level parallel position prediction.
 - **H-Net output stage:** decode/dechunk generated representations back to the output sequence. The decoder must not receive target/future encoder residuals unavailable at generation time.
-- **Mamba-3:** model-side state/sequence management backbone candidate. It governs logical sequence-state evolution; it does not own physical device truth, OS resource limits or worker scheduling.
-- **Block-wise DLM:** a separately evaluated generation/execution mode. Its block-level bidirectional/parallel semantics must be preserved and compared against NCM's level-wise parallelism rather than being treated as a synonym for NCM.
+- **Mamba-3:** model-side state/sequence management backbone candidate. It governs logical sequence-state evolution; it does not own physical device truth, OS resource limits or worker scheduling. Preserve NCM's same-level position parallelism: do not put an ordinary causal Mamba recurrence across positions within a level unless the changed dependency semantics are explicitly accepted and benchmarked. Prefer testing Mamba-3 for level/global state conditioning with a separate parallel position readout first.
+- **Block-wise DLM:** a separately evaluated generation/execution mode (e.g. block-causal between blocks, bidirectional/diffusion-style within a block). Its block-level semantics and KV reuse must be preserved and compared against NCM's level-wise parallelism rather than being treated as a synonym for NCM.
 
 H-Net chunk hierarchy and NCM residual-code levels remain separate axes. Their alignment, nesting or independent operation must be measured; do not assume that stacking both hierarchies improves quality or efficiency.
 
 ## 2. KV state: DCKV + R-KV + DGE
+
+Research references: [DCKV (arXiv:2610.36950)](https://arxiv.org/abs/2610.36950), [R-KV (arXiv:2505.24133)](https://arxiv.org/abs/2505.24133), [DGE (arXiv:2609.33334)](https://arxiv.org/abs/2609.33334).
 
 The mechanisms have distinct responsibilities and must not be collapsed into one cache algorithm:
 
@@ -30,6 +34,8 @@ DCKV's prompt-KV codec does not automatically encode Mamba-3 recurrent state, H-
 
 ## 3. DiffuPlan, TaskTree and dynamic execution
 
+Research reference: [DiffuPlan (arXiv:2610.24717)](https://arxiv.org/abs/2610.24717), [official implementation](https://github.com/Jaasssoooonnnnn/DiffuPlan). The paper's Action Mode emits search/update/replan/answer actions; Edit Mode reconstructs selected earlier plan spans using later evidence, with unselected content preserved.
+
 DiffuPlan is the intended paper reference, not the unrelated Differentiable Planning Library named DiffPlan. Its core is an editable plan state: later evidence can rewrite affected earlier spans while preserving unaffected content. The DC-M adaptation should keep:
 - DiffuPlan editable plan/canvas state and local edit masks;
 - TaskTree's canonical task IDs, dependency edges, lifecycle and execution status;
@@ -39,6 +45,8 @@ DiffuPlan is the intended paper reference, not the unrelated Differentiable Plan
 Do not make DiffuPlan and TaskTree competing task managers. DiffuPlan decides *which plan region to revise*; TaskTree remains authoritative for *what tasks exist and what has executed*.
 
 ## 4. Dynamic execution and resource placement
+
+Research references: [StarPU runtime](https://starpu.gitlabpages.inria.fr/), [DARTS data-aware reactive task scheduler](https://www.sciencedirect.com/science/article/pii/S0743731525001376). StarPU provides task execution, dependency tracking and data movement across heterogeneous memories; DARTS is a scheduler integrated into StarPU, designed around data locality and memory-constrained/out-of-core task graphs. Treat DARTS as a StarPU scheduling policy/extension, not as a second independent runtime.
 
 - **StarPU/DARTS:** candidate runtime for dynamic coarse-grained task/data assignment across eligible CPU/GPU/NPU workers. Candidate work units include chunk groups, NCM levels, multimodal subgraphs and memory batches—not individual tokens or neurons.
 - **TaskTree:** remains the canonical workflow/task dependency and lifecycle structure.
