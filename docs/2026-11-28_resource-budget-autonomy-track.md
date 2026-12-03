@@ -293,7 +293,7 @@ See `docs/2026-11-29_integrated-runtime-reasoning-architecture.md` §5 for the c
 
 ### RB-5 — Optional deferred StarPU/DARTS adapter (not a Burn prerequisite)
 
-- Burn B0-B2 must already have been developed independently; RB-5 is considered only if a later coarse task/data-locality bottleneck is measured. No Burn-vs-StarPU comparison is scheduled.
+- RB-5 is independent of Burn. Evaluate StarPU/DARTS only if a measured coarse task/data-locality bottleneck exists; do not require a Burn implementation first.
 - 最初はdata locality、prefetch、transfer overlap、memory evictionの比較から開始する。DARTSのworker schedulingがmodel resource planを上書きしない制約を確認。
 - StarPU data handleとResidentMemoryStore/PlacementLedgerのcanonical identity/generation/dirty range/transfer recordの対応を設計する。
 - CPU/GPU実機で再現できるtaskから開始。Android/Qualcomm NPUは別のportability/SDK gateであり、StarPU supportを仮定しない。
@@ -301,11 +301,11 @@ See `docs/2026-11-29_integrated-runtime-reasoning-architecture.md` §5 for the c
 
 **Acceptance:** DARTSが対象workloadで有効な場合のみadapter candidateへ昇格。モデルのresource budget/自律性/quality gateを弱めず、no-DARTS baselineよりend-to-end改善を再現する。
 
-### RB-6 — Burn integration and component promotion (subordinate to B0-B6)
+### RB-6 — Optional Burn comparison (no default migration)
 
-- B1-B3 Burn CPU/Native operation and stateful-GRU construction follows the Burn-first plan; connect ResourceBudgetVector without exposing Burn Device choice as model policy.
-- model/device stateを複数deviceへ置く場合のtransfer/sync/restore parityを確認し、Burn Device selectionを上位policyへ漏らさない。
-- Burn公式QAT未対応versionではQATを実装済み扱いしない。既存PyTorch QATとのweight/state/numeric parityを維持し、Burn側QAT実装後に独立比較する。
+- PyTorch + NumPy remains the baseline. Only evaluate Burn for a concrete operation after measuring material Python orchestration/boundary overhead; no Burn-first CPU substrate or GRU port is scheduled.
+- If a bounded Burn candidate is justified, measure end-to-end latency including boundary, conversion, transfer, synchronization and restore; do not expose Burn Device selection as model policy.
+- Burn's QAT support remains version-specific; a version without verified QAT cannot pass a QAT gate. This does not justify adding Burn if PyTorch + NumPy already meets the target.
 - resource-state quantizationはQAT model weights/activationsと別のfeature pipelineとして比較する。
 
 **Acceptance:** model/checkpoint/hidden-state parity、resource accounting、fallback/restoreが揃ったcomponentだけを段階昇格する。
@@ -347,7 +347,7 @@ See `docs/2026-11-29_integrated-runtime-reasoning-architecture.md` §5 for the c
 - RB-0/RB-1のsource auditとtelemetry schema設計はSI-0、P6 research auditと並行可能。
 - RB-2/RB-3の実装はP0 action protocolとP0.5 peer-slotのAPI/occupancy契約との整合を取る。model output未接続ならoffline fixtureまで。
 - RB-4はSI-1 ComputeAllowance/VOCとLearning Signal IRのownership確定後に行う。
-- Burn B0-B2 starts before P5→v1.0 in an isolated candidate path; B3 follows the P3 state contract; device/default-path promotion remains gated. RB-5 StarPU/DARTS is deferred and optional after P5→v1.0 only if justified. Android/NPU support and QAT remain version-specific gates.
+- Burn-first construction is withdrawn. PyTorch + NumPy remains the baseline; Burn is an optional measured comparison. RB-5 StarPU/DARTS remains independent and optional after its own need/ownership gates. Android/NPU support and QAT remain version-specific gates.
 - RB-7の旧path retirementは新方式のmatched evaluationとrollback gate後だけ。
 
 ## 8. Research references
@@ -375,9 +375,9 @@ Research evidence is not a guarantee of DC-M gains. The source workloads, resour
 - Master plan and execution queue integration are recorded separately; all RB stages remain PLAN ONLY until their acceptance gates are met.
 
 
-## 10. Burn × StarPU/DARTS: replacement boundary clarification (2026-11-29)
+## 10. Historical Burn × StarPU/DARTS boundary (2026-11-29; superseded 2026-12-03)
 
-**Detailed procedure:** `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md`.
+**Historical details:** `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md`. Current decision: `docs/2026-12-03_architecture-realignment.md`.
 
 Burn and StarPU/DARTS are complementary layers, not competing replacements:
 
@@ -387,3 +387,11 @@ Burn and StarPU/DARTS are complementary layers, not competing replacements:
 - Keep CPU reference and existing scheduler as rollback baselines. Do not schedule one task per token/neuron; use sufficiently coarse independent groups/subgraphs.
 - Ordering remains P5→DC-M v1.0→P6. Before that, RB-0/RB-1 source and telemetry audit may proceed; RB-5 DARTS and RB-6 Burn implementation/prototypes remain gated. RB-7 retires the old single-backend decision only after shadow evaluation, matched end-to-end evidence and rollback.
 - Android/Adreno/Qualcomm NPU support and Burn QAT remain unverified/version-specific until separately demonstrated.
+
+## 11. Burn decision correction (2026-12-03)
+
+The earlier Burn-first plan is superseded. The inspected DC-M repository has no Burn execution implementation and no DC-M-specific matched end-to-end benchmark proving superiority over PyTorch + NumPy. Therefore:
+- PyTorch + NumPy remains the current execution baseline.
+- Burn is not a prerequisite for StarPU/DARTS and no Burn B0-B6 migration is scheduled.
+- Burn may be evaluated only for a concrete hotspot where Python orchestration/boundary overhead is measured to be material. Adoption requires end-to-end p50/p95/p99, throughput, conversion/allocation/copy, transfer/sync, memory, state/checkpoint parity, restore/fallback and maintenance-cost superiority.
+- StarPU is the heterogeneous task/data runtime; DARTS is a data-aware scheduling policy integrated into StarPU. Its evaluation is independent of Burn and conditional on measured coarse-grained scheduling/data-locality need.
