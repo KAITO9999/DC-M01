@@ -1,8 +1,7 @@
-# 2026-11-29 — Burn-first Native execution construction plan
+# Historical proposal — Burn-first Native execution plan (2026-11-29)
 
-> **Status: SUPERSEDED (2026-12-03).** This Burn-first plan is retained as historical decision context only; it is not an active implementation instruction.
->
-> **Replacement:** `docs/2026-12-03_architecture-realignment.md`. PyTorch + NumPy is the current baseline; Burn is conditional on measured end-to-end superiority. This plan moves construction of the Burn execution path ahead of StarPU/DARTS. It does not claim that Burn code has been implemented, does not change the active Python runtime/checkpoints, and does not authorize default-path replacement or arbitrary code execution.
+> **Status: SUPERSEDED (2026-12-03).** Historical context only. Do not execute the B0–B6 Burn-first sequence below.
+> **Current decision:** PyTorch + NumPy remains the baseline. Burn is optional and must demonstrate end-to-end superiority for a concrete workload. See `docs/2026-12-03_architecture-realignment.md`.
 
 ## 1. Decision
 
