@@ -102,40 +102,45 @@ Do not stack Mamba-3, RQ-MoE, adaptive levels and residual correction in the fir
 - Integrity: source/data/tokenizer/model/checkpoint hashes, deterministic replay, resume/restore, target-residual leakage tests and rollback.
 - Compare matched quality and compute budgets. Upstream H-Net/NCM speed or quality results are not DC-M measurements.
 
-## 3. Burn × StarPU/DARTS: staged replacement semantics
+## 3. PyTorch/NumPy, Burn and StarPU/DARTS: conditional execution design
 
 ### 3.1 Separate responsibilities
 
-- **Burn:** tensor/autodiff/kernel execution and a possible Rust inference executor. Candidate replacement target is a specific PyTorch or hand-written kernel execution path, not the scheduler or resource policy.
-- **StarPU:** task DAG, dependencies, codelets, data handles/replicas, transfers and worker scheduling.
-- **DARTS:** StarPU scheduler candidate for data-aware unlock, locality, transfer overlap and future-use-aware eviction.
-- **Effective Neuron:** logical neuron IDs, topology, activation proposals and canonical logical state.
-- **ResourceBudget/ResourceGovernor:** hard ceilings, soft budgets, admission, telemetry and thermal policy.
-- **PlacementLedger/ResidentMemoryStore:** DC-M-owned logical identity, generation/version, canonical owner, dirty ranges and transfer evidence.
+- **PyTorch + NumPy:** current baseline and first-choice execution stack. Use PyTorch for trainable model/tensor modules and NumPy where a lightweight CPU inference/state path is appropriate.
+- **Mamba-3:** model-side recurrent/sequence-state backbone candidate. Its logical state is not the same as physical memory placement or a task scheduler.
+- **StarPU/DARTS:** coarse task/data scheduling and worker/device placement candidate. It is complementary to model execution, not a replacement for PyTorch, NumPy or Burn.
+- **Burn:** optional Rust tensor/kernel executor candidate. It is not a prerequisite and is not the default implementation path.
+- **Effective Neuron:** owns logical IDs, topology, activation state and versioned activation proposals.
+- **ResourceGovernor / ResourceBudgetVector:** owns host hard ceilings, admission and telemetry confidence.
+- **PlacementLedger / ResidentMemoryStore:** own canonical resident-state identity and placement.
+- **TaskTree:** owns workflow/task lifecycle and dependency state.
 
-Burn and StarPU/DARTS can be composed, but neither is a drop-in replacement for the other. StarPU CPU codelets may invoke Burn CPU operations only after the CPU adapter proves the ownership and call contracts.
+### 3.2 Burn is conditional, not Burn-first
 
-### 3.2 Replacement boundaries
+The repository currently contains no Burn execution implementation. The existing Python/PyTorch and NumPy paths are therefore the only code-backed comparison baseline in this repository snapshot. The prior Burn-first decision is superseded.
 
-- Burn may replace an existing tensor/kernel executor only per component after output/hidden-state parity, checkpoint conversion/restore, numerical stability, fallback and matched end-to-end performance pass.
-- StarPU/DARTS may replace or sit beneath only the coarse task/data scheduling portion of WorkloadAwareScheduler/ComputePlacementPlanner after ResourceBudgetVector and model-plan contracts are stable. Do not move hard limits, logical placement ownership or model intent into StarPU.
-- Keep CPU reference and current scheduler as rollback baselines. Do not create a second resource governor, placement ledger or canonical state store.
-- Do not create per-token or per-neuron StarPU tasks. Use coarse neuron groups, NCM levels, multimodal subgraphs, embedding/memory batches or other sufficiently large independent tasks.
-- Android/Adreno/Qualcomm NPU support is not assumed. PC/Linux proof and Android portability are separate gates.
+Do not add a Burn crate merely because it is Rust or offers a unified tensor API. First identify a concrete operation where Python orchestration or boundary overhead is actually material. Compare matched implementations using end-to-end latency, p50/p95/p99, conversion/allocation/copy, transfer/synchronization, memory, sustained performance, state parity and maintenance/build cost. A faster isolated kernel is insufficient if the integration boundary dominates. If PyTorch + NumPy meets the target or Burn fails to improve end-to-end behavior, keep the current stack.
 
-### 3.3 Ordered procedure
+### 3.3 StarPU/DARTS integration boundary
 
-**Burn-first construction (B0-B6):** follow `docs/2026-11-29_burn-first-native-execution-plan.md`. B0 source/ownership audit starts immediately; B1 isolated CPU substrate and B2 operation-level ports may proceed alongside P1 without changing the active Python runtime. B3 shared-GRU state/checkpoint integration waits for the Native state contract/P3 bridge. B4 device backends follow CPU correctness. B5 training/autodiff/quantization is version-gated. B6 promotes components individually after parity, restore, resource and end-to-end gates.
+StarPU/DARTS may schedule sufficiently coarse independent work such as H-Net chunk groups, NCM levels, multimodal subgraphs and embedding/memory batches. Do not create one task per token or neuron. TaskTree remains the workflow source of truth; ResourceBudget controls admission; PlacementLedger/ResidentMemoryStore retain canonical ownership. StarPU handles are temporary execution/transfer mappings only.
 
-**StarPU/DARTS (optional, deferred):** no Burn-vs-StarPU comparison is scheduled. Only if a later measured coarse task/data-locality bottleneck remains, evaluate a StarPU adapter after ResourceBudget/model-plan ownership is stable. StarPU is not a prerequisite for Burn, does not own canonical state or hard limits, and must not create per-token/per-neuron tasks. Any default runtime replacement, physical placement or OS-isolation work remains behind P5→DC-M v1.0→P6.
+### 3.4 Ordered procedure
 
-### 3.4 Acceptance gates
+1. Map the actual PyTorch/NumPy/native call graph and state ownership.
+2. Establish baseline latency and data-movement measurements.
+3. Define Mamba-3 state transitions and snapshot contracts.
+4. Add StarPU/DARTS only after a measured coarse-grained scheduling/data-locality bottleneck is demonstrated.
+5. Evaluate Burn only for a specific operation where a low-overhead in-process boundary is possible; adopt only if matched end-to-end results justify it.
+6. Keep active providers/checkpoints unchanged until candidate parity, restore, resource and rollback gates pass.
 
-- Correctness: deterministic output/state parity or a declared and accepted numeric tolerance; checkpoint/hidden-state restore; cancellation and failure recovery.
+### 3.5 Acceptance gates
+
+- Correctness: deterministic output/state parity or an explicitly accepted numeric tolerance; checkpoint/hidden-state restore; cancellation and failure recovery.
 - Performance: setup, compute, transfer, sync, queue delay and end-to-end latency separately; p50/p95/p99; throughput; peak memory.
-- Resource behavior: no hard-budget bypass, no stale mirror promotion, no double accounting, no hidden scheduler override of model task intent.
-- Adoption: composed runtime must beat the current baseline and relevant isolated alternatives on matched quality/resource envelopes. If StarPU overhead dominates a fine-grained workload, retain the existing path for that workload.
-- Burn QAT remains unsupported until the exact selected version implements and passes a separate QAT parity/effectiveness gate.
+- Resource behavior: no hard-budget bypass, stale mirror promotion, double accounting or hidden scheduler override of model task intent.
+- Adoption: the composed runtime must beat the current baseline on matched quality/resource envelopes. If scheduler overhead dominates a fine-grained workload, retain the existing path for that workload.
+- No backend, including Burn or StarPU, is assumed to improve performance before measurement.
 
 ## 4. Project-wide order and next action
 
