@@ -4,20 +4,20 @@ import unittest
 
 import torch
 
-from src.ai.duplex_inference import DuplexTaskManager, NCMInferencePath
+from src.ai.duplex_inference import DuplexTaskManager, LegacyNCMRefinementPath
 from src.ai.native.latent_experts import LatentExpertPool
 from src.ai.native.model import CharTokenizer, TinyCharGRU
 
 
 class DuplexInferenceTests(unittest.TestCase):
     def test_ncm_path_uses_single_pass_for_simple_requests(self):
-        plan = NCMInferencePath().plan("What time is it?")
+        plan = LegacyNCMRefinementPath().plan("What time is it?")
         self.assertEqual(plan["mode"], "single_pass")
         self.assertEqual(plan["stages"], ["coarse"])
         self.assertEqual(plan["context_limit"], 1)
 
     def test_ncm_path_expands_complex_requests_coarse_to_fine(self):
-        plan = NCMInferencePath().plan(
+        plan = LegacyNCMRefinementPath().plan(
             "Compare these architectures, identify constraints, explain trade-offs, "
             "then design and verify an implementation plan."
         )
@@ -26,20 +26,20 @@ class DuplexInferenceTests(unittest.TestCase):
         self.assertGreaterEqual(plan["context_limit"], 3)
 
     def test_memory_volume_does_not_inflate_task_complexity(self):
-        planner = NCMInferencePath()
+        planner = LegacyNCMRefinementPath()
         without_context = planner.plan("What time is it?")
         with_context = planner.plan("What time is it?", context_count=24, background_count=8)
         self.assertEqual(with_context["mode"], without_context["mode"])
         self.assertEqual(with_context["stages"], without_context["stages"])
 
     def test_repeated_verb_does_not_manufacture_multiple_reasoning_stages(self):
-        planner = NCMInferencePath()
+        planner = LegacyNCMRefinementPath()
         plan = planner.plan("verify verify verify verify this result")
         self.assertEqual(plan["mode"], "single_pass")
         self.assertEqual(plan["intent_signal_count"], 1)
 
     def test_routing_context_does_not_duplicate_the_user_prompt(self):
-        planner = NCMInferencePath()
+        planner = LegacyNCMRefinementPath()
         prompt = "Compare options, analyze constraints, design and implement a plan, then verify the result."
         plan = planner.plan(prompt, context_count=2, background_count=1)
         context = planner.build_routing_context(
@@ -58,16 +58,16 @@ class DuplexInferenceTests(unittest.TestCase):
         self.assertLessEqual(len(balanced.encode("utf-8")), 256)
 
     def test_ncm_japanese_action_is_counted_once(self):
-        plan = NCMInferencePath().plan("比較")
+        plan = LegacyNCMRefinementPath().plan("比較")
         self.assertAlmostEqual(plan["complexity"], 0.0879, places=4)
 
     def test_ncm_path_recognizes_japanese_reasoning_requests(self):
-        plan = NCMInferencePath().plan("この構成を比較して分析し、設計・実装・検証してください")
+        plan = LegacyNCMRefinementPath().plan("この構成を比較して分析し、設計・実装・検証してください")
         self.assertEqual(plan["mode"], "coarse_to_fine")
         self.assertIn("verification", plan["stages"])
 
     def test_refinement_stage_instructions_are_distinct_and_explicit(self):
-        planner = NCMInferencePath()
+        planner = LegacyNCMRefinementPath()
         plan = planner.plan("Compare, analyze, design, implement, and verify this system.")
         self.assertEqual(plan["stages"], ["coarse", "structure", "detail", "verification"])
         instructions = [planner.stage_instruction(stage) for stage in plan["stages"]]
