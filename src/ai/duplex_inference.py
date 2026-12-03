@@ -1,4 +1,4 @@
-"""Single-model asynchronous inference and NCM-inspired multiscale routing."""
+"""Single-model async inference plus a legacy heuristic refinement adapter."""
 from __future__ import annotations
 
 import re
@@ -10,8 +10,8 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 
-class NCMInferencePath:
-    """Difficulty-gated, iterative refinement adapter (not the learned NCM model)."""
+class LegacyNCMRefinementPath:
+    """Legacy difficulty-gated prompt refinement; this is not paper NCM."""
 
     VERSION = "ncm-inspired-multiscale-v2"
     ACTIONS = re.compile(
@@ -74,7 +74,7 @@ class NCMInferencePath:
 
     @staticmethod
     def instruction(plan: dict[str, Any]) -> str:
-        if not isinstance(plan, dict) or plan.get("version") != NCMInferencePath.VERSION:
+        if not isinstance(plan, dict) or plan.get("version") != LegacyNCMRefinementPath.VERSION:
             raise ValueError("unsupported inference plan")
         if plan["mode"] == "single_pass":
             return "Answer the user's request directly in one complete response."
@@ -156,6 +156,10 @@ class NCMInferencePath:
                 body = ""
             rendered.append(header + body)
         return "\n\n".join(rendered)
+
+
+# Backward-compatible import alias for older callers and saved integrations.
+NCMInferencePath = LegacyNCMRefinementPath
 
 
 class DuplexTaskManager:
