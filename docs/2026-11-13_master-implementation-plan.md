@@ -176,7 +176,7 @@
 
 1. **共通前提:** source/license provenance、problem/template/source-family単位のtrain/valid/test分離、manifest/hash、独立holdout、再開可能なtraining state、候補checkpointとrollbackを確立する。既存Stage-Aデータ・既定configは上書きせず、NCM専用candidate manifest/configを作る。
 2. **階層codecの初期学習:** Byteを基準入力にし、byte-level BPEを別baselineとして比較する。Residual-VQ型のmultiscale encoder/codebook/decoderを候補として学習し、再構成損失・commitment/quantization損失・各解像度での情報保持を別々に記録する。Nested dropout等で粗いlevel単独でも有用な情報を保持できるかを検証する。既存のByte/BPE token IDとNCM code IDは別名前空間にする。
-3. **codec固定後のgenerator学習:** 評価済みcodecを一旦freezeし、cleanな階層code列を教師として、粗いlevelから細かいlevelへ予測するgeneratorを学習する。NCM原論文のTransformerをそのまま追加せず、DC-Mの単一共有GRU制約内でlevel/position条件付けとreadoutを設計する。level内の位置をparallelに予測する構成と、GRUで順次予測する構成は品質・計算量・整合性を比較し、実証前に同等方式とみなさない。
+3. **codec固定後のgenerator学習:** 評価済みcodecを一旦freezeし、cleanな階層code列を教師として、粗いlevelから細かいlevelへ予測するgeneratorを学習する。NCM原論文のTransformerをそのままNative resident modelとして追加することは前提にせず、最終backbone候補に応じたlevel/position conditioningとreadoutを設計する。level内の位置をparallelに予測する構成を保持できるかを主要gateとし、GRUによる順次予測はprototype baselineとして比較する。
 4. **初期corruption/noise学習:** まず固定・再現可能な離散code corruption（mask/replacement等）と固定scheduleをbaselineにする。入力側のcorrupted conditioning codesからclean target codesを予測させる。これはNCMの離散code corruptionを使う学習経路であり、token IDへGaussian noiseを加えることでも、NCM原論文がdiffusion modelであるという意味でもない。連続latent perturbationは別表現・別ablationとして扱う。
 5. **モデル主導policyへの段階移行:** 初期は固定またはteacher/hostが生成した安全なscale・corruption候補で学習し、候補状態・操作・中間結果・host evaluator・資源費用をtrace化する。baselineが成立した後、Noise Policy Controller候補を学習し、初期corruption状態、分布、強度、scope/unit、level遷移、反復・停止をモデルが選ぶ比率を段階的に増やす。自己評価だけで候補採用しない。
 6. **可変階層の検証:** levelを常に全段通す固定階層を唯一の経路にしない。skip/subdivide/revisit/expand/shrinkをcandidate actionとして評価し、未見の系列長・unit size・タスク構造へ転移するか測る。operation scope、corruption magnitude、distribution、iteration countは独立軸にする。
@@ -184,9 +184,9 @@
 
 **境界:** NCMのTransformer generatorを採用した論文構成と、DC-Mの最終backboneは同一と仮定しない。GRUは比較用prototypeに限定し、level内parallel predictionを維持できるgenerator候補をbackbone-neutralに比較する。NCM codec/generator/noise policyの訓練は未実装で、ここに記した順序は計画である。
 
-完了条件: codecのlossless/controlled reconstruction特性、level別情報量、freeze後generatorのholdout性能、single-GRU適合性、corruption/scale policyの校正、candidateからの復元が再現可能である。P4のsemantic pathがNCMを使う場合は、このゲートを通過したversion/hashだけを参照する。
+完了条件: codecのlossless/controlled reconstruction特性、level別情報量、freeze後generatorのholdout性能、level内parallelism/依存関係、backbone stateの保存復元、corruption/scale policyの校正、candidateからの復元が再現可能である。P4のsemantic pathがNCMを使う場合は、このゲートを通過したversion/hashだけを参照する。
 
-**2026-11-29 H-Net/Mamba-3/RQ-MoE research extension:** paper-faithful NCM (Transformer generator) is an isolated external/non-resident reproduction baseline only, not a second Native DC-M main model. P1-NCM may compare its codec/generator and RQ-MoE quantizer variants after the P1 data/holdout gate. H-Net + Mamba-3 sequence-module comparison may be prepared as a separate candidate; formal H-Net Byte/BPE training/interoperability and H-Net→NCM composition remain under the existing P4 parallel research gate. No variant automatically replaces the canonical single-shared-GRU Native route; see `docs/2026-11-29_integrated-runtime-reasoning-architecture.md` §2.
+**2026-11-29 H-Net/Mamba-3/RQ-MoE research extension:** paper-faithful NCM (Transformer generator) is an isolated external/non-resident reproduction baseline only, not a second Native DC-M main model. P1-NCM may compare its codec/generator and RQ-MoE quantizer variants after the P1 data/holdout gate. H-Net + Mamba-3 sequence-module comparison may be prepared as a separate candidate; formal H-Net Byte/BPE training/interoperability and H-Net→NCM composition remain under the existing P4 parallel research gate. GRU is a prototype baseline only and is not the final Native backbone; see the 2026-12-03 amendment in §25.
 
 ### P2 — Visual structured learningをNative backbone-neutral pathへ接続する
 
@@ -334,9 +334,9 @@ P3〜P5の実装と並行して、docs/2026-11-13_p6-learning-method-review.md�
 
 The detailed candidate architecture is in `docs/2026-11-29_integrated-runtime-reasoning-architecture.md`. Its integration order is constrained by the existing P0–P7 phases:
 
-- **P1 / P1-NCM:** compare the NCM codec/generator and RQ-MoE quantizer variants after the P1 data, provenance, holdout and reproducibility gate; the paper-faithful Transformer generator is an isolated external reproduction baseline, not another resident Native model. H-Net + Mamba-3 can receive source/architecture audit and a standalone baseline. Formal H-Net Byte/BPE training/interoperability and H-Net→NCM composition remain under the P4 parallel research gate. Preserve the current single-GRU Native baseline.
+- **P1 / P1-NCM:** compare the NCM codec/generator and RQ-MoE quantizer variants after the P1 data, provenance, holdout and reproducibility gate; the paper-faithful Transformer generator is an isolated external reproduction baseline, not another resident Native model. H-Net + Mamba-3 can receive source/architecture audit and a standalone baseline. Formal H-Net Byte/BPE training/interoperability and H-Net→NCM composition remain under the P4 parallel research gate. Preserve the current GRU implementation only as a prototype/reference baseline; do not treat it as the final architecture.
 - **P3 → P4:** low-resolution labelled cache and snapshot similarity recall are designable early, but persistent state reuse waits for full snapshot identity, restore and rollback. Similarity produces a candidate, not automatic restoration.
-- **P4 / P0 trace:** LRT latent refinement, DiffuPlan selective plan revision and CID phase-1 asynchronous read-only tool access are staged separately before composition. Compare LRT against the existing Coconut / LaRA / Latent ECoT latent-reasoning branch as alternatives rather than stacking every refiner. Tool intents remain typed proposals through TaskTree/Host/VerifiedToolTraceStore; no permission bypass.
+- **P4 / P0 trace:** LRT latent refinement, DiffuPlan selective plan revision and CID phase-1 asynchronous read-only tool access are staged separately before composition. Compare LRT against the existing Coconut / LaRA / Latent ECoT latent-reasoning branch as alternatives rather than stacking every refiner. Tool intents remain typed proposals through GraphPlan/Host/VerifiedToolTraceStore; no permission bypass.
 - **P0/P0.5/P6:** safe calculation/read-only compute may use approved adapters and workers. Arbitrary code execution requires the P6 OS-enforced isolation and blind-code gates. Delegation/fallback evidence uses the existing verified learning path only under its eligibility rules.
 - **P3/P5 → P6:** Effective Neuron owns logical activation/state; PyTorch/NumPy remains the baseline executor; StarPU/DARTS may schedule coarse task/data movement within ResourceBudget if measured bottlenecks justify it. Burn is optional and independently benchmarked. Physical placement/default runtime replacement remains behind the applicable parity, performance and rollback gates.
 
@@ -349,9 +349,9 @@ P0 Common action contract / trace / logical Virtual Linux policy
  └── P0.5 peer-slot runtime foundation / occupancy / typed inbox / Notebook / Timer / immutable snapshot
       ├── P1 shared data / holdout / reproducible training prerequisites
       │    ├── P1 Code curriculum (Stage A–D)
-      │    └── P1-NCM tokenizer/codec → shared-GRU hierarchical generator
+      │    └── P1-NCM tokenizer/codec → backbone-neutral hierarchical generator candidate
       │          └── model-controlled corruption / scale policy (candidate)
-      └── P2 Visual structured learning (shared GRU)
+      └── P2 Visual structured learning (backbone-neutral adapter/target contract)
            └── P3 Effective Neuron ↔ Native state bridge
                  └── P4 Natural language / semantic decomposition / demo snapshots
                        └── P5 Dynamic activation / MoE ablation
@@ -369,7 +369,7 @@ P2のSceneGraph・synthetic curriculumはP0/P1の完了を待たず並行開発�
 ### 実装・検証済みの足場
 
 - Git: local main branchでsource-only管理。backups/、native build、caches、logs、memory history、checkpoints、model/database filesは.gitignore対象。remoteは未設定。
-- Native single-GRU方針、ByteTokenizer、SFT、既存checkpoint lineage。
+- Native GRU prototype path、ByteTokenizer、SFT、既存checkpoint lineage。
 - P0: NativeActionDecoderをproviderの明示的propose_action経路へ接続。strict schema validation後にpending traceだけを記録する。モデルの自動tool selection・executionはfalse。
 - P0: VirtualLinuxPolicyStoreとprovider route virtual_linux_plan / virtual_linux_policyを追加。allowlist defaultとdenylist toggle、unknown/hard-denied/history/path traversal拒否をテスト。executionは常にfalse。
 - P0: input language registry = C / C++ / Rust / Shell / Python / Java / JavaScript / TypeScript / WebGPU/WGSL / mcaddon。初回network capabilityはreadonly search only。
@@ -416,7 +416,7 @@ P2のSceneGraph・synthetic curriculumはP0/P1の完了を待たず並行開発�
 2. **P0.5 peer-slot基盤を先行構築:** 同格slot・baseline pool 2・最低idle 2・動的追加/縮退・占有率/typed inbox・cost accounting・Toggle Notebook/Timer/immutable snapshotを実装し、資源/thermal/復旧を検証。
 3. P1共通前提: Stage-A等の既存データとbaselineを凍結し、source/license・family split・独立test manifest・token budget・中断再開/restoreの検証を揃える。未確認の再開機能を実装済みと仮定しない。
 4. P1 code: Stage Aのmixed SFT baselineとblind generalization windowを確立し、その後Stage B rotating unknown labels、Stage C stability gate、Stage D JS/TS hard challengeと言語予測へ進む。
-5. P1-NCM: Byte基準とBPE比較でmultiscale codecをcandidate学習し、codec holdout/再構成を通過後freeze、single shared-GRUで階層code generatorを学習する。固定corruptionから開始し、traceを蓄積してからモデル主導Noise Policy Controllerを段階的に学習・評価する。各runのdata/code/config/checkpoint lineageを残し、active modelへ自動反映しない。
+5. P1-NCM: Byte/BPE/H-Net segmentationを比較し、multiscale codec candidateのholdout/再構成を通過後freeze、backbone-neutralな階層code generator候補を学習する。GRUはprototype baselineのみ。固定corruptionから開始し、traceを蓄積してからモデル主導Noise Policy Controllerを段階的に学習・評価する。各runのdata/code/config/checkpoint lineageを残し、active modelへ自動反映しない。
 6. P2: meaningful-scale visual holdout/cycle evaluation。
 7. P3: Effective Neuron typed memory adapterとfull state manifest。
 8. P4: semantic decomposition・evidence-based support/contradiction/insufficient/source-conflict・demo snapshot proposal/retention/reward decay。H-Net Byte/BPEとNCM接続は独立baseline確立後の並行researchに限定する。
@@ -635,7 +635,7 @@ P1 code/NCMと並行可能なのは、共通provenance/holdout/resume/checkpoint
 ### 20.1 予定表からON/OFFメモ帳へ
 - 内部モデルが持つ予定表を、実行順や期限を必須としない**Toggle Notebook**へ変更する。任意のメモ項目を保持し、各項目を独立してON/OFFできる。
 - ONは現在の推論/作業で参照候補にする状態。OFFは参照対象から外すだけで、削除・完了・無効化・TaskTree状態遷移を意味しない。いつでも再度ONにできる。
-- 項目はcontent、任意tag、source/provenance、created/updated time、enabled、optional task referenceを持つ。TaskTreeがworkflow lifecycleの唯一の正本で、Notebookはtask status/deadline/schedulerを複製しない。
+- 項目はcontent、任意tag、source/provenance、created/updated time、enabled、optional task referenceを持つ。GraphPlanがworkflow lifecycleの正本で、Notebookはtask status/deadline/schedulerを複製しない。
 - 実際に予定として使うとは限らないため、順序・日時・期限を必須化しない。ON/OFF履歴は監査可能にし、OFF項目を勝手に削除しない。
 
 ### 20.2 Timer
@@ -645,8 +645,8 @@ P1 code/NCMと並行可能なのは、共通provenance/holdout/resume/checkpoint
 
 ### 20.3 更新されない状態snapshot
 - モデルは指定時点のstate snapshotを取得できる。取得後はread-only/immutableで、live stateの更新を反映しない。最新状態が必要なら新しいsnapshotを明示取得する。
-- revision、timestamp、component/version、content hash、対象範囲、取得理由を持ち、TaskTree/Workbench/slot/inbox/timer metadata等への参照を束ねる。巨大tensor/binaryはcontent-addressed referenceにする。
-- snapshot readでlive stateを変更しない。restoreは別操作・別権限・別検証ゲート。既存TaskTree/Workbench/checkpoint snapshotの責務を置換せず、時点整合したread-only viewを作る薄い層から始める。
+- revision、timestamp、component/version、content hash、対象範囲、取得理由を持ち、GraphPlan/Workbench/slot/inbox/timer metadata等への参照を束ねる。巨大tensor/binaryはcontent-addressed referenceにする。
+- snapshot readでlive stateを変更しない。restoreは別操作・別権限・別検証ゲート。既存GraphPlan/Workbench/checkpoint snapshotの責務を置換せず、時点整合したread-only viewを作る薄い層から始める。
 
 ### 20.4 実装順
 1. Toggle Notebook schema/APIとON/OFF semantics。
@@ -664,7 +664,7 @@ P0の認知操作/trace契約を土台に、P1の本格学習へ入る前に次�
 1. foreground/background固定役割をpeer slotへ置換。baseline pool 2、最低idle 2枠（active taskとは別）、bounded add/remove、drain/cancel/recovery。
 2. slot占有率・context/KV予算・resource/thermal admissionとtyped inboxを実装。モデルがtask割当と情報投入先を選べるようにする。
 3. 常駐holding cost加算と追加slot起因の検証済み失敗penalty x1.05を、成功報酬から分離して既存ledgerへ接続。
-4. Toggle Notebook、Timer、immutable state snapshotを内部モデルの基本primitiveとして提供する。TaskTree/Workbenchの責務は複製しない。
+4. Toggle Notebook、Timer、immutable state snapshotを内部モデルの基本primitiveとして提供する。GraphPlan/Workbenchの責務は複製しない。
 5. slot/inbox/occupancy/primitiveのtrace・evaluator・再現性テストを用意し、最低idle 2枠を保ったまま実測する。
 
 P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通trace schema準備、task分割/統合・「分散しない」判断のoffline学習はP1共通data/holdout基盤と並行して先行可能。NCM codec/generatorはP1共通前提成立後に開始し、peer-slot上の実行はP0.5で検証済みの範囲に限る。
@@ -782,7 +782,7 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
 2. **P0.5 buildをP0の契約に接続する。** DuplexTaskManagerをpeer-slotと誤認せず、slot identity/lifecycle・minimum idle 2・typed inbox・occupancy・Notebook/Timer/snapshotの不足を実装単位へ分ける。
 3. **SI-0を低負荷で並行実施する。** 0:0表示の実consumer、reward/progress/efficiency/resource cost/budgetの所有者を追跡し、式や台帳を先に変更しない。
 4. **P1共通gateを整える。** 現行の数値文字列80/20 task familyからCode/NCMへ飛ばず、source/license/family split/holdout/manifest/resume/restore/resource preflightを先に確立する。
-5. **P1-NCM比較の正本を確定する。** canonical Residual-VQ codec→freeze→shared-GRU generator→fixed corruptionを基準にする。ローカルで作成したBLT-D/NCM/H-Net diffusion候補はGitHub mainに対応ファイルがまだ見つからないため、同期・差分・architecture compatibilityを確認するまではlocal experimental扱いとする。
+5. **P1-NCM比較の正本を確定する。** canonical Residual-VQ codec→freeze→candidate backbone generator→fixed corruptionを基準にする。ローカルで作成したBLT-D/NCM/H-Net diffusion候補はGitHub mainに対応ファイルがまだ見つからないため、同期・差分・architecture compatibilityを確認するまではlocal experimental扱いとする。
 6. **研究trackはauditから開始する。** Coconut/LaRA/Latent ECoT/PEARL/FlowAgentはlicense・task・baseline auditまでを先行可能とし、データ生成・学習・runtime接続は各依存gate後に行う。
 7. **P6 task-runtime research（PLAN ONLY）:** StarPU 1.5.0 DARTSのAPI/version/build/licensing/Android portabilityを確認し、DC-M task graph・data locality・ResidentMemoryStore/PlacementLedgerとの統合候補を文書化する。DARTSはdata-aware task ordering/eviction候補であり、ResourceBudgetVectorやmodel autonomyを置き換えない。P5後のv1.0 gate前はdefault-path変更・長時間benchmark・runtime切替を行わない。
 8. **Burn conditional evaluation (PLAN ONLY):** do not start a Rust/Burn migration by default. First establish PyTorch + NumPy end-to-end latency and correctness baselines. Evaluate Burn only for a concrete operation whose Python orchestration/boundary overhead is measured to be material; adopt only if matched end-to-end latency, transfer/sync, memory, numeric/state parity, restore, fallback and maintenance cost are superior. No Burn implementation is currently present.
@@ -851,7 +851,7 @@ Insert the following gate **between multiscale Residual-VQ codec training and co
 6. If any residual level fails its predeclared multi-seed/holdout thresholds or shows persistent collapse, keep the codec unfrozen and preserve the failed candidate/report. Do not freeze a known-collapsed codec.
 7. Freeze only after per-level health, reconstruction, information retention, deterministic encode/decode replay, version fingerprints and checkpoint restore pass. Record an explicit adopt/reject/defer decision.
 
-This is a gate addition to the canonical route; it does not replace the existing Byte/BPE baseline → codec → freeze → shared-GRU generator → fixed corruption → policy order.
+This is a gate addition to the canonical route; it does not replace the existing Byte/BPE/H-Net segmentation baselines → codec → freeze → candidate backbone generator → fixed corruption → policy order.
 
 ### 21.8.2 P1-NCM / P4 — distinguish adjacent collapse modes
 
@@ -890,7 +890,7 @@ Extend retrieval evaluation to four independently observable stages:
 3. selected context survives token-budget trimming and is actually injected into the provider;
 4. final answer preserves the relevant fact/evidence and its provenance.
 
-Measure recall@k, MRR/nDCG where appropriate, source/evidence coverage, ranking stability, truncation/drop reasons, injected-token coverage and answer/evidence correctness. A stored item missing from retrieval or prompt injection is a retrieval/presentation miss, not model forgetting. Keep Workbench/TaskTree/evidence as canonical state; indexes and compressed context remain derived projections.
+Measure recall@k, MRR/nDCG where appropriate, source/evidence coverage, ranking stability, truncation/drop reasons, injected-token coverage and answer/evidence correctness. A stored item missing from retrieval or prompt injection is a retrieval/presentation miss, not model forgetting. Keep Workbench/GraphPlan/evidence as canonical state; indexes and compressed context remain derived projections.
 
 ### 21.8.6 P3 state restoration — preserve ownership boundaries
 
@@ -906,7 +906,7 @@ Keep provider/runtime state restoration separate from semantic knowledge retenti
 1. **Now / low-load, before NCM codec training:** add the metrics, manifest fields, per-level reporting and frozen-reference evaluation contract to the P1 candidate configuration/report schema. No active model/checkpoint changes.
 2. **P1 common gate:** complete data provenance/family splits/independent holdouts/resume/restore and old-capability regression suite before any substantial NCM or continual-learning run.
 3. **P1-NCM codec:** establish Byte and BPE baselines; train candidate codec; run per-level collapse/effective-rank/reconstruction gates; compare prevention ablations; only then freeze.
-4. **P1-NCM generator/corruption:** train the shared-GRU-compatible generator against the frozen, integrity-passing codec; evaluate per-level information retention, unseen scales/lengths and fixed-corruption baseline before model-controlled policy.
+4. **P1-NCM generator/corruption:** train the candidate backbone generator against the frozen, integrity-passing codec; evaluate per-level information retention, unseen scales/lengths and fixed-corruption baseline before model-controlled policy.
 5. **P4 H-Net interoperability:** independently measure Byte/BPE/H-Net segmentation first; connect to the accepted NCM version only after P1-NCM passes. Keep cross-space alignment explicit.
 6. **Quantization:** compare full-precision master and direct quantized candidates independently of codec training; keep IQ4_NL as a measured external-provider format, not the Native master.
 7. **Memory/retrieval and P3 restore:** run stored→retrieved→injected→answered coverage tests and provider-specific full restore tests as separate gates; neither is inferred from the other.
@@ -979,13 +979,13 @@ This is a schedule/design update only. It does not mean any gate, model, runtime
 - Fast Byte Latent Transformerを外部比較候補として追加し、最初のBLT-S実験は**固定k=16**とする。
 - 初回評価ではBLT-S k設定・draft/verification policyをfreezeし、model-controlled kやadaptive speculation depthを同時導入しない。
 - BLT-Sはlocal decoderでpatch boundaryを越えてdraftし、full BLTでverifyする。greedy decodingでは標準BLT ARと同じ出力を保証する設計。論文ではtask/model別にmemory-bandwidth削減とacceptance rateのtrade-offが報告される。
-- BLT-Sは外部byte-level実行候補であり、NCMやNative shared-GRUを自動置換しない。比較はquality・latency・memory bandwidth・rollback・long-contextを揃える。
+- BLT-Sは外部byte-level実行候補であり、NCMやNative backboneを自動置換しない。比較はquality・latency・memory bandwidth・rollback・long-contextを揃える。
 - Paper: https://arxiv.org/abs/2605.08044
 
 ### 23.5 計画・ツール実行: GraphPlan + LLMCompiler + P-ReAct
 
 - GraphPlanを計算器、read-only retrieval/search/file inspection、task dependency、plan、notes/evidence、verification、deferred writesを含む統一plan representationとして採用する。
-- LLMCompilerのplanner/task-fetcher/asynchronous parallel executor mechanicsをGraphPlanのexecutorへ移植する。別workflow managerは作らずTaskTree/既存task lifecycleと所有権を整理する。
+- LLMCompilerのplanner/task-fetcher/asynchronous parallel executor mechanicsをGraphPlanのexecutorへ統合する。TaskTreeはmigration/compatibility期間後にcanonical workflow authorityから外す。
 - rollback/revisionはimmutable revision IDとparent IDを持つversioned tree lineageで表現する。GraphPlan自体はDAG/graphとして保持し、node attempt/evidenceを消さずにrevision treeからrollback/replanする。
 - LLMCompiler mechanicsをGraphPlan executorへ統合し、TaskTreeはmigration/compatibility期間後にcanonical workflow authorityから外す。
 - P-ReActは互換性のあるdiffusion-generation pathに限るcapability-gated early-dispatch adapterとする。H-Net/NCM/PHOTONなど非DLM経路へdenoising semanticsを強制しない。standalone serial ReActは実装予定から除去し、必要時のみbenchmark baselineとして残す。CIDは研究参照のみとする。
@@ -1026,7 +1026,7 @@ The current cross-cutting target and its research references are recorded in `do
 - Mamba-3 is the proposed model-side logical sequence/state manager. It does not replace physical ResourceBudget/StarPU scheduling. Preserve NCM's same-level parallel positions; ordinary causal recurrence across positions is not assumed equivalent.
 - Block-wise DLM is a distinct generation mode and must be compared by its block-causal/bidirectional-within-block semantics and KV behavior, not conflated with NCM levels.
 - KV roles remain distinct: DGE eviction timing, R-KV retention scoring, DCKV learned KV encoding. Their composition is a hypothesis pending compatibility tests against the actual KV owner.
-- DiffuPlan provides editable planning state; TaskTree remains canonical for task identity, dependencies and lifecycle. Accepted edits pass through a versioned validation/commit adapter.
+- DiffuPlan provides editable planning state; GraphPlan is canonical for task identity, dependencies and lifecycle. Accepted edits pass through a versioned validation/commit adapter. TaskTree remains only as migration/compatibility input until parity is proven.
 - Static World stores versioned snapshots/memos/evidence/representation metadata. Dynamic World tracks live RAM/VRAM/NPU buffers, placement, execution routes, transfers, queues and observed utilization.
 - PyTorch + NumPy remains the execution baseline. Burn is optional and requires matched end-to-end superiority. StarPU/DARTS is an independent optional scheduling layer; DARTS is a scheduler integrated into StarPU.
 - HNetLite is moved to `src/ai/native/legacy/`; the old heuristic NCM path is explicitly named `LegacyNCMRefinementPath` while retaining `NCMInferencePath` as a compatibility alias. No active model/checkpoint/provider is replaced.
