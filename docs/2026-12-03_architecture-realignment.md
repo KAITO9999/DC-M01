@@ -32,25 +32,27 @@ Provisional composition: DGE determines *when* to evict; R-KV can determine *whi
 
 DCKV's prompt-KV codec does not automatically encode Mamba-3 recurrent state, H-Net boundaries, NCM codebooks or TaskTree state. Those require explicit typed state records and versioned adapters.
 
-## 3. DiffuPlan, TaskTree and dynamic execution
+## 3. DiffuPlan, GraphPlan and dynamic execution
 
 Research reference: [DiffuPlan (arXiv:2610.24717)](https://arxiv.org/abs/2610.24717), [official implementation](https://github.com/Jaasssoooonnnnn/DiffuPlan). The paper's Action Mode emits search/update/replan/answer actions; Edit Mode reconstructs selected earlier plan spans using later evidence, with unselected content preserved.
 
 DiffuPlan is the intended paper reference, not the unrelated Differentiable Planning Library named DiffPlan. Its core is an editable plan state: later evidence can rewrite affected earlier spans while preserving unaffected content. The DC-M adaptation should keep:
 - DiffuPlan editable plan/canvas state and local edit masks;
-- TaskTree's canonical task IDs, dependency edges, lifecycle and execution status;
-- a validation/commit adapter that maps accepted plan edits to TaskTree revisions, invalidating only affected descendants;
+- GraphPlan's canonical task IDs, dependency edges, lifecycle, ready-state and execution status;
+- a validation/commit adapter that maps accepted plan edits to GraphPlan revisions, invalidating only affected descendants;
 - evidence provenance and state-version checks so stale edits cannot overwrite newer observations.
 
-Do not make DiffuPlan and TaskTree competing task managers. DiffuPlan decides *which plan region to revise*; TaskTree remains authoritative for *what tasks exist and what has executed*.
+Do not make DiffuPlan and GraphPlan competing task managers. DiffuPlan decides *which plan region to revise*; GraphPlan remains authoritative for *what tasks exist and what has executed*. LLMCompiler contributes task-fetching and asynchronous DAG execution mechanics. P-ReAct is a capability-gated early-dispatch adapter only for compatible diffusion-generation paths.
 
 ## 4. Dynamic execution and resource placement
 
 Research references: [StarPU runtime](https://starpu.gitlabpages.inria.fr/), [DARTS data-aware reactive task scheduler](https://www.sciencedirect.com/science/article/pii/S0743731525001376). StarPU provides task execution, dependency tracking and data movement across heterogeneous memories; DARTS is a scheduler integrated into StarPU, designed around data locality and memory-constrained/out-of-core task graphs. Treat DARTS as a StarPU scheduling policy/extension, not as a second independent runtime.
 
 - **StarPU/DARTS:** candidate runtime for dynamic coarse-grained task/data assignment across eligible CPU/GPU/NPU workers. Candidate work units include chunk groups, NCM levels, multimodal subgraphs and memory batches—not individual tokens or neurons.
-- **TaskTree:** remains the canonical workflow/task dependency and lifecycle structure.
-- **DiffuPlan:** maintains an editable planning state and reconstructs only affected plan spans when later evidence changes an earlier assumption. Treat it as the model-side editable planning representation; commit accepted edits into TaskTree through validation rather than letting the diffusion state bypass TaskTree's canonical lifecycle. The paper's shared block-diffusion model uses block-causal Action Mode and full-canvas Edit Mode.
+- **GraphPlan:** is the target canonical workflow/task dependency and lifecycle structure. TaskTree is retained only as a migration/compatibility source until GraphPlan parity is proven.
+- **LLMCompiler:** contributes ready-task fetching, dependency-aware scheduling and asynchronous DAG execution; it is not a second plan manager.
+- **DiffuPlan:** maintains editable planning state and reconstructs only affected plan spans when later evidence changes an earlier assumption. Commit accepted edits into GraphPlan through validation rather than letting diffusion state bypass canonical lifecycle. The paper's shared block-diffusion model uses block-causal Action Mode and full-canvas Edit Mode.
+- **P-ReAct:** may dispatch validated tool-call spans early only when the active model route has compatible diffusion/denoising semantics; it is not forced onto H-Net/NCM/PHOTON paths.
 - **ResourceGovernor / ResourceBudgetVector:** retain hard ceilings, admission, telemetry confidence and fallback authority.
 - **PlacementLedger / ResidentMemoryStore:** retain canonical identity and physical placement ownership. External scheduler handles are temporary mappings only.
 
@@ -128,3 +130,14 @@ The existing `NCMInferencePath` is explicitly a heuristic adapter, and `HNetLite
 8. Keep old HNetLite isolated as legacy and retain the heuristic refinement adapter only for current compatibility; remove either only after the new integrated path passes its own tests.
 
 No active runtime, checkpoint, training corpus, provider or default execution route is changed by this document.
+
+
+## 8. 2026-12-03 amendment — workflow and backbone authority
+
+The master plan §§25 and `docs/2026-12-02_unified-learning-and-runtime-roadmap.md` §10 supersede older TaskTree-canonical and shared-GRU-final-backbone wording in this document.
+
+- GraphPlan replaces TaskTree as the target workflow authority; TaskTree remains a migration source/temporary compatibility facade only.
+- GRU/TinyCharGRU is prototype-only. Final backbone selection remains open.
+- Encoder/Decoder MoE uses a shared Expert Pool and shared learned expert memory within one model; router details remain open.
+- NCM is a candidate; PHOTON-like hierarchical alternatives may replace it only after matched comparison and explicit approval.
+- No runtime or implementation status is implied by these plan amendments.
