@@ -22,8 +22,9 @@
 14. `docs/2026-11-28_research-sources-index.md`: 現行実装・候補runtime・研究予定で参照した論文、公式docs、upstream codeのsource index。ライセンス・対象platform・証拠限界を個別に確認する。
 15. `docs/2026-11-29_integrated-runtime-reasoning-architecture.md`: Burn × StarPU/DARTS × Effective Neuron、H-Net × Mamba-3 × NCM/RQ-MoE、LRT/DiffuPlan/CID、labelled snapshot retrieval、計算/コード委託の横断統合設計。既存phase gateと責務所有権は変更しない。
 16. `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md`: H-NetのEncoder/Main/Decoderを一つの機能グラフとして扱うNCM統合と残差経路の生成安全性。
-17. `docs/2026-11-29_burn-first-native-execution-plan.md`: StarPU比較を前提にせず、Burn CPU基盤→Native演算→共有GRU→device backendを段階構築する先行実行計画。
-18. `docs/2026-12-02_unified-learning-and-runtime-roadmap.md`: BSQ/LGQ/LFQ text transfer, model-controlled r policy, frozen NCM hierarchy, terminal prediction reuse, Fast BLT/BLT-S k=16, GraphPlan + LLMCompiler + P-ReAct, write barrier and candidate learning-source registry. This is the current integrated route detail; current decisions are mirrored in this master plan.
+17. `docs/2026-11-29_burn-first-native-execution-plan.md`: historical proposal only; superseded on 2026-12-03 by the conditional Burn evaluation policy.
+18. `docs/2026-12-02_unified-learning-and-runtime-roadmap.md`: BSQ/LGQ/LFQ text transfer, model-controlled r policy, frozen NCM hierarchy, terminal prediction reuse, Fast BLT/BLT-S k=16, GraphPlan + LLMCompiler + P-ReAct, write barrier and candidate learning-source registry.
+19. `docs/2026-12-03_architecture-realignment.md`: current cross-cutting target for H-Net → NCM → H-Net, Mamba-3 logical state management, DCKV/R-KV/DGE, Block-wise DLM, DiffuPlan/TaskTree, Static/Dynamic World and conditional Burn policy. Where it conflicts with older Burn-first text, this 2026-12-03 decision record takes precedence.
 
 古い予定表・監査スナップショットは、固有の根拠・判断履歴を持つ場合は削除せず「履歴/置換済み」と明示する。現行の判断は正本から参照し、古い内容が実行順や現在状態を上書きしないようにする。
 
@@ -316,7 +317,7 @@ P3〜P5の実装と並行して、docs/2026-11-13_p6-learning-method-review.md�
 7. workspace外へのread/write、symlink/path traversal、network、child process、fork bomb、CPU/RAM/time/output/file quota、signal/group cleanup、環境変数漏洩を攻撃テストする。
 8. StarPU / DARTSはP6の候補runtimeとして段階評価する。まずDARTSのdata-locality/out-of-core schedulingを、既存WorkloadAwareScheduler・PlacementLedger・ResidentMemoryStore・BackendExecutionRouterと責務比較する。既存logical ID/generation/quality gate/ResourceGovernorはDC-M側に保持し、StarPUのdata handles・replica/coherency・task DAG・transfer schedulingはadapter経由で利用する。既存executorはcodelet候補として個別適格性・parityを確認し、NPU/Android対応を仮定しない。P5後のv1.0 gateを越えるまでは研究・prototypeのみで、default runtime置換は禁止。比較はcompute/transfer/sync/end-to-end latency、transfer bytes、peak memory、throughput、P50/P95/P99、parity/fallbackを含む。
 
-**2026-11-29 combined candidate:** Burn is the tensor/kernel execution candidate; StarPU/DARTS is the coarse task/data scheduler; Effective Neuron remains the logical activation/state owner. Respect RB-5/RB-6 order: first benchmark StarPU/DARTS independently, then verify Burn CPU/stateful-GRU parity, then test a StarPU CPU codelet invoking a Burn CPU operation, and only afterward supported device-buffer/queue interop. Avoid per-token/per-neuron tasks; preserve recurrent dependencies and map coarse groups/subgraphs. QAT and Android/Qualcomm support remain version/platform-specific gates.
+**2026-12-03 correction:** PyTorch + NumPy remains the execution baseline. Burn is an optional per-operation candidate and must demonstrate end-to-end superiority (including Python/Rust boundary, conversion, transfer and sync costs) before adoption. StarPU/DARTS is independent of Burn; StarPU supplies heterogeneous task/data management and DARTS is a data-aware scheduler within that runtime. Avoid per-token/per-neuron tasks; preserve recurrent dependencies and map coarse groups/subgraphs.
 
 完了条件: 実backend dispatchが確認されるか、OS隔離外から越えられないこととquotaを実証する。P0の90% code benchmark gateも満たすまで教育用VMの実行権限を開放しない。
 
@@ -336,7 +337,7 @@ The detailed candidate architecture is in `docs/2026-11-29_integrated-runtime-re
 - **P3 → P4:** low-resolution labelled cache and snapshot similarity recall are designable early, but persistent state reuse waits for full snapshot identity, restore and rollback. Similarity produces a candidate, not automatic restoration.
 - **P4 / P0 trace:** LRT latent refinement, DiffuPlan selective plan revision and CID phase-1 asynchronous read-only tool access are staged separately before composition. Compare LRT against the existing Coconut / LaRA / Latent ECoT latent-reasoning branch as alternatives rather than stacking every refiner. Tool intents remain typed proposals through TaskTree/Host/VerifiedToolTraceStore; no permission bypass.
 - **P0/P0.5/P6:** safe calculation/read-only compute may use approved adapters and workers. Arbitrary code execution requires the P6 OS-enforced isolation and blind-code gates. Delegation/fallback evidence uses the existing verified learning path only under its eligibility rules.
-- **P3/P5 → P6:** Effective Neuron owns logical activation/state; Burn executes eligible kernels; StarPU/DARTS schedules coarse task/data movement within ResourceBudget. Physical placement/default runtime replacement remains after P5→v1.0 and the relevant parity, performance and rollback gates.
+- **P3/P5 → P6:** Effective Neuron owns logical activation/state; PyTorch/NumPy remains the baseline executor; StarPU/DARTS may schedule coarse task/data movement within ResourceBudget if measured bottlenecks justify it. Burn is optional and independently benchmarked. Physical placement/default runtime replacement remains behind the applicable parity, performance and rollback gates.
 
 Do not introduce another cache manager, scheduler/governor, task lifecycle, evidence store or persistent agent to implement this composition. Evaluate candidates by ablation; keep components separate when composition adds overhead or causes state/quality loss.
 
@@ -740,7 +741,7 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
    - Active Path固定、ownership map、lineage、rollback、full tests、品質/資源/安全評価。巨大hub分割は個別impact reviewと承認後のみ。
 10. **P6 — physical device execution / resource enforcement / OS-enforced isolation。**
     - P5後のv1.0 baselineに対して実CPU/GPU/NPU execution adapter・transfer/sync・ResourceBudgetVector enforcement・OS isolation/quota・adversarial testsを検証する。単一backend選択をモデル向け制御の中心に戻さず、複数resource domainを同時利用できる実行経路を評価する。
-    - Resource Budget Autonomy RB-0/RB-1のownership/telemetry auditはSI-0と並行可能。RB-2/RB-3のbudget/model contractはP0/P0.5 APIとの整合後、RB-4のoccupancy costはSI-1 ComputeAllowance/VOC確定後に行う。Burn B0-B2はP1共通gateと並行して先行構築し、GRU統合はP3 state contractに従う。StarPU/DARTS RB-5は必要性が確認された場合のみ後段で扱い、Burnの前提・比較対象にはしない。旧single-backend pathのretirementはRB-7のmatched evaluation/rollback後に限る。
+    - Resource Budget Autonomy RB-0/RB-1のownership/telemetry auditはSI-0と並行可能。RB-2/RB-3のbudget/model contractはP0/P0.5 APIとの整合後、RB-4のoccupancy costはSI-1 ComputeAllowance/VOC確定後に行う。Burn-first construction is withdrawn; retain PyTorch/NumPy and benchmark Burn only if a specific hotspot justifies it. StarPU/DARTS RB-5 remains independent and conditional on a measured scheduling/data-locality need.旧single-backend pathのretirementはRB-7のmatched evaluation/rollback後に限る。
 11. **P7 — integrated evaluation/release。**
     - 全task family holdout、quality/latency/resource/security、migration/rollbackを統合評価する。
 
@@ -783,7 +784,7 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
 5. **P1-NCM比較の正本を確定する。** canonical Residual-VQ codec→freeze→shared-GRU generator→fixed corruptionを基準にする。ローカルで作成したBLT-D/NCM/H-Net diffusion候補はGitHub mainに対応ファイルがまだ見つからないため、同期・差分・architecture compatibilityを確認するまではlocal experimental扱いとする。
 6. **研究trackはauditから開始する。** Coconut/LaRA/Latent ECoT/PEARL/FlowAgentはlicense・task・baseline auditまでを先行可能とし、データ生成・学習・runtime接続は各依存gate後に行う。
 7. **P6 task-runtime research（PLAN ONLY）:** StarPU 1.5.0 DARTSのAPI/version/build/licensing/Android portabilityを確認し、DC-M task graph・data locality・ResidentMemoryStore/PlacementLedgerとの統合候補を文書化する。DARTSはdata-aware task ordering/eviction候補であり、ResourceBudgetVectorやmodel autonomyを置き換えない。P5後のv1.0 gate前はdefault-path変更・長時間benchmark・runtime切替を行わない。
-8. **Burn段階移行（PLAN ONLY）:** BurnをRust Native MLの長期候補として、既存PyTorch/NumPy/wgpu経路を一括置換せず段階比較する。順序は (a) model/checkpoint/GRU state/数値parity契約の確立、(b) CPU推論の独立prototype、(c) 学習/autodiff/QATの比較、(d) 既存wgpu device/queue共有を含むVulkan経路、(e) attention/MoE/visual等の拡張。各段階で同一weights/data/seedによる品質・再現性・メモリ・速度比較とfallbackを通過した部分だけ昇格する。PyTorchは学習/正解参照として保持し、Burnをdefaultにする前に全対象componentのcheckpoint変換・restore・holdout parityを検証する。
+8. **Burn conditional evaluation (PLAN ONLY):** do not start a Rust/Burn migration by default. First establish PyTorch + NumPy end-to-end latency and correctness baselines. Evaluate Burn only for a concrete operation whose Python orchestration/boundary overhead is measured to be material; adopt only if matched end-to-end latency, transfer/sync, memory, numeric/state parity, restore, fallback and maintenance cost are superior. No Burn implementation is currently present.
 9. **モデル向け実行配置・ResourceState表現（PLAN ONLY）:** model context/decision inputに、論理データIDと実際の所在・実行経路に加えてCPU/GPU/NPU・各memory・transferのResourceBudgetVectorを提示する。device/backendは物理capability/measurementの属性として残すが、モデルに単一backendを選択させるaction fieldを中心にしない。read/write access、size/shape/dtype、resident/pinned状態、generation/version、転送元→先、実測latency/bandwidth、soft budget/hard headroom、burst、confidence/measurement ageをtyped featureとして提示する。モデルはtask分割・並列度・計算粒度・精度・cache/prefetch・常駐/延期等を自律的に決め、Hostは実在性・容量・権限・熱制限・hard ceilingのみを強制する。PlacementLedger/ResidentMemoryStoreを正本として重複台帳を作らない。詳細は[Resource Budget Autonomy](2026-11-28_resource-budget-autonomy-track.md)を参照。
 10. **QAT対応の数値表現とbenchmark feedback（PLAN ONLY）:** 現行QAT（chunk-wise staged fake quantization、STE、TQ4 proxy）は浮動小数点のmodel parameterを対象にし、proxy評価は診断用途、現行昇格/配備はfloat master基準であることを維持する。ResourceBudgetVector / telemetry / benchmark数値（RAM/VRAM容量・使用量、transfer latency/bandwidth、compute latency、P50/P95/P99、throughput、quality/error、occupancy cost等）を、単位・scale・range・missing/uncertain状態を明示した正規化/量子化model featureへ変換し、学習時にも同じ境界をfake-quantize + STE等で模擬する。生の計測値・単位・測定条件・標本数・分布は監査用に保持し、丸めた値で正解ラベルやhost hard limitを置換しない。benchmarkは測定済み/推定/未計測を区別し、model-facing compact viewと監査用raw viewを分離する。resource-state feature quantizationはweight/activation QATとは別ablationにする。Burn公式現行docsではQAT未対応とされるため、Burn側で実装・parityが確認できるまでQAT gateを満たした扱いにしない。
 11. **推論互換性を満たした後の大規模runtime置換（PLAN ONLY）:** 互換性維持そのものを目的化しない。Qwen系外部モデル（GGUF/IQ4_NL等）の推論経路とNative共有GRUの推論経路が、それぞれ実際にロード・推論・状態復元まで成立し、同一条件の現行経路よりend-to-endで高速かつ品質を維持できるなら、framework / executor / kernel / memory manager / scheduler / backend routerを含む大規模な入れ替えを許容する。既存API・内部データ構造・backend構成への互換shimは、実利用者または移行期間に必要なものだけ残し、互換性のためだけに遅い旧経路を恒久維持しない。
@@ -791,7 +792,7 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
    - 比較条件はモデル/weights・量子化・入力/context長・batch・出力品質・hardware/backend・warm/cold状態を揃え、startup/load、compute、transfer、sync、end-to-end latency、throughput、P50/P95/P99、peak RAM/VRAM、転送量、電力/thermal sustained behaviorを記録する。転送込みend-to-endの優位を必須とし、kernel単体の速度だけで昇格させない。
    - Qwenは固定評価prompt/holdoutでtask quality・出力破損・長文安定性を、GRUはhidden-state step/cache/full-sequence parity・checkpoint load/restore・holdout qualityを検証する。モデル形式やcheckpointの変換が必要なら変換前後の品質・復元可能性・lineageを確認する。
    - 新経路が品質許容範囲内で一貫して高速、資源効率も改善し、rollback可能なら段階的にdefaultへ昇格できる。条件を満たした範囲では既存実装を広く置換してよく、PyTorch等の旧frameworkをtraining/referenceとして残すことも必須ではない。ただし評価基準・raw benchmark・モデル資産・変換元checkpoint・rollback手段は保持する。
-12. **Resource Budget Autonomy（PLAN ONLY）:** [専用track](2026-11-28_resource-budget-autonomy-track.md)に従い、単一backend selectionをCPU/GPU/NPU・memory・transfer等のResourceBudgetVectorへ置き換える。RB-0/RB-1 ownership/attribution auditをSI-0/P6 researchと並行し、RB-2 budget contract、RB-3 model-facing autonomy、RB-4 progressive occupancy cost/VOCをP0/P0.5/SI-1契約に接続する。RB-5 StarPU 1.5 DARTSはP5→v1.0後にdata-locality/out-of-core候補として比較し、モデル予算を上書きしないadapterが成立する場合のみ採用候補にする。RB-6 Burnはstaged migrationへ統合し、公式QAT未対応versionではQAT済みと扱わない。RB-7で新方式のmatched evaluation/rollbackが成立した後だけ旧single-backend selection pathをretireする。すべてPLAN ONLY。
+12. **Resource Budget Autonomy（PLAN ONLY）:** [専用track](2026-11-28_resource-budget-autonomy-track.md)に従い、単一backend selectionをCPU/GPU/NPU・memory・transfer等のResourceBudgetVectorへ置き換える。RB-0/RB-1 ownership/attribution auditをSI-0/P6 researchと並行し、RB-2 budget contract、RB-3 model-facing autonomy、RB-4 progressive occupancy cost/VOCをP0/P0.5/SI-1契約に接続する。RB-5 StarPU 1.5 DARTSはP5→v1.0後にdata-locality/out-of-core候補として比較し、モデル予算を上書きしないadapterが成立する場合のみ採用候補にする。RB-6 Burn is optional and subordinate to the matched end-to-end comparison gate; official QAT-unavailable versions cannot pass a QAT gate.RB-7で新方式のmatched evaluation/rollbackが成立した後だけ旧single-backend selection pathをretireする。すべてPLAN ONLY。
 
 ### 21.7 GitHub mainの実装状態照合 (2026-11-28)
 
@@ -803,7 +804,7 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
 | Verified trace | VerifiedToolTraceStoreはaccepted + executed + PASS + evidenceを学習適格条件にするが、ACTIVE_PATHではlive model/tool loop未接続・実trace corpus未収集と記録 | 基盤あり、運用未完了 |
 | P0.5 peer-slot | DuplexTaskManagerは同一モデルを使うbounded ThreadPoolExecutor。slot identity/state、baseline pool 2 + minimum idle 2、typed inbox、occupancy/KV制御は確認できない | 未完了 |
 | P1 data | ACTIVE_PATHの現行active datasetは数値文字列の単一task family（80/20）。外部コードcorpusの採用・独立holdout・本格SFTは未完了 | 共通gate未達 |
-| P1-NCM | NCMInferencePathはcoarse/structure/detail/verificationのprompt refinement。Residual-VQ codec、learned hierarchical generator、discrete corruption controllerはmainに存在しない。HNetLiteは別のbyte-sequence実験 | 未完了 |
+| P1-NCM | LegacyNCMRefinementPath (backward-compatible alias: NCMInferencePath) is heuristic prompt refinement. Residual-VQ codec and learned hierarchical generator are not connected to active runtime. HNetLite is an isolated legacy byte-sequence experiment | 未完了 |
 | P2 visual | 小規模synthetic smoke/evaluatorは存在するが、meaningful-scale・広いholdout・cycle consistencyは未達 | 未完了 |
 | P3 state bridge | CPU cached-generation observerとbridge snapshot primitiveは存在するが、全componentのproduction codecとend-to-end full restore/restartは未完了 | 部分実装 |
 | P4 semantic/demo | semantic/evidence/demo primitivesは存在するが、external corpus・SFT・blind holdoutによる性能実証は未完了 | 部分実装 |
@@ -814,7 +815,7 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
 **解釈上の注意:**
 - 404はGitHub mainの指定pathにファイルが存在しないことを示す。別branch・別path・Termuxローカル作業ツリーまで不存在と断定しない。
 - DuplexTaskManagerのworker数制限やCPUThreadBudget slotはpeer-slot identity/lifecycle/inboxを意味しない。
-- NCMInferencePathの存在をlearned NCM codec/generatorの存在と混同しない。
+- LegacyNCMRefinementPath / NCMInferencePath must not be mistaken for the learned NCM codec/generator.
 - この照合は実装・学習の完了を示すものではなく、以後の優先順を誤らないための状態基準である。
 
 **現在の判定:** 6 trackの統合と全体順序の再決定、およびGitHub mainの主要gate状態照合を完了。P0〜P7や各研究trackの実装・学習・昇格を完了したという意味ではない。
@@ -933,13 +934,13 @@ Detailed architecture and stepwise acceptance procedure: `docs/2026-11-29_unifie
 - Burn is a tensor/kernel execution candidate; StarPU/DARTS is a task-DAG/data-locality runtime candidate. They are complementary, not direct substitutes.
 - Burn can replace a specific PyTorch/hand-written execution component only after stateful GRU, weight/checkpoint, numerical parity, restore, fallback and matched end-to-end tests.
 - StarPU/DARTS can replace or underlay only coarse task/data scheduling after ResourceBudgetVector/model-plan ownership is stable. It must not own Effective Neuron logical IDs, canonical placement state, hard limits or model intent.
-- **Burn is constructed first and independently of StarPU:** B0 source/ownership audit immediately; B1 isolated Burn CPU substrate alongside P1 common-data work; B2 operation-level Native ports; B3 shared-GRU state/checkpoint adapter when the P3 state contract is stable; B4 device backends; B5 training/autodiff/quantization; B6 component promotion and rollback. See `docs/2026-11-29_burn-first-native-execution-plan.md`.
-- Burn B0-B2 do not require waiting for P5/v1.0/P6 because they do not replace the active runtime, alter checkpoints or enable arbitrary execution. Stateful GRU integration follows its Native state-contract dependency. Default-path replacement, physical placement, OS isolation and unrestricted execution remain behind the applicable P5→v1.0→P6 gates.
-- StarPU/DARTS is deferred and optional. No Burn-vs-StarPU comparison is scheduled. Consider StarPU only later if a measured coarse task/data-locality bottleneck remains; it is not a prerequisite for Burn or an owner of model/resource state.
+- **Burn-first is superseded:** PyTorch + NumPy remains the baseline. Burn may be evaluated only for a bounded hotspot and only if matched end-to-end measurements justify it. StarPU/DARTS is evaluated independently.
+- No Burn B0-B2 construction is currently scheduled. Any optional candidate must remain isolated, preserve active providers/checkpoints and pass its own parity/restore/resource/rollback gates.
+- StarPU/DARTS is independent of Burn and optional. Consider it only when a measured coarse task/data-locality bottleneck remains; it is not an owner of model/resource state.
 
 ### 22.3 Next actionable work
 
-The current queue's first incomplete gate remains P0 protocol-capable action boundary. Create a separate candidate lineage with required structured-output vocabulary, strict schema/fail-closed tests and pending approval trace; do not mutate current checkpoints or enable execution. After P0 acceptance, implement P0.5 peer-slot foundation, then complete P1 common data/reproducibility gate. SI-0 may proceed in parallel as a low-load source/ownership audit. H-Net composition and Burn/StarPU implementation are not the next task.
+The current queue's first incomplete gate remains P0 protocol-capable action boundary. Create a separate candidate lineage with required structured-output vocabulary, strict schema/fail-closed tests and pending approval trace; do not mutate current checkpoints or enable execution. After P0 acceptance, implement P0.5 peer-slot foundation, then complete P1 common data/reproducibility gate. SI-0 may proceed in parallel as a low-load source/ownership audit. P0 remains the main critical path. Isolated source-reference audit/vendoring may proceed without changing the active runtime; H-Net/NCM integration, cache stages and StarPU/DARTS remain staged research. Burn-first construction is not scheduled.
 
 This is a schedule/design update only. It does not mean any gate, model, runtime, training run or benchmark is complete.
 
@@ -1013,3 +1014,17 @@ This is a schedule/design update only. It does not mean any gate, model, runtime
 7. P2–P7は既存のmaster dependency gatesに従い、品質・resource・restore・rollbackを通過した部品だけを昇格する。
 
 **Status:** 正本・予定表の更新のみ。quantizer、r-selector、NCM hierarchy、BLT-S、GraphPlan executor、P-ReAct、モデル重み、checkpoint、active runtime、学習処理は変更・有効化していない。
+
+
+## 24. Architecture and execution realignment (2026-12-03)
+
+The current cross-cutting target and its research references are recorded in `docs/2026-12-03_architecture-realignment.md`. This addendum supersedes earlier Burn-first ordering without changing the P0–P7 dependency chain or active runtime.
+
+- Target research graph: H-Net → NCM → H-Net. The upstream H-Net/NCM reference modules are now isolated under `third_party/research_refs/`; they are not imported by the active runtime and no training/dependency installation has occurred.
+- Mamba-3 is the proposed model-side logical sequence/state manager. It does not replace physical ResourceBudget/StarPU scheduling. Preserve NCM's same-level parallel positions; ordinary causal recurrence across positions is not assumed equivalent.
+- Block-wise DLM is a distinct generation mode and must be compared by its block-causal/bidirectional-within-block semantics and KV behavior, not conflated with NCM levels.
+- KV roles remain distinct: DGE eviction timing, R-KV retention scoring, DCKV learned KV encoding. Their composition is a hypothesis pending compatibility tests against the actual KV owner.
+- DiffuPlan provides editable planning state; TaskTree remains canonical for task identity, dependencies and lifecycle. Accepted edits pass through a versioned validation/commit adapter.
+- Static World stores versioned snapshots/memos/evidence/representation metadata. Dynamic World tracks live RAM/VRAM/NPU buffers, placement, execution routes, transfers, queues and observed utilization.
+- PyTorch + NumPy remains the execution baseline. Burn is optional and requires matched end-to-end superiority. StarPU/DARTS is an independent optional scheduling layer; DARTS is a scheduler integrated into StarPU.
+- HNetLite is moved to `src/ai/native/legacy/`; the old heuristic NCM path is explicitly named `LegacyNCMRefinementPath` while retaining `NCMInferencePath` as a compatibility alias. No active model/checkpoint/provider is replaced.
