@@ -3,13 +3,13 @@
 # DC-M01 Active Path / Experimental Boundary
 
 
-> **Latest roadmap alignment (2026-12-02):** current candidate route and supersession decisions are in `docs/2026-11-13_master-implementation-plan.md` §23 and `docs/2026-12-02_unified-learning-and-runtime-roadmap.md`. This operational inventory does not imply those candidates are active: BSQ/LGQ/LFQ and model-controlled r (default 16), frozen NCM hierarchy, terminal/sufficiency reuse audit, Fast BLT / fixed BLT-S k=16, GraphPlan + LLMCompiler + P-ReAct and the post-reasoning write barrier remain scheduled/research-only. Current active provider/checkpoint and P0/P0.5/P1 status below are not changed by that roadmap.
+> **Latest roadmap alignment (2026-12-03):** see master plan §§23–25 and `docs/2026-12-02_unified-learning-and-runtime-roadmap.md` §10. GraphPlan is the target replacement for TaskTree; LLMCompiler mechanics and capability-gated P-ReAct are planned. Encoder/Decoder MoE shares one Expert Pool and learned expert memory. GRU/TinyCharGRU is prototype-only, not the final backbone. NCM remains a candidate with a conditional PHOTON-like comparison/replacement branch. These are plan decisions only; active provider/checkpoint/runtime status below is unchanged.
 
 **Identity:** DC-M is the formal AI/system name; DC-M01 is this project/repository identifier. `TinyCharGRU` names the current small GRU implementation and its checkpoint lineage only. Do not present it as the formal DC-M name or as the completed final architecture.
 
 Status: runtime-path inventory refreshed 2026-11-10; architecture priority clarified 2026-11-13. `configs/runtime.json` currently selects `qwen35-memory` as the external resident-provider route, while `tinychargru` remains registered as the native provider/fallback. This records configuration/provider wiring, not proof that the Qwen process is currently running or can freshly start with the present missing mmproj file.
 
-**Target native-model architecture:** the main development path is one DC-M-owned GRU core shared by text, code, and visual modalities through adapters, as specified in `docs/2026-11-11_gru-native-multimodal-rebuild-plan.md`. Qwen/llama.cpp is a lower-priority external reference/teacher/comparison route, not the architecture that the native model must become. Current implementation gaps and phase ordering: `docs/2026-11-13_design-implementation-reconciliation.md`.
+**Target native-model architecture:** final backbone remains open; the research target is a backbone-neutral H-Net → NCM → H-Net path with Mamba-3 as a model-side state/sequence candidate and shared-pool Encoder/Decoder MoE. GRU/TinyCharGRU is a prototype/test/reference route only. Qwen/llama.cpp remains an external provider/reference/teacher path, not the Native architecture target. Current implementation gaps and phase ordering: `docs/2026-11-13_design-implementation-reconciliation.md`.
 
 ## Primary entry
 
@@ -409,3 +409,13 @@ The preferred cross-system contract is therefore: canonical typed internal state
 - The inspected source tree contains no NCM residual codebook/codec, learned hierarchical generator, discrete corruption-policy controller or model-selected initial corrupted-state path. No NCM training run is recorded by this update.
 - The master plan now places initial NCM codec/generator learning in the P1-NCM candidate branch. H-Net Byte/BPE interoperability remains a later P4 parallel research item after separate baselines.
 - Existing tokenizers, active checkpoints, source datasets and provider selection are unchanged. Detailed design and proposed future source boundaries: `docs/2026-11-15_ncm-semantic-tokenizer-integration.md`; run artifact contract: `learning/README.md`.
+
+
+## 2026-12-03 architecture and workflow correction
+
+- GraphPlan is the target canonical workflow authority replacing TaskTree. Existing TaskTree implementation and persisted state remain migration inputs/compatibility only until GraphPlan parity and restore gates pass.
+- LLMCompiler provides DAG task-fetch/scheduling/execution mechanics. P-ReAct is only enabled on compatible diffusion-generation routes.
+- Encoder/Decoder MoE is a same-model shared-Expert-Pool target with shared learned expert memory; router details remain experimental.
+- GRU and Multi-timescale GRU are prototype/reference baselines, not the final model assumption.
+- NCM is not irrevocable: PHOTON-like alternatives are a conditional comparison/replacement research branch.
+- This operational file records configuration and current implementation facts; the above does not mean any candidate is active or implemented.
