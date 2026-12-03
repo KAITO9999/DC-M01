@@ -24,7 +24,7 @@
 16. `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md`: H-NetのEncoder/Main/Decoderを一つの機能グラフとして扱うNCM統合と残差経路の生成安全性。
 17. `docs/2026-11-29_burn-first-native-execution-plan.md`: historical proposal only; superseded on 2026-12-03 by the conditional Burn evaluation policy.
 18. `docs/2026-12-02_unified-learning-and-runtime-roadmap.md`: BSQ/LGQ/LFQ text transfer, model-controlled r policy, frozen NCM hierarchy, terminal prediction reuse, Fast BLT/BLT-S k=16, GraphPlan + LLMCompiler + P-ReAct, write barrier and candidate learning-source registry.
-19. `docs/2026-12-03_architecture-realignment.md`: current cross-cutting target for H-Net → NCM → H-Net, Mamba-3 logical state management, DCKV/R-KV/DGE, Block-wise DLM, DiffuPlan/TaskTree, Static/Dynamic World and conditional Burn policy. Where it conflicts with older Burn-first text, this 2026-12-03 decision record takes precedence.
+19. `docs/2026-12-03_architecture-realignment.md`: current cross-cutting target for H-Net → NCM → H-Net, Mamba-3 logical state management, DCKV/R-KV/DGE, Block-wise DLM, DiffuPlan/GraphPlan, Static/Dynamic World and conditional Burn policy. Where it conflicts with older Burn-first text, this 2026-12-03 decision record takes precedence.
 
 古い予定表・監査スナップショットは、固有の根拠・判断履歴を持つ場合は削除せず「履歴/置換済み」と明示する。現行の判断は正本から参照し、古い内容が実行順や現在状態を上書きしないようにする。
 
@@ -42,7 +42,7 @@
 
 - `MemoryWorkbench`は型付きFACT/INTENT/HYPOTHETICAL、evidence、reference、予算、proposalを保持するメモリ基盤。
 - **GraphPlanをworkflow/planの長期的な正本とし、TaskTreeを置き換える。** GraphPlanがtask identity/dependencies/lifecycle/ready-stateを保持し、LLMCompiler mechanicsがtask-fetchingと非同期DAG実行を担う。移行期間中は既存TaskTreeデータ・APIを検証済みadapter/compatibility facadeで扱うが、二つの独立mutable workflow authorityを残さない。MemoryWorkbenchはFACT/INTENT/evidence/proposalを保持し、workflow statusを複製しない。
-- `EffectiveNeuronRuntime`はSoA/CSR上の状態グラフを処理するCPU参照実行器。現段階ではNative GRU hidden state・モデル自身の認知・自律的なメモリ操作と同一ではない。
+- `EffectiveNeuronRuntime`はSoA/CSR上の状態グラフを処理するCPU参照実行器。現段階ではNative model hidden/state representation・モデル自身の認知・自律的なメモリ操作と同一ではない。特定backboneのhidden stateに固定して接続しない。
 - 論理IDと物理配置を分離する。既存の`ResidentMemoryStore` / `TieredCognitiveMemory` / `ComputePlacementPlanner`を先に再利用し、同じ役割の独自buffer managerを増やさない。
 - メモリ上に置くこと自体は演算を発生させない。実行器・データ移動・同期・帯域・局所性を別々に計測する。
 
@@ -67,7 +67,7 @@
 ### 1.5 Internal representation / output projection
 
 - DC-Mの共有基盤は、内部状態と外部表示を分離する。事実・意図・仮説・観測・予測・検証・証拠・依存関係・状態遷移は、型付きcanonical stateと参照関係として保持する。
-- H-Netは可変解像度の系列表現・階層圧縮の参考とする。細部→局所チャンク→意味/作業フレーム→全体状態の抽象度を扱うが、H-Netのtoken/byte chunkingをTaskTree・証拠グラフ・ツール権限へそのまま適用しない。
+- H-Netは入力依存の可変チャンク化・系列表現/階層圧縮の候補とする。Byte/BPEの固定分割と比較し、source byte/span identityを保持する。H-NetのchunkingをGraphPlan・証拠グラフ・ツール権限へそのまま適用しない。
 - Markdown / JSON / tool-call schema / CLI / dashboardはcanonical stateから生成するprojectionとする。projectionや要約は元情報を上書きせず、source / evidence / uncertainty / verification / versionを追跡可能にする。
 - 画像・音声・幾何等のpayloadは各modality adapterで保持し、すべてをtext/byte列へ変換することを目的化しない。Native H-Netの潜在系列圧縮と、外部provider向けのprompt/context圧縮は別レイヤーとする。
 - Tool permission、host approval、quota、GraphPlanの状態遷移、integrity、restore/rollbackは明示的なhost contractとして残す。学習済みの抽象表現・表示層で安全境界を代替しない。
@@ -95,7 +95,7 @@
 | MoEを必須化または早期削除 | optional baselineとして維持 | 専門家パラメータと動的ニューロン状態は異なる機能 |
 | `docs/architecture_plan.md` / `docs/implementation_status_2026-10-29.md` / `docs/agent_training_plan_2026-10-30.md` の初期アーキテクチャ・status | historical snapshotとして保持し、current authorityから除外 | 数値checkpoint・CLI・初期Phase順は現在のNative/Memory/Provider設計と一致しない。固有の測定・判断履歴は残す |
 | `docs/elite_rl_design.md` / `docs/qat_context_memory_design_2026-10-29.md` / `docs/reward_learning_research_2026-10-29.md` | dated research/design referenceとして保持 | 現行の報酬signal契約・学習経路・QAT有効条件は本書と現行source/configで再確認する |
-| TaskTreeとWorkbenchの両方でtask lifecycleを管理 | TaskTreeを唯一のlifecycle正本、Workbenchをmemory/evidence/proposalへ | MemoryReasoningCoreでの重複task生成・更新は除去済み。Workbench汎用task APIとlegacy ID aliasは互換用に残す |
+| TaskTreeとWorkbenchの両方でtask lifecycleを管理 | GraphPlanを長期的なworkflow/plan正本、Workbenchをmemory/evidence/proposalへ | TaskTreeはGraphPlanへのmigration source/compatibility facadeとして段階的に退役。Workbench汎用task APIは独立用途の有無を確認し、canonical workflow authorityに戻さない |
 | Effective Neuron専用の新しいdevice buffer managerを作る | 既存ResidentMemoryStoreを調査・再利用し、足りないledgerだけを追加 | 既存のlogical ID/backend handle所有権を再利用し重複実装を避ける |
 | SFTを今すぐ全面streaming化 | dataset規模が増えるまでは既存経路を維持。大規模JSONL投入前にbounded streaming化 | 現在の`data/*.jsonl`は各数KB程度で、全面変更の費用が現時点の効果を上回る。学習履歴等の大規模化時に再評価 |
 | PIM/NPUを先に主経路へ | CPU reference・placement contract・実機probeの後段 | 現在の実行環境でNPU dispatchやPIM実機を検証できない |
@@ -214,8 +214,8 @@
 実装項目:
 
 1. CPU SoA/CSR referenceとDense parityを維持。
-2. topology fingerprint付きsnapshotとfull-model manifestを区別。GRU weights / tokenizer / optimizer / Workbench / TaskTree / Effective Neuron stateの復元順序を定義。
-3. Native GRU hidden stateとlogical neuron stateを混同せず、adapter/typed memory operationで接続。
+2. topology fingerprint付きsnapshotとfull-model manifestを区別。model weights / tokenizer-or-segmentation state / optimizer / Workbench / GraphPlan / Effective Neuron stateの復元順序を定義。
+3. Native backbone stateとlogical neuron stateを混同せず、adapter/typed memory operationで接続。GRU-specific state adapterを最終契約の前提にしない。
 4. model-generated memory proposalはread-onlyから開始し、host validation後にactivate/suppress/connect/reweightを実行。
 5. memory read/write前後のversion、evidence、budget、rollbackを追跡。
 6. promptへ記憶を文字列挿入する経路とnative-state memory経路を同一taskで比較。
@@ -987,7 +987,8 @@ This is a schedule/design update only. It does not mean any gate, model, runtime
 - GraphPlanを計算器、read-only retrieval/search/file inspection、task dependency、plan、notes/evidence、verification、deferred writesを含む統一plan representationとして採用する。
 - LLMCompilerのplanner/task-fetcher/asynchronous parallel executor mechanicsをGraphPlanのexecutorへ移植する。別workflow managerは作らずTaskTree/既存task lifecycleと所有権を整理する。
 - rollback/revisionはimmutable revision IDとparent IDを持つversioned tree lineageで表現する。GraphPlan自体はDAG/graphとして保持し、node attempt/evidenceを消さずにrevision treeからrollback/replanする。
-- 拡散型のearly dispatchはP-ReActを採用する。standalone serial ReActは実装予定から除去し、必要時のみbenchmark baselineとして残す。CIDは研究参照のみとし、GraphPlan + LLMCompiler + P-ReActを測定した後に具体的な不足が確認された場合だけ再検討する。
+- LLMCompiler mechanicsをGraphPlan executorへ統合し、TaskTreeはmigration/compatibility期間後にcanonical workflow authorityから外す。
+- P-ReActは互換性のあるdiffusion-generation pathに限るcapability-gated early-dispatch adapterとする。H-Net/NCM/PHOTONなど非DLM経路へdenoising semanticsを強制しない。standalone serial ReActは実装予定から除去し、必要時のみbenchmark baselineとして残す。CIDは研究参照のみとする。
 - 内部推論中に許可するのは計算・read-only search/retrieval・file inspection・status checks等。file/Git/dataset/checkpoint/runtime等のwrite/mutation toolはhost barrierでblockedとし、plan完了後のcommit boundaryでschema/permission/dependency/budget/approvalを検証してから別phaseとして実行する。
 - tool resultはactive denoising token arrayへ直接追記せず、同期境界またはtyped Fact/evidence channelで統合する。
 - GraphPlan reference (2026 preprint): https://ssrn.com/abstract=6502119 ; LLMCompiler: https://proceedings.mlr.press/v235/kim24y.html ; P-ReAct: https://arxiv.org/abs/2602.07035
