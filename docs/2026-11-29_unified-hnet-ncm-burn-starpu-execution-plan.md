@@ -1,6 +1,6 @@
 # 2026-11-29 — Unified H-Net × NCM / Burn × StarPU-DARTS integration and execution plan
 
-> **Status: PLAN ONLY / schedule clarification.** This document unifies the current H-Net/NCM composition proposal, H-Net residual-path handling, and Burn × StarPU/DARTS runtime migration order. It does not implement code, start training, change checkpoints, select a new runtime, or authorize arbitrary execution.
+> **Status: PARTIALLY SUPERSEDED (2026-12-03).** The H-Net/NCM composition and residual-path sections remain research context. The Burn-first execution order is withdrawn and replaced by `docs/2026-12-03_architecture-realignment.md`. This document does not implement code, start training, change checkpoints or authorize arbitrary execution.
 >
 > **Authority:** Project-wide order remains in `docs/2026-11-13_master-implementation-plan.md`. This document specifies the integration design and the next actionable work. The queue is `docs/EXECUTION_QUEUE.md`.
 
@@ -12,7 +12,7 @@
 4. Use one shared latent/representation contract across H-Net segmentation, NCM codes and H-Net reconstruction. Avoid two independent compression hierarchies unless matched ablations show complementary benefit.
 5. Keep source evidence, target supervision and inference-available information distinct. No target-side residual, future token or answer-derived state may leak into generation.
 6. Keep paper-faithful external Transformer NCM as a reproduction/reference baseline. The Native candidate must separately satisfy the single-shared-GRU constraint; a recurrent adaptation is not labelled paper-faithful NCM.
-7. Burn is an execution/kernel candidate; StarPU/DARTS is a coarse task/data runtime candidate. They are complementary layers, not interchangeable alternatives.
+7. PyTorch + NumPy remains the current execution baseline. Burn is conditional on measured end-to-end superiority; StarPU/DARTS is a separate coarse task/data scheduling candidate and does not depend on Burn.
 8. Effective Neuron owns logical activation/state/topology; ResourceGovernor/ResourceBudget owns resource governance; PlacementLedger/ResidentMemoryStore own DC-M canonical placement identity. External runtimes receive bounded projections, not ownership.
 
 ## 2. Unified H-Net × NCM architecture
@@ -144,19 +144,19 @@ StarPU/DARTS may schedule sufficiently coarse independent work such as H-Net chu
 
 ## 4. Project-wide order and next action
 
-The master plan remains authoritative. H-Net composition remains P4-gated; Burn B0-B2 may be constructed early in an isolated path, while stateful GRU integration, device promotion and default-path replacement retain their own dependencies.
+The master plan remains authoritative. H-Net composition remains P4-gated. No Burn-first construction is scheduled; the current PyTorch/NumPy path remains the baseline. StarPU/DARTS evaluation is conditional on a measured coarse-grained scheduling or data-locality bottleneck.
 
 1. **Immediate: P0 protocol-capable action boundary.** Preserve current checkpoints; produce and validate a candidate with the required structured-output vocabulary/schema; keep tool execution disabled; prove fail-closed behavior and pending approval trace.
 2. **Then: P0.5 peer-slot foundation.** Implement bounded slot identity/lifecycle, baseline pool and minimum idle floor, typed inbox, occupancy accounting, immutable snapshot and race/stale/restore/resource tests.
 3. **Then: P1 common data/reproducibility gate.** Provenance/license, family-disjoint splits, independent holdout, manifest/hash, deterministic run identity, resume equivalence, candidate restore/rollback and resource preflight.
 4. **After the common gate:** P1 code and canonical NCM codec → frozen codec → shared-GRU generator → fixed corruption baseline. SI-0 ownership/reward-path audit can proceed in parallel as low-load source audit.
 5. **P2 → P3 → P4 → P5:** preserve the master plan dependency chain. H-Net Byte/BPE and H-Net↔NCM composition are P4 research, after independent baselines; they do not block P5.
-6. **Burn-first:** B0-B2 source audit, CPU substrate and stable operation ports begin before P5→v1.0 in an isolated candidate path; B3 waits for the P3 state bridge; B4-B6 follow their device/promotion gates. StarPU/DARTS is optional and deferred. Default-path replacement, physical placement and OS-enforced isolation remain behind P5→DC-M v1.0→P6.
+6. **Execution backend:** keep PyTorch + NumPy as baseline. Evaluate Burn only for a bounded hotspot and only if matched end-to-end measurements justify it. Evaluate StarPU/DARTS independently for coarse task/data placement when an observed bottleneck warrants it. Any active runtime promotion still requires parity, resource and rollback gates.
 7. **P7:** integrated quality/resource/security/release evaluation.
 
 ### Immediate next task for the user/implementation operator
 
-Continue **P0: protocol-capable candidate and trace gate** as the main project-wide critical path. In parallel, start **Burn B0: inspect the actual source tree, Native execution call path, existing Rust crates and ownership contracts**. Do not wait for P5/v1.0 to build the isolated Burn CPU substrate; do not switch the active runtime or alter checkpoints.
+Continue **P0: protocol-capable candidate and trace gate** as the main project-wide critical path. For this architecture track, map the active PyTorch/NumPy execution path, model-state ownership, KV/cache owners and physical placement interfaces before adding a new executor or scheduler. Do not switch the active runtime or alter checkpoints.
 
 Deliverables:
 - identify the exact current tokenizer/checkpoint vocabulary and missing structured-output tokens;
