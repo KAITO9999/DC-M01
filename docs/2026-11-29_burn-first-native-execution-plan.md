@@ -1,10 +1,12 @@
 # 2026-11-29 — Burn-first Native execution construction plan
 
-> **Status: PLAN ONLY.** This plan moves construction of the Burn execution path ahead of StarPU/DARTS. It does not claim that Burn code has been implemented, does not change the active Python runtime/checkpoints, and does not authorize default-path replacement or arbitrary code execution.
+> **Status: SUPERSEDED (2026-12-03).** This Burn-first plan is retained as historical decision context only; it is not an active implementation instruction.
+>
+> **Replacement:** `docs/2026-12-03_architecture-realignment.md`. PyTorch + NumPy is the current baseline; Burn is conditional on measured end-to-end superiority. This plan moves construction of the Burn execution path ahead of StarPU/DARTS. It does not claim that Burn code has been implemented, does not change the active Python runtime/checkpoints, and does not authorize default-path replacement or arbitrary code execution.
 
 ## 1. Decision
 
-- Burn is the primary planned Rust tensor/kernel execution path for DC-M Native.
+- Historical decision (superseded): Burn was proposed as the primary planned Rust tensor/kernel execution path. This is no longer the active decision.
 - Do not schedule a Burn-vs-StarPU comparison. StarPU/DARTS is not a competing executor and is not a prerequisite for Burn.
 - Keep the current Python implementation as a correctness/reference and rollback path while the Rust/Burn path is brought up. It is not retained merely to preserve compatibility after a component has passed migration and rollback gates.
 - Build Burn in useful slices before the whole-project P5/v1.0 gate. Physical default-path replacement, OS isolation and unrestricted execution remain separately gated.
@@ -119,3 +121,8 @@ Start B0 by inspecting the actual DC-M repository source tree and locating the e
 ## 7. Completion boundary
 
 This document defines the new intended order only. No Burn crate, kernel, GRU adapter, benchmark, device backend or runtime switch is claimed complete by this plan.
+
+
+## Supersession record — 2026-12-03
+
+No Burn implementation or DC-M-specific Burn-vs-PyTorch/NumPy end-to-end benchmark was found in the inspected repository snapshot. The earlier Burn-first sequence is therefore withdrawn. Burn may be reconsidered only for a bounded operation after matched latency, data-movement, state-parity and maintenance-cost measurements. The current PyTorch + NumPy path remains the baseline.
