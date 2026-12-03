@@ -234,7 +234,7 @@ Fallback条件にはworker unavailable、queue/deadline超過、resource budget�
 | INT-3 | LRT latent refinement → DiffuPlan selective revision → CID phase 1 read-only async tools | P0 typed action/trace、P1 eval data、P3 state identityを依存にする。tool実行の権限は別ゲート |
 | INT-4 | safe calculation/read-only task delegation、fallback trace/evaluation | TaskTree/Peer-slot/ResourceBudgetを再利用。任意コード実行はP6 isolation後 |
 | INT-5 | Effective Neuron activation proposal / logical placement contract | P3 state bridge、P5 dynamic activation & matched ablation |
-| INT-6 | Burn × StarPU/DARTS coarse-codelet integration、device placement | P5→v1.0後のP6 gate。Android/NPU supportは独立検証 |
+| INT-6 | StarPU/DARTS coarse-codelet integration、device placement | measured scheduling/data-locality bottleneck after TaskTree/ResourceBudget/PlacementLedger contracts; Android/NPU support is separately verified. Burn is an independent optional comparison only. |
 | INT-7 | 統合評価・採用/保留/棄却 | P7 quality/resource/security/lineage/rollback gate |
 
 各INT段階は独立ablationを通過してから次へ進む。全候補を一度にstackした結果だけで採否を決めない。
@@ -277,14 +277,10 @@ The detailed, stepwise schedule is in `docs/2026-11-29_unified-hnet-ncm-burn-sta
 - P1-NCM baseline and shared-GRU generator remain as currently scheduled. Formal H-Net Byte/BPE training and H-Net→NCM composition remain P4-gated. Paper-faithful Transformer NCM is an isolated external reference; no second resident Native model is added.
 - Mamba-3 H-Net replacement, Mamba-3 NCM generator and RQ-MoE quantizer remain independent ablations.
 
-## 9. Burn × StarPU/DARTS replacement clarification (2026-11-29)
+## 9. Execution-backend clarification (2026-12-03)
 
-- Burn is the tensor/kernel executor candidate; StarPU/DARTS is the coarse task/data scheduler candidate. They complement one another and are not direct replacements.
-- Burn replacement is component-scoped and requires stateful GRU/weight/checkpoint/numeric parity, restore, fallback and matched end-to-end benefit.
-- StarPU/DARTS replacement is limited to coarse task/data scheduling and requires ResourceBudgetVector ownership, data-handle mapping, transfer/coherence correctness, matched end-to-end benefit and rollback. Effective Neuron and DC-M retain canonical logical state and placement ownership.
-- P5→v1.0→P6 remains mandatory. Before that, source/API/license/ownership audit and benchmark design only. After the gate: Burn CPU parity → StarPU DARTS CPU benchmark → StarPU CPU codelet invoking Burn CPU operation → coarse group/subgraph mapping → shadow evaluation → supported device interop.
-- No per-token/per-neuron task dispatch and no assumed Android/Adreno/Qualcomm NPU support.
-
-## 10. Current execution pointer
-
-The next incomplete project gate is P0 protocol-capable action boundary, followed by P0.5 peer-slot foundation and P1 common data/reproducibility gate. H-Net composition remains P4; Burn/StarPU implementation remains P6. See the unified execution plan for exact deliverables.
+- The 2026-11-29 Burn-first ordering is superseded by `docs/2026-12-03_architecture-realignment.md`.
+- PyTorch + NumPy is the current baseline. Burn is optional and requires measured end-to-end superiority for a concrete operation; no Burn implementation or DC-M-specific benchmark is present in the inspected snapshot.
+- StarPU provides heterogeneous task execution and data management; DARTS is a data-aware reactive scheduling policy integrated into StarPU. Its evaluation is independent of Burn and is justified only by a measured coarse-grained scheduling/data-locality bottleneck.
+- TaskTree, ResourceBudgetVector, PlacementLedger and ResidentMemoryStore retain canonical workflow, resource and placement ownership.
+- Any runtime promotion remains component-scoped and requires parity, restore, resource, fallback and rollback evidence.
