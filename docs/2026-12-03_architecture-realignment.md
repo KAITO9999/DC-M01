@@ -99,14 +99,13 @@ Important dependency constraint:
 - Official H-Net pins a Mamba-SSM source revision and depends on Triton, FlashAttention, causal-conv1d, einops and optree. Its upstream sequence stack is not a drop-in Android/Termux implementation.
 - The upstream H-Net uses Mamba-2-related components; a Mamba-3-based DC-M adaptation must be labelled as an adaptation, not as unmodified paper-faithful H-Net.
 
-The code size is manageable for a focused source integration. It does not justify importing every training/evaluation utility or every upstream dependency into the active runtime. Keep paper-faithful reference code isolated and trim only after call-site and test ownership are mapped.
+The code size is manageable for a focused source integration. A selected upstream core subset is now vendored under `third_party/research_refs/` (NCM: 14 files / 122,961 bytes; H-Net: 16 files / 91,168 bytes, including README/license/dependency metadata). It does not include weights, datasets or every upstream training/evaluation utility. No optional dependency was installed and no reference module is imported by the active runtime.
 
 ## 8. Conservative legacy trimming rules
 
 Current known legacy components:
-- `src/ai/native/hnet_lite.py` — 16,123 bytes; H-Net-inspired GRU experiment, not upstream H-Net.
-- `src/ai/duplex_inference.py:NCMInferencePath` — 14,530-byte containing module; heuristic prompt refinement, not paper NCM.
-- `scripts/train_hnet_lite.py` and `tests/test_hnet_lite*.py` — separate training/test path.
+- `src/ai/native/legacy/hnet_lite.py` — 16,123 bytes; the H-Net-inspired GRU experiment has been moved out of the active native namespace. Its training script and tests remain for reproducibility.
+- `src/ai/duplex_inference.py:LegacyNCMRefinementPath` — heuristic prompt refinement, not paper NCM. Active callers now use the explicit legacy name; `NCMInferencePath` remains as a backward-compatible alias.
 
 Do not delete these solely by name. Before removal:
 1. enumerate imports/call sites and distinguish active runtime, experiments, tests and documentation;
@@ -120,12 +119,12 @@ The existing `NCMInferencePath` is explicitly a heuristic adapter, and `HNetLite
 ## 9. Implementation order
 
 1. Map active Qwen and Native call paths, state ownership and existing cache/snapshot formats.
-2. Place the paper-faithful NCM/H-Net reference modules in an isolated research package with upstream attribution and optional dependencies.
-3. Define the shared representation/boundary contract for H-Net → NCM → H-Net.
+2. **Done on this branch:** vendor selected paper-faithful NCM/H-Net core modules in an isolated research package with upstream attribution and optional dependencies.
+3. Define and test the shared representation/boundary contract for H-Net → NCM → H-Net.
 4. Define Mamba-3 state management and the Block-wise DLM comparison without changing the active provider.
 5. Integrate DCKV, R-KV and DGE as separate, testable cache stages; first verify compatibility with the actual KV owner.
 6. Define Static World / Dynamic World typed records and connect DiffuPlan's editable state to validated TaskTree revisions.
 7. Add StarPU/DARTS only at coarse-grained scheduling boundaries after a measurable scheduling/data-locality bottleneck is identified.
-8. Trim old implementations only after call graph, tests and rollback references prove they are unused or safely adapted.
+8. Keep old HNetLite isolated as legacy and retain the heuristic refinement adapter only for current compatibility; remove either only after the new integrated path passes its own tests.
 
 No active runtime, checkpoint, training corpus, provider or default execution route is changed by this document.
