@@ -927,7 +927,7 @@ Detailed architecture and stepwise acceptance procedure: `docs/2026-11-29_unifie
 - H-Net's residual/bypass path is retained as a candidate information-complement mechanism, not as an unrestricted target-side shortcut. Observed-prefix residual may condition continuation; target/future residual must be masked or represented as a generated NCM residual code / generated-code-conditioned decoder correction. Free generation must never receive target encoder activations.
 - P1-NCM remains Byte/BPE baselines → codec integrity and per-level information gate → freeze → Native shared-GRU generator → fixed corruption. Paper-faithful Transformer NCM stays an isolated external reference.
 - Formal H-Net Byte/BPE training, boundary/latent alignment and H-Net→NCM composition remain in the P4 parallel research track. Compare independent H-Net/NCM, interface mapping, residual modes and joint fine-tuning separately. Composition is optional and must prove complementary quality/compute benefit.
-- Mamba-3 H-Net modules, Mamba-3 NCM generator and RQ-MoE quantizer remain separate ablations; do not stack them in the first integrated experiment.
+- Mamba-3 is the proposed model-side logical sequence/state manager for the target H-Net → NCM → H-Net graph. Replacing H-Net's upstream Mamba-2 blocks or NCM's Transformer generator with Mamba-3 is a separate adaptation/ablation, not paper-faithful upstream code. Preserve NCM's same-level parallel position prediction when evaluating the manager; do not introduce causal recurrence across positions without an explicit parity/quality comparison. RQ-MoE remains a separate quantizer ablation.
 
 ### 22.2 Burn × StarPU/DARTS replacement boundary
 
