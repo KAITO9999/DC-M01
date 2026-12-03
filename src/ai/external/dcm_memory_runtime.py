@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from src.ai.duplex_inference import DuplexTaskManager, NCMInferencePath
+from src.ai.duplex_inference import DuplexTaskManager, LegacyNCMRefinementPath
 from src.context_compression import lexical_terms, query_overlap
 from src.foundations.execution.python_help import read_python_help
 from src.foundations.learning.economy import LearningRewardLedger
@@ -271,7 +271,7 @@ class DCM01MemoryRuntime:
             raise ValueError("runtime.duplex.max_pending must be an integer in [1, 16]")
         if self.duplex_enabled and parallel_slots < 2:
             raise ValueError("runtime.duplex.enabled requires at least two shared-model slots")
-        self.ncm_path = NCMInferencePath()
+        self.ncm_path = LegacyNCMRefinementPath()
         self.duplex = DuplexTaskManager(
             self.chat, max_workers=parallel_slots - 1, max_pending=duplex_max_pending,
             generation=self.generation, reasoning=self.reasoning_mode,
@@ -1595,7 +1595,7 @@ class DCM01MemoryRuntime:
             "tool_calls_enabled": self.tool_calls_enabled,
             "max_tool_calls": self.max_tool_calls,
             "duplex": self.duplex.inspect() if self.duplex is not None else {"enabled": False, "shared_model": True, "model_instances": 1},
-            "inference_path": NCMInferencePath.VERSION,
+            "inference_path": LegacyNCMRefinementPath.VERSION,
             "memory_first": True,
             "workbench": self.reasoning_core.workbench.summary(),
             "workbench_task_id": self.reasoning_core.workbench_task_id,
