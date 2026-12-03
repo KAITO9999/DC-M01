@@ -1,7 +1,7 @@
 # DC-M01 統合学習・表現・推論実行ロードマップ
 > Updated: 2026-12-03
 > Status: PLAN / RESEARCH / EXPERIMENT CANDIDATES ONLY
-> Authority: this route is synchronized with `docs/2026-11-13_master-implementation-plan.md` (the master plan, updated 2026-12-02) and `docs/EXECUTION_QUEUE.md`. The master plan controls global dependencies; this file contains the ordered candidate route and acceptance details.
+> Authority: this route is synchronized with `docs/2026-11-13_master-implementation-plan.md` (the master plan, amended 2026-12-03) and `docs/EXECUTION_QUEUE.md`. The master plan controls global dependencies; this file contains the ordered candidate route and acceptance details.
 
 ## 0. Decision summary
 
