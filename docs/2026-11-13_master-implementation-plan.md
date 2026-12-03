@@ -12,7 +12,7 @@
 4. `docs/EXECUTION_QUEUE.md`: 短期の作業キューと時点付き作業記録。古いキュー項目は現行順序の根拠にしない。
 5. `docs/2026-11-13_design-implementation-reconciliation.md` / `docs/2026-11-15_training-pipeline-audit.md` / `docs/2026-11-15_p1-p6-training-research-and-p0-plan.md`: 時点付きの乖離・学習経路監査。後続の更新節と本書で現在状態を補う。
 6. `docs/2026-11-15_ncm-semantic-tokenizer-integration.md`: NCMの表現・初期学習・可変解像度/ノイズ制御の詳細設計。
-7. `docs/2026-11-11_gru-native-multimodal-rebuild-plan.md`: Native共有GRU・視覚モデルの詳細設計。
+7. `docs/2026-11-11_gru-native-multimodal-rebuild-plan.md`: GRU prototype・視覚モデルの履歴/比較用詳細設計。GRUを最終backboneとする旧判断は2026-12-03 amendmentで置換。
 8. `docs/2026-11-13_effective-neuron-system-plan.md` / `docs/2026-11-13_effective-neuron-research-plan.md`: Effective Neuron研究・実装詳細。
 9. `docs/2026-11-09_memory-first-implementation-roadmap.md`: メモリ・デバイス常駐・演算経路の実装履歴と測定。
 10. `learning/README.md`: 学習データ・チェックポイント・候補・診断の保存先と資格境界。
@@ -32,22 +32,23 @@
 
 ### 1.1 Native model
 
-- 正式なモデル/設計思想名は **DC-M**。`TinyCharGRU` は現在の開発実装・checkpoint lineage名。
-- Nativeの主モデルは**一つの共有GRU**。テキスト・コード・視覚パッチは入力アダプターから同じGRUへ入る。出力ヘッドはタスク別でもよいが、第2のGRUや別の常駐言語モデルを主線として増やさない。
-- `ByteTokenizer` は多言語・コードを扱う表現経路であり、コード理解能力の証明ではない。
+- 正式なモデル/設計思想名は **DC-M**。`TinyCharGRU` は現在の開発実装・checkpoint lineage名であり、最終backboneを意味しない。
+- **GRUはprototype/test/reference経路**。Native最終モデルのbackboneは固定せず、H-Net → NCM → H-Netの表現・生成経路、Mamba-3適応、Encoder/Decoder MoE共有Expert構造等を含めて比較・決定する。GRU hidden-state semanticsを全体設計の前提にしない。
+- EncoderとDecoderは同一モデル内の異なる機能役割とし、共通Expert Poolと共有学習記憶を持つMoE構成を追加する。Router topology・役割別conditioning・パラメータ共有範囲は比較ゲートを通るまで固定しない。
+- `ByteTokenizer` / byte-level BPEは固定segmentation baseline・外部provider互換経路として保持する。H-Netは入力依存の学習可能なchunking/sequence architectureであり、Native経路では固定Tokenizer中心の分割を置換し得る。bytes自体やsource-span mappingを消す意味ではない。
 - Qwen3.5/llama.cpp/SmolLM2は外部推論・教師・比較・データ取得の任意経路。Qwenの内部forward/KV/GDNをNative DC-Mへ変換することを必須条件にしない。現在のサービス設定で`qwen35-memory`が選択されている事実と、Nativeの最終アーキテクチャを混同しない。
 
 ### 1.2 Memory / Effective Neuron
 
 - `MemoryWorkbench`は型付きFACT/INTENT/HYPOTHETICAL、evidence、reference、予算、proposalを保持するメモリ基盤。
-- `TaskTree`をworkflow lifecycleの正本とする。`MemoryReasoningCore`はWorkbench TASK/stage/checklistの重複生成・更新を廃止し、TaskTreeだけを更新する。WorkbenchにはFACT/INTENT/evidence/proposalを残す。Workbenchのmodel contextにはTaskTreeから派生した小さなread-only workflow summaryだけを渡す。
+- **GraphPlanをworkflow/planの長期的な正本とし、TaskTreeを置き換える。** GraphPlanがtask identity/dependencies/lifecycle/ready-stateを保持し、LLMCompiler mechanicsがtask-fetchingと非同期DAG実行を担う。移行期間中は既存TaskTreeデータ・APIを検証済みadapter/compatibility facadeで扱うが、二つの独立mutable workflow authorityを残さない。MemoryWorkbenchはFACT/INTENT/evidence/proposalを保持し、workflow statusを複製しない。
 - `EffectiveNeuronRuntime`はSoA/CSR上の状態グラフを処理するCPU参照実行器。現段階ではNative GRU hidden state・モデル自身の認知・自律的なメモリ操作と同一ではない。
 - 論理IDと物理配置を分離する。既存の`ResidentMemoryStore` / `TieredCognitiveMemory` / `ComputePlacementPlanner`を先に再利用し、同じ役割の独自buffer managerを増やさない。
 - メモリ上に置くこと自体は演算を発生させない。実行器・データ移動・同期・帯域・局所性を別々に計測する。
 
 ### 1.3 Specialization / backends
 
-- `LatentExpertPool` / MoEは必須構造にしない。既存実装を削除せず、Dense / Effective Neuron / MoE / 併用の比較対象として保持する。
+- Encoder/Decoderの同一モデル内MoEとshared Expert Pool/shared learned expert memoryをNative候補構造へ追加する。Router topology・共有範囲は未確定で、Dense / Encoder-only / Decoder-only / shared-pool両側MoEをmatched ablationする。既存`LatentExpertPool`はこの構造と同一と決めつけず、実装適合を確認する。
 - CPUを常に正解の基準実装とする。GPU/NPU実装は能力・数値parity・転送/同期を検証したworker capabilityとして登録し、CPU/GPU/NPUを同時利用できる実行資源群として扱う。モデル向けの単一backend選択を基本制御にしない。
 - PIM/CAM/専用neuromorphicは実機または再現可能なsimulatorがあるまで研究候補。現行Termuxで動く前提を置かない。
 - sandbox profileの要求値保存と、OSが強制する隔離・CPU/RAM/ストレージquotaは別物。PRootや設定ファイルをセキュリティ境界と表現しない。
@@ -69,8 +70,8 @@
 - H-Netは可変解像度の系列表現・階層圧縮の参考とする。細部→局所チャンク→意味/作業フレーム→全体状態の抽象度を扱うが、H-Netのtoken/byte chunkingをTaskTree・証拠グラフ・ツール権限へそのまま適用しない。
 - Markdown / JSON / tool-call schema / CLI / dashboardはcanonical stateから生成するprojectionとする。projectionや要約は元情報を上書きせず、source / evidence / uncertainty / verification / versionを追跡可能にする。
 - 画像・音声・幾何等のpayloadは各modality adapterで保持し、すべてをtext/byte列へ変換することを目的化しない。Native H-Netの潜在系列圧縮と、外部provider向けのprompt/context圧縮は別レイヤーとする。
-- Tool permission、host approval、quota、TaskTreeの状態遷移、integrity、restore/rollbackは明示的なhost contractとして残す。学習済みの抽象表現・表示層で安全境界を代替しない。
-- MemoryWorkbench / TaskTree / model-contract等の既存typed stateを再利用し、同じ状態を持つ並行の第二メモリ/第二workflowを増やさない。
+- Tool permission、host approval、quota、GraphPlanの状態遷移、integrity、restore/rollbackは明示的なhost contractとして残す。学習済みの抽象表現・表示層で安全境界を代替しない。
+- MemoryWorkbench / GraphPlan / model-contract等の既存typed stateを再利用し、同じ状態を持つ並行の第二メモリ/第二workflowを増やさない。
 
 ### 1.6 Learning Signal IR / reward-control semantics
 
@@ -107,7 +108,7 @@
 
 実装項目:
 
-1. TaskTreeをworkflow lifecycleの正本とし、WorkbenchのFACT/INTENT/evidence/proposalとの責務境界を維持する。
+1. GraphPlanをworkflow/planの正本へ移行する。TaskTreeの既存データ・APIは検証済みmigration adapterで移行し、WorkbenchのFACT/INTENT/evidence/proposalとの責務境界を維持する。
 2. Native Action DecoderはSafeAgentActionGatewayのproposal schemaへ接続し、model output → strict JSON parse → schema/allowlist validation → pending approval traceまでを通す。モデル自身から実行・承認・PASS付与をできないようにする。
 3. VerifiedToolTraceStoreへrequest / proposal / host decision / result / verifier / evidence / resource costを追記する。学習にはaccepted + executed + PASS + evidenceのみを使う。
 4. VirtualLinuxPolicyStoreでコマンド台帳、workspace policy、allowlist/denylist modeを管理する。既定はallowlist。denylistへ切り替えても既知コマンドregistry外は拒否し、history / host path / shell interpreter / privilege escalation / destructive command等はhard denyの対象にする。
@@ -181,15 +182,15 @@
 6. **可変階層の検証:** levelを常に全段通す固定階層を唯一の経路にしない。skip/subdivide/revisit/expand/shrinkをcandidate actionとして評価し、未見の系列長・unit size・タスク構造へ転移するか測る。operation scope、corruption magnitude、distribution、iteration countは独立軸にする。
 7. **採用条件:** Byte/BPE・token-level SFT・固定階層/固定corruptionと同一データ・同一token/compute予算で比較する。再構成品質、per-level code prediction、下流task correctness、semantic consistency、stop calibration、unseen-scale transfer、replay/recovery、latency/memory/computeを測り、複数holdout/seedで改善が再現されるまでcandidateのままにする。
 
-**境界:** NCMのTransformer generatorを採用した論文構成と、DC-Mの単一共有GRUは同一ではない。共有GRUでのlevel内parallel predictionは設計課題であり、未解決なら順次予測等の代替を比較する。NCM codec/generator/noise policyの訓練は未実装で、ここに記した順序は計画である。
+**境界:** NCMのTransformer generatorを採用した論文構成と、DC-Mの最終backboneは同一と仮定しない。GRUは比較用prototypeに限定し、level内parallel predictionを維持できるgenerator候補をbackbone-neutralに比較する。NCM codec/generator/noise policyの訓練は未実装で、ここに記した順序は計画である。
 
 完了条件: codecのlossless/controlled reconstruction特性、level別情報量、freeze後generatorのholdout性能、single-GRU適合性、corruption/scale policyの校正、candidateからの復元が再現可能である。P4のsemantic pathがNCMを使う場合は、このゲートを通過したversion/hashだけを参照する。
 
 **2026-11-29 H-Net/Mamba-3/RQ-MoE research extension:** paper-faithful NCM (Transformer generator) is an isolated external/non-resident reproduction baseline only, not a second Native DC-M main model. P1-NCM may compare its codec/generator and RQ-MoE quantizer variants after the P1 data/holdout gate. H-Net + Mamba-3 sequence-module comparison may be prepared as a separate candidate; formal H-Net Byte/BPE training/interoperability and H-Net→NCM composition remain under the existing P4 parallel research gate. No variant automatically replaces the canonical single-shared-GRU Native route; see `docs/2026-11-29_integrated-runtime-reasoning-architecture.md` §2.
 
-### P2 — Visual structured learningを同じGRUへ接続する
+### P2 — Visual structured learningをNative backbone-neutral pathへ接続する
 
-**目的:** contour / region / layer / palette / spatial relationを同一GRUで予測する。
+**目的:** contour / region / layer / palette / spatial relationを、最終backboneに依存しないadapter/target契約で学習・評価する。既存TinyCharGRU経路はprototype baselineとして保持する。
 
 実装項目:
 
@@ -197,8 +198,8 @@
 2. deterministic SVG rendererとschema v1 reader。
 3. 固定seed synthetic scene generator、正確なlabels、atomic JSONL writer、fingerprint。
 4. RGB rasterizerとstructured target encoder。
-5. TinyCharGRU.forward_image_tokens: visual patch adapter → **同じGRU** → shared text vocabulary head。
-6. visual structured training step。勾配がGRUとshared output headへ戻ることを検証。
+5. 既存TinyCharGRU.forward_image_tokens経路をprototype baselineとして保持し、Native target model向けadapter契約と比較可能なstructured output headを定義。
+6. visual structured training step。baseline経路のgradient flowと、後継backboneでの同等task interfaceを別々に検証。
 7. PADを除いたtoken accuracy、per-sample exact sequence accuracy、複雑度/seed別holdoutを測る。evaluationはoptimizer updateを行わず、開始時のtrain/eval modeを復元する。
 8. image→structure→render cycle consistencyを追加し、複数物体・遮蔽・隣接/包含・自然輪郭へ段階拡張する。
 
@@ -925,8 +926,8 @@ Detailed architecture and stepwise acceptance procedure: `docs/2026-11-29_unifie
 - H-Net Encoder, Main Network and Decoder are functional stages in one hierarchical sequence architecture, not three separately deployed resident models. The intended research graph is H-Net Encoder/segmentation → shared latent/boundary interface → NCM multiscale residual-VQ → coarse-to-fine generator → H-Net Decoder/dechunker.
 - NCM remains the learned discrete hierarchy/generation mechanism; H-Net remains the dynamic segmentation and sequence reconstruction mechanism. Do not count either hierarchy as a substitute for the other without a matched ablation.
 - H-Net's residual/bypass path is retained as a candidate information-complement mechanism, not as an unrestricted target-side shortcut. Observed-prefix residual may condition continuation; target/future residual must be masked or represented as a generated NCM residual code / generated-code-conditioned decoder correction. Free generation must never receive target encoder activations.
-- P1-NCM remains Byte/BPE baselines → codec integrity and per-level information gate → freeze → Native shared-GRU generator → fixed corruption. Paper-faithful Transformer NCM stays an isolated external reference.
-- Formal H-Net Byte/BPE training, boundary/latent alignment and H-Net→NCM composition remain in the P4 parallel research track. Compare independent H-Net/NCM, interface mapping, residual modes and joint fine-tuning separately. Composition is optional and must prove complementary quality/compute benefit.
+- P1-NCM remains Byte/BPE baselines → codec integrity and per-level information gate → freeze → Native candidate generator → fixed corruption. Paper-faithful Transformer NCM stays an isolated external reference.
+- Compare raw Byte, byte-level BPE and H-Net learned segmentation as distinct representation paths. H-Net can replace fixed tokenizer-centric segmentation in its Native route but does not remove byte-level source identity. Formal H-Net boundary/latent alignment and H-Net→NCM composition remain research-gated. Compare independent H-Net/NCM, interface mapping, residual modes and joint fine-tuning separately. Composition is optional and must prove complementary quality/compute benefit.
 - Mamba-3 is the proposed model-side logical sequence/state manager for the target H-Net → NCM → H-Net graph. Replacing H-Net's upstream Mamba-2 blocks or NCM's Transformer generator with Mamba-3 is a separate adaptation/ablation, not paper-faithful upstream code. Preserve NCM's same-level parallel position prediction when evaluating the manager; do not introduce causal recurrence across positions without an explicit parity/quality comparison. RQ-MoE remains a separate quantizer ablation.
 
 ### 22.2 Burn × StarPU/DARTS replacement boundary
@@ -1008,9 +1009,9 @@ This is a schedule/design update only. It does not mean any gate, model, runtime
 1. P0 action boundary/write barrier → P0.5 peer-slot → P1 common data/provenance/holdout/resume/restore gateを維持する。
 2. P1でcanonical NCM residual-VQ baselineとBSQ/LGQ/LFQ text transferを比較し、複数rを学習する。
 3. NCM hierarchyをmatched evaluationで選択しfreezeする。
-4. frozen codec/hierarchy上でshared-GRU generatorとr selectorを学習・評価し、終端/十分性予測はsource audit後に別ablationで接続する。
+4. frozen codec/hierarchy上でcandidate generator backboneとr selectorを学習・評価し、GRUはprototype baselineとしてのみ比較する。終端/十分性予測はsource audit後に別ablationで接続する。
 5. Fast BLT / BLT-S k=16を凍結条件で比較する。H-Net/BLT/NCMの合成は独立ablationとする。
-6. GraphPlan + LLMCompiler executor + P-ReAct + revision tree + post-reasoning write phaseを、既存TaskTree/VerifiedToolTraceStore/ResourceBudget/Host Gatewayへ統合する。
+6. GraphPlan + LLMCompiler executor + capability-gated P-ReAct + revision tree + post-reasoning write phaseを、TaskTree migration adapter / VerifiedToolTraceStore / ResourceBudget / Host Gatewayへ統合する。
 7. P2–P7は既存のmaster dependency gatesに従い、品質・resource・restore・rollbackを通過した部品だけを昇格する。
 
 **Status:** 正本・予定表の更新のみ。quantizer、r-selector、NCM hierarchy、BLT-S、GraphPlan executor、P-ReAct、モデル重み、checkpoint、active runtime、学習処理は変更・有効化していない。
@@ -1028,3 +1029,61 @@ The current cross-cutting target and its research references are recorded in `do
 - Static World stores versioned snapshots/memos/evidence/representation metadata. Dynamic World tracks live RAM/VRAM/NPU buffers, placement, execution routes, transfers, queues and observed utilization.
 - PyTorch + NumPy remains the execution baseline. Burn is optional and requires matched end-to-end superiority. StarPU/DARTS is an independent optional scheduling layer; DARTS is a scheduler integrated into StarPU.
 - HNetLite is moved to `src/ai/native/legacy/`; the old heuristic NCM path is explicitly named `LegacyNCMRefinementPath` while retaining `NCMInferencePath` as a compatibility alias. No active model/checkpoint/provider is replaced.
+
+
+## 25. Native backbone / GraphPlan / shared Expert architecture amendment (2026-12-03)
+
+**Authority:** this section and §10 of `docs/2026-12-02_unified-learning-and-runtime-roadmap.md` supersede conflicting older GRU- and TaskTree-specific statements in this master plan and dated track documents. Historical implementation reports remain valid descriptions of what was built at the time; they do not define the final architecture.
+
+### 25.1 Workflow ownership migration
+
+- GraphPlan replaces TaskTree as the target canonical workflow/plan authority.
+- GraphPlan owns task identity, dependency graph, lifecycle, ready-state and references to execution/evidence. LLMCompiler supplies task-fetching, scheduling and asynchronous DAG execution mechanics.
+- P-ReAct is included only where the selected model path supports diffusion-aware early dispatch. It is not mandatory for non-diffusion H-Net/NCM/PHOTON paths.
+- Revision lineage is a separate versioned tree; GraphPlan remains a graph.
+- MemoryWorkbench, VerifiedToolTraceStore, ResourceBudget and Host Gateway keep their existing non-overlapping ownership.
+- TaskTree is retained only as migration/compatibility material until persisted data, API consumers and tests have moved. Do not maintain two independent workflow authorities.
+
+### 25.2 Native model and GRU status
+
+- GRU/TinyCharGRU/Multi-timescale GRU are prototype, test and reference paths, not the assumed final DC-M backbone.
+- Remove Multi-timescale GRU from the main critical path. Retain old code/results as historical baselines unless a future explicit decision reopens the work.
+- Future model interfaces must be backbone-neutral. H-Net/NCM, Effective Neuron, MoE, multimodal adapters and state snapshots must not assume GRU hidden-state semantics.
+- The final backbone and its implementation remain an architecture decision gated by matched capability, parallelism, state, quality, memory and end-to-end cost tests.
+
+### 25.3 Encoder / Decoder shared-pool MoE
+
+- Add Encoder-side and Decoder-side expert roles inside one model, sharing a common Expert Pool and shared learned expert memory/knowledge.
+- Keep input encoding and output decoding functionally distinct. The router topology, routing context and exact parameter-sharing scheme remain open until compatibility experiments are complete.
+- NCM compatibility gate: latent distribution stability, reconstruction agreement, per-level code usage/collapse, gradient interference, expert load balance, same-level parallel generation and downstream quality.
+- Compare Dense, Encoder-only MoE, Decoder-only MoE and shared-pool Encoder+Decoder MoE. No architecture is promoted from component metrics alone.
+
+### 25.4 NCM and PHOTON-like replacement decision
+
+- NCM is a candidate, not a fixed requirement. A PHOTON-like hierarchical representation/generation family is added as a conditional alternative/replacement research branch.
+- Compare NCM, PHOTON-like alternatives and any hybrid on the same held-out tasks and compute budgets. Measure reconstruction/detail retention, long-context/KV cost, parallelism, generation quality, latency, memory, training and recovery.
+- Do not stack two hierarchical compression systems without evidence of complementary benefit. A replacement requires an explicit decision record; no replacement is adopted by this amendment.
+
+### 25.5 H-Net and tokenizer boundary
+
+- Byte and byte-level BPE are fixed-segmentation baselines; H-Net is a learned input-dependent segmentation/sequence architecture that can replace the fixed tokenizer-centric segmentation path in its Native route.
+- Preserve raw byte/source-span identity and distinct namespaces for source token IDs, H-Net chunk/boundary IDs and NCM code IDs. H-Net chunk boundaries are not NCM residual levels.
+- BPE remains available for external-provider compatibility and controlled baselines even if the Native H-Net route uses learned segmentation.
+
+### 25.6 Effective Neuron
+
+- Effective Neuron remains a model-neutral logical state/topology/activation layer, not a model backbone or proven hardware accelerator.
+- Retain the existing research plan and CPU-reference benchmark. Measure selective activation and state/topology benefits against sparse indexing, gather/scatter, cache locality, scheduling, transfer and synchronization costs. Dense crossover and end-to-end target-backend evidence are mandatory.
+- Effective Neuron, MoE and StarPU/DARTS retain separate ownership: logical state/topology, parameter expert selection and physical task/data scheduling.
+
+### 25.7 RQ-MoE / PQ-MoE
+
+- RQ-MoE remains a residual-quantization research candidate.
+- PQ-MoE is not added as a scheduled implementation until its exact paper/repository and intended meaning are identified. If it means Product Quantization + MoE, evaluate it as a distinct factorized-subspace quantization candidate; do not conflate it with RQ-MoE.
+
+### 25.8 Approval boundary and status
+
+- Explicitly scheduled by this amendment: GraphPlan target replacement for TaskTree; LLMCompiler execution mechanics; capability-gated P-ReAct; Encoder/Decoder shared Expert Pool and shared learned expert memory; GRU prototype-only correction.
+- Research/conditional: NCM compatibility and PHOTON-like replacement; H-Net vs Byte/BPE; Effective Neuron benefit/cost evaluation.
+- Not adopted: a particular router topology, PHOTON replacement, NCM+PHOTON hybrid, PQ-MoE, or a renewed Multi-timescale GRU stage.
+- Documentation only. No runtime, model weights, checkpoint, tokenizer, TaskTree code, GraphPlan executor, training pipeline or active provider is changed or enabled.
