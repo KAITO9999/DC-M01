@@ -20,6 +20,10 @@ class FeatureFreezeTests(unittest.TestCase):
             self.assertTrue(state["features"]["agent.autonomous_tools"]["frozen"])
             self.assertTrue(state["features"]["tools.command.execute"]["frozen"])
             self.assertTrue(state["features"]["tools.remote.mcp"]["frozen"])
+            self.assertTrue(state["features"]["web.http"]["hard"])
+            self.assertTrue(state["features"]["web.http"]["frozen"])
+            self.assertTrue(state["features"]["learning.dataset.acquire"]["frozen"])
+            self.assertFalse(state["features"]["learning.dataset.acquire"]["hard"])
             self.assertFalse(state["features"]["tools.files.read"]["frozen"])
             with self.assertRaises(FeatureFrozenError):
                 policy.require_enabled("tools.command.execute")
