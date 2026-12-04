@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from src.ai.native.teacher_data import TeacherDataset
+from src.ai.native.http_dataset_transport import BoundedHttpsTransport, BoundedTransportError
 from src.foundations.runtime.feature_freeze import (
     FeatureFreezeController,
     FeatureFrozenError,
@@ -35,10 +36,12 @@ class AcquisitionBroker:
         sources_path: str | Path = PROJECT_ROOT / "configs" / "acquisition_sources.json",
         dataset: TeacherDataset | None = None,
         freeze_policy: FeatureFreezeController | None = None,
+        transport: BoundedHttpsTransport | None = None,
     ) -> None:
         self.sources_path = Path(sources_path)
         self.dataset = dataset or TeacherDataset(PROJECT_ROOT / "data" / "teacher_candidates.jsonl")
         self.freeze_policy = freeze_policy or FeatureFreezeController()
+        self.transport = transport or BoundedHttpsTransport()
 
     def _sources(self) -> dict[str, Any]:
         if not self.sources_path.is_file():
@@ -94,13 +97,55 @@ class AcquisitionBroker:
             raise AcquisitionError(f"source max_bytes must be between 1024 and {self.MAX_BYTES}")
         return source, license_name, attribution, maximum
 
-    def acquire_jsonl(self, *, source_id: str, url: str) -> dict[str, Any]:
-        self._validated_source(source_id, url)
+    def _validated_network_source(self, source: dict[str, Any]) -> tuple[str, str]:
+        if source.get("resource_type", "dataset") != "dataset":
+            raise AcquisitionError("only dataset resources can enter the JSONL acquisition route")
+        if source.get("approved_for_bounded_fetch") is not True:
+            raise AcquisitionError("source is not explicitly approved for bounded HTTP acquisition")
+        if source.get("revision_pinned") is not True:
+            raise AcquisitionError("source must be pinned to an immutable revision")
+        revision = source.get("revision")
+        if not isinstance(revision, str) or not revision.strip():
+            raise AcquisitionError("source must declare an immutable revision")
+        if revision.strip().lower() in {"main", "master", "latest", "head", "unversioned"}:
+            raise AcquisitionError("mutable branch labels are not immutable source revisions")
+        expected_sha256 = source.get("sha256")
+        if not isinstance(expected_sha256, str) or len(expected_sha256) != 64:
+            raise AcquisitionError("source must declare a SHA-256 for the exact downloaded file")
         try:
-            self.freeze_policy.require_enabled("web.http")
+            int(expected_sha256, 16)
+        except ValueError as exc:
+            raise AcquisitionError("source SHA-256 must be 64 hexadecimal characters") from exc
+        return revision.strip(), expected_sha256.lower()
+
+    def acquire_jsonl(self, *, source_id: str, url: str) -> dict[str, Any]:
+        source, license_name, attribution, maximum = self._validated_source(source_id, url)
+        revision, expected_sha256 = self._validated_network_source(source)
+        try:
+            self.freeze_policy.require_enabled("learning.dataset.acquire")
         except FeatureFrozenError as exc:
-            raise AcquisitionError("external HTTP acquisition is frozen") from exc
-        raise AcquisitionError("external HTTP acquisition has no approved transport")
+            raise AcquisitionError("bounded HTTP dataset acquisition is frozen") from exc
+        try:
+            body, content_type = self.transport.fetch_jsonl(
+                url=url, source=source, max_bytes=maximum
+            )
+        except BoundedTransportError as exc:
+            raise AcquisitionError(f"bounded HTTPS retrieval rejected: {exc}") from exc
+        source_sha256 = hashlib.sha256(body).hexdigest()
+        if source_sha256 != expected_sha256:
+            raise AcquisitionError("downloaded file SHA-256 does not match the pinned source manifest")
+        return self._ingest_jsonl_payload(
+            source_id=source_id,
+            url=url,
+            body=body,
+            content_type=content_type,
+            network_access_performed=True,
+            source_revision=revision,
+            source_sha256=source_sha256,
+            license_name=license_name,
+            attribution=attribution,
+            source=source,
+        )
 
     def ingest_jsonl_payload(
         self,
@@ -110,8 +155,39 @@ class AcquisitionBroker:
         body: bytes,
         content_type: str,
     ) -> dict[str, Any]:
-        """Ingest a bounded local payload already present on this device; performs no network I/O."""
-        source, license_name, attribution, maximum = self._validated_source(source_id, url)
+        """Ingest an already-local payload; this method performs no network I/O."""
+        return self._ingest_jsonl_payload(
+            source_id=source_id,
+            url=url,
+            body=body,
+            content_type=content_type,
+            network_access_performed=False,
+        )
+
+    def _ingest_jsonl_payload(
+        self,
+        *,
+        source_id: str,
+        url: str,
+        body: bytes,
+        content_type: str,
+        network_access_performed: bool,
+        source_revision: str | None = None,
+        source_sha256: str | None = None,
+        license_name: str | None = None,
+        attribution: str | None = None,
+        source: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        if source is None:
+            source, resolved_license, resolved_attribution, maximum = self._validated_source(source_id, url)
+            license_name = resolved_license
+            attribution = resolved_attribution
+        else:
+            maximum = source.get("max_bytes", self.MAX_BYTES)
+        if not isinstance(license_name, str) or not license_name.strip():
+            raise AcquisitionError("source license is required")
+        if not isinstance(attribution, str) or not attribution.strip():
+            raise AcquisitionError("source attribution is required")
         if not isinstance(body, bytes) or len(body) > maximum:
             raise AcquisitionError("dataset payload is not bytes or exceeds the source size limit")
         if content_type not in {"application/jsonl", "application/x-ndjson", "application/json", "text/plain"}:
@@ -137,11 +213,24 @@ class AcquisitionBroker:
                     raise TypeError("row requires string prompt and completion")
                 task_id = row.get("task_id") or f"{source_id}:{source_sha256[:16]}:{index}"
                 metadata = {
-                    "acquisition": "local_jsonl_v1", "source_id": source_id,
-                    "source_sha256": source_sha256, "source_row": index,
-                    "license": license_name, "attribution": attribution,
-                    "acquired_at_unix": time.time(), "network_access_performed": False,
+                    "acquisition": (
+                        "https_allowlisted_jsonl_v1"
+                        if network_access_performed else "local_jsonl_v1"
+                    ),
+                    "source_id": source_id,
+                    "source_sha256": source_sha256,
+                    "source_row": index,
+                    "license": license_name,
+                    "attribution": attribution,
+                    "acquired_at_unix": time.time(),
+                    "network_access_performed": network_access_performed,
+                    "trust_zone": (
+                        "untrusted_external_dataset"
+                        if network_access_performed else "local_import"
+                    ),
                 }
+                if source_revision is not None:
+                    metadata["source_revision"] = source_revision
                 if isinstance(row.get("expected_answer"), str):
                     metadata["expected_answer"] = row["expected_answer"]
                 created.append(self.dataset.ingest(
@@ -153,10 +242,12 @@ class AcquisitionBroker:
                 rejected.append({"row": index, "reason": str(exc)[:500]})
         return {
             "source_id": source_id, "source_sha256": source_sha256,
+            "source_revision": source_revision,
             "license": license_name, "attribution": attribution,
             "rows_seen": len(lines), "candidates_created": len(created),
             "candidate_ids": created, "rejected_rows": rejected,
-            "auto_approved": 0, "network_access_performed": False,
+            "auto_approved": 0,
+            "network_access_performed": network_access_performed,
         }
 
     def suggest_from_gaps(self, *, gaps: list[str], planner) -> dict[str, Any]:
