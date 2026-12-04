@@ -224,7 +224,7 @@ class BoundedHttpsTransportTests(unittest.TestCase):
         transport, connections = self.transport([FakeResponse(body=b"x")])
         with self.assertRaisesRegex(BoundedTransportError, "control characters"):
             transport.fetch_jsonl(
-                url="https://datasets.example.org/files/train.jsonl\\r\\nX-Test: injected",
+                url="https://datasets.example.org/files/train.jsonl\r\nX-Test: injected",
                 source=self.source(),
                 max_bytes=1024,
             )
