@@ -103,6 +103,8 @@ class BoundedHttpsTransport:
     ) -> urllib.parse.SplitResult:
         if not isinstance(url, str) or not url or len(url) > 4096:
             raise BoundedTransportError("request URL is invalid or too long")
+        if any(ord(character) < 32 or ord(character) == 127 for character in url):
+            raise BoundedTransportError("request URL contains control characters")
         try:
             parsed = urllib.parse.urlsplit(url)
             port = parsed.port
@@ -151,11 +153,13 @@ class BoundedHttpsTransport:
         raw_path = parsed.path or "/"
         decoded_path = raw_path
         try:
-            for _ in range(3):
+            for _ in range(8):
                 next_path = urllib.parse.unquote(decoded_path, errors="strict")
                 if next_path == decoded_path:
                     break
                 decoded_path = next_path
+            else:
+                raise BoundedTransportError("request path is excessively encoded")
         except UnicodeDecodeError as exc:
             raise BoundedTransportError("request path encoding is invalid") from exc
         if (
