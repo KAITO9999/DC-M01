@@ -499,7 +499,7 @@
     },
     {
       "id": "t3d_opdlm_4b_math_stage2_checkpoint",
-      "priority": "REFERENCE",
+      "priority": "P3",
       "role": "external_model_checkpoint_reference",
       "language": [
         "en"
@@ -530,7 +530,7 @@
     },
     {
       "id": "lvis_2019_paper",
-      "priority": "REFERENCE",
+      "priority": "P3",
       "role": "visual_instance_segmentation_research_reference",
       "language": [
         "en"
@@ -625,7 +625,7 @@
     },
     {
       "id": "dcvlm_collection",
-      "priority": "REFERENCE",
+      "priority": "P3",
       "role": "vision_language_dataset_and_checkpoint_index",
       "language": [
         "en",
@@ -754,7 +754,7 @@
     },
     {
       "id": "user_google_sheet_1rPBD77tk60AEIGZrGSODwyyzs5FgCU9Uz3h_3_t2A9g",
-      "priority": "UNCLASSIFIED",
+      "priority": "P3",
       "role": "user_supplied_dataset_reference",
       "language": [
         "unknown"
