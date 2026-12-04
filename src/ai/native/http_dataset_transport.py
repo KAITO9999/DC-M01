@@ -48,6 +48,7 @@ class BoundedHttpsTransport:
         "application/jsonl",
         "application/x-ndjson",
         "text/plain",
+        "application/octet-stream",
     }
     REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 
@@ -148,8 +149,13 @@ class BoundedHttpsTransport:
                 raise BoundedTransportError("initial source URLs must not contain query strings")
 
         raw_path = parsed.path or "/"
+        decoded_path = raw_path
         try:
-            decoded_path = urllib.parse.unquote(raw_path, errors="strict")
+            for _ in range(3):
+                next_path = urllib.parse.unquote(decoded_path, errors="strict")
+                if next_path == decoded_path:
+                    break
+                decoded_path = next_path
         except UnicodeDecodeError as exc:
             raise BoundedTransportError("request path encoding is invalid") from exc
         if (
@@ -270,7 +276,11 @@ class BoundedHttpsTransport:
                     remaining = max_bytes + 1 - len(body)
                     if remaining <= 0:
                         raise BoundedTransportError("source payload exceeds the byte limit")
-                    chunk = response.read(min(self.CHUNK_SIZE, remaining))
+                    read_method = getattr(response, "read1", None)
+                    if callable(read_method):
+                        chunk = read_method(min(self.CHUNK_SIZE, remaining))
+                    else:
+                        chunk = response.read(min(self.CHUNK_SIZE, remaining))
                     if not chunk:
                         break
                     body.extend(chunk)
