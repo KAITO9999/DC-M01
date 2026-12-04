@@ -753,13 +753,13 @@
       "approved_for_bounded_fetch": false
     },
     {
-      "id": "user_google_sheet_1rPBD77tk60AEIGZrGSODwyyzs5FgCU9Uz3h3_t2A9g",
+      "id": "user_google_sheet_1rPBD77tk60AEIGZrGSODwyyzs5FgCU9Uz3h_3_t2A9g",
       "priority": "UNCLASSIFIED",
       "role": "user_supplied_dataset_reference",
       "language": [
         "unknown"
       ],
-      "dataset_url": "https://docs.google.com/spreadsheets/d/1rPBD77tk60AEIGZrGSODwyyzs5FgCU9Uz3h3_t2A9g/edit",
+      "dataset_url": "https://docs.google.com/spreadsheets/d/1rPBD77tk60AEIGZrGSODwyyzs5FgCU9Uz3h-3_t2A9g/edit",
       "resource_type": "spreadsheet_reference",
       "format": "Google Sheets document; contents/schema not inspected",
       "modality": [
