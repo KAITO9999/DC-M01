@@ -120,11 +120,11 @@ class AcquisitionBroker:
 
     def acquire_jsonl(self, *, source_id: str, url: str) -> dict[str, Any]:
         source, license_name, attribution, maximum = self._validated_source(source_id, url)
-        revision, expected_sha256 = self._validated_network_source(source)
         try:
             self.freeze_policy.require_enabled("learning.dataset.acquire")
         except FeatureFrozenError as exc:
             raise AcquisitionError("bounded HTTP dataset acquisition is frozen") from exc
+        revision, expected_sha256 = self._validated_network_source(source)
         try:
             body, content_type = self.transport.fetch_jsonl(
                 url=url, source=source, max_bytes=maximum
