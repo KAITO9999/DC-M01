@@ -210,11 +210,21 @@ class BoundedHttpsTransportTests(unittest.TestCase):
                         max_bytes=1024,
                     )
 
-    def test_rejects_encoded_path_traversal(self):
+    def test_rejects_encoded_path_traversal_and_control_characters(self):
+        for url in [
+            "https://datasets.example.org/files/%2e%2e/private.jsonl",
+            "https://datasets.example.org/files/%2525252525252525252e%2525252525252525252e/private.jsonl",
+        ]:
+            with self.subTest(url=url):
+                transport, connections = self.transport([FakeResponse(body=b"x")])
+                with self.assertRaises(BoundedTransportError):
+                    transport.fetch_jsonl(url=url, source=self.source(), max_bytes=1024)
+                self.assertEqual(connections, [])
+
         transport, connections = self.transport([FakeResponse(body=b"x")])
-        with self.assertRaisesRegex(BoundedTransportError, "traversal"):
+        with self.assertRaisesRegex(BoundedTransportError, "control characters"):
             transport.fetch_jsonl(
-                url="https://datasets.example.org/files/%2e%2e/private.jsonl",
+                url="https://datasets.example.org/files/train.jsonl\\r\\nX-Test: injected",
                 source=self.source(),
                 max_bytes=1024,
             )
