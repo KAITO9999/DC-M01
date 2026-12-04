@@ -58,6 +58,10 @@ FEATURE_REGISTRY: dict[str, dict[str, Any]] = {
         "default_frozen": True, "hard": True,
         "description": "Outbound HTTP is hard-frozen for the current development phase.",
     },
+    "learning.dataset.acquire": {
+        "default_frozen": True, "hard": False,
+        "description": "Host-approved, source-allowlisted, bounded HTTPS acquisition of immutable training-data files only; not a general HTTP capability.",
+    },
     "web.search.readonly": {
         "default_frozen": True, "hard": False,
         "description": "Fixed-host, GET-only search queries; no page controls, comments, replies, or destination fetches.",
