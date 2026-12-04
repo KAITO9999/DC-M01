@@ -86,7 +86,7 @@ class AcquisitionBrokerTests(unittest.TestCase):
     def test_bounded_https_acquisition_requires_host_gate_and_keeps_rows_unapproved(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            payload = b'{"prompt":"Compute 6*7","completion":"42"}\\n'
+            payload = b'{"prompt":"Compute 6*7","completion":"42"}\n'
             digest = __import__("hashlib").sha256(payload).hexdigest()
             dataset = TeacherDataset(root / "teachers.jsonl")
             policy = FeatureFreezeController(root / "feature-freeze.json")
@@ -123,7 +123,7 @@ class AcquisitionBrokerTests(unittest.TestCase):
     def test_bounded_https_acquisition_rejects_sha256_mismatch_without_ingesting(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            payload = b'{"prompt":"Compute 6*7","completion":"42"}\\n'
+            payload = b'{"prompt":"Compute 6*7","completion":"42"}\n'
             dataset = TeacherDataset(root / "teachers.jsonl")
             policy = FeatureFreezeController(root / "feature-freeze.json")
             policy.set_frozen("learning.dataset.acquire", False, reason="test-only bounded fixture")
@@ -151,7 +151,7 @@ class AcquisitionBrokerTests(unittest.TestCase):
     def test_bounded_https_acquisition_rejects_mutable_revision_even_when_gate_enabled(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            payload = b'{"prompt":"Compute 6*7","completion":"42"}\\n'
+            payload = b'{"prompt":"Compute 6*7","completion":"42"}\n'
             import hashlib
             policy = FeatureFreezeController(root / "feature-freeze.json")
             policy.set_frozen("learning.dataset.acquire", False, reason="test-only bounded fixture")
