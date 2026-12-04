@@ -1,13 +1,14 @@
 {
   "schema_version": 1,
-  "catalogue_date": "2026-11-30",
+  "catalogue_date": "2026-12-05",
   "purpose": "Curated, staged HTTP source catalogue for DC-M language, reasoning, code and multimodal capability acquisition",
   "status": "reference_only",
   "important_boundaries": [
     "This file is a curated HTTP source catalogue, not an acquisition allowlist or active training manifest.",
     "No data is downloaded, transformed, approved, or added to active train/valid/test splits by this catalogue.",
     "The current AcquisitionBroker HTTP path is frozen and has no approved transport; its local JSONL importer only accepts prompt plus completion/answer and is limited to 5 MiB and 5,000 rows.",
-    "Each source requires a format-specific adapter, immutable revision/hash verification, provenance capture, deduplication, family-level split, and independent evaluation before training."
+    "Each source requires a format-specific adapter, immutable revision/hash verification, provenance capture, deduplication, family-level split, and independent evaluation before training.",
+    "The 2026-12-05 user-supplied additions are catalogue-only references: none is an acquisition allowlist entry or an approved training split. Only exact dataset file URLs with immutable revision, SHA-256, component license/attribution, and a format-specific bounded adapter may later be promoted."
   ],
   "sources": [
     {
@@ -460,6 +461,428 @@
       "activation": "reference_only",
       "modality": "image",
       "difficulty": "foundational"
+    },
+    {
+      "id": "nemotron_vlm_dataset_v2",
+      "priority": "P1",
+      "role": "multimodal_visual_language_instruction_and_reasoning",
+      "language": [
+        "en",
+        "multilingual_unspecified"
+      ],
+      "dataset_url": "https://huggingface.co/datasets/nvidia/Nemotron-VLM-Dataset-v2",
+      "resource_type": "dataset",
+      "format": "mixed multimodal dataset; structured text/JSON metadata with image and video assets; per-component format varies",
+      "modality": [
+        "text",
+        "image",
+        "video"
+      ],
+      "revision": "unresolved",
+      "revision_pinned": false,
+      "license": "Mixed component-level terms; CC-BY-4.0 and CC-BY-SA-4.0 subsets reported; verify each selected component and asset",
+      "attribution": "NVIDIA Nemotron-VLM-Dataset-v2; retain original subset-level provenance and attribution",
+      "reported_scale": "Multi-terabyte collection; exact size depends on selected components and revision",
+      "objective": "visual_question_answering; multimodal_reasoning; visual_instruction_following",
+      "dc_m_fit": "Potentially broad visual-language and multimodal reasoning coverage; not a single uniform corpus.",
+      "adapter_required": "Component-specific adapters for image/video plus structured records; never treat the collection page as a downloadable training file.",
+      "split_policy": "Split by originating dataset, source asset and near-duplicate image/video family; keep all views/clips from one source in one split.",
+      "risk_notes": [
+        "Not all components use the same license; some subsets carry share-alike terms.",
+        "Image/video assets are not guaranteed to be present in every component.",
+        "The collection is multi-terabyte; select and audit a bounded subset before acquisition.",
+        "Inspect each component card, revision, media rights and SHA-256 before adding any exact file to the acquisition allowlist."
+      ],
+      "activation": "candidate_only",
+      "acquisition_route": "catalogue_only_no_fetch",
+      "approved_for_bounded_fetch": false
+    },
+    {
+      "id": "t3d_opdlm_4b_math_stage2_checkpoint",
+      "priority": "REFERENCE",
+      "role": "external_model_checkpoint_reference",
+      "language": [
+        "en"
+      ],
+      "dataset_url": "https://huggingface.co/Anupam-Rawat-IITB/T3D-OPDLM-4B-MATH-stage2-checkpoints/tree/main",
+      "resource_type": "model_checkpoint",
+      "format": "Hugging Face checkpoint repository; large model weights and training artifacts",
+      "modality": [
+        "model_weights"
+      ],
+      "revision": "main (mutable branch; exact commit not pinned)",
+      "revision_pinned": false,
+      "license": "MIT declared by repository; verify upstream OPDLM and Qwen3-4B base-model terms independently",
+      "attribution": "Anupam-Rawat-IITB T3D-OPDLM-4B-MATH stage2 checkpoints; cite upstream OPDLM and base model",
+      "reported_scale": "Approximately 48 GB repository/checkpoint footprint; verify exact files and LFS sizes",
+      "objective": "model_comparison_and_checkpoint_reference",
+      "dc_m_fit": "Potential comparison checkpoint for math-oriented DLM research, not a dataset to import into SFT JSONL.",
+      "adapter_required": "Separate checkpoint acquisition, architecture/config inspection, weight integrity and isolated inference evaluation; never pass model weights to dataset ingestion.",
+      "split_policy": "Not applicable; checkpoint provenance and immutable revision/hash are required.",
+      "risk_notes": [
+        "This is a model checkpoint repository, not a training dataset.",
+        "The repository is described as an unofficial/in-progress reproduction; do not treat its performance as independently verified.",
+        "Do not make it an active teacher or load executable model code without a separate trust review."
+      ],
+      "activation": "reference_only",
+      "acquisition_route": "catalogue_only_no_fetch",
+      "approved_for_bounded_fetch": false
+    },
+    {
+      "id": "lvis_2019_paper",
+      "priority": "REFERENCE",
+      "role": "visual_instance_segmentation_research_reference",
+      "language": [
+        "en"
+      ],
+      "dataset_url": "https://arxiv.org/abs/1908.03195",
+      "resource_type": "paper_reference",
+      "format": "arXiv paper (PDF/HTML); associated LVIS dataset is a separate resource",
+      "modality": [
+        "text",
+        "image_annotation"
+      ],
+      "revision": "arXiv:1908.03195",
+      "revision_pinned": true,
+      "license": "Paper publication terms and associated dataset/image rights must be reviewed separately",
+      "attribution": "Gupta et al., LVIS: A Dataset for Large Vocabulary Instance Segmentation, arXiv:1908.03195",
+      "objective": "large_vocabulary_instance_segmentation_and_visual_object_taxonomy",
+      "dc_m_fit": "Research reference for long-tail object vocabulary, instance segmentation and visual ontology design.",
+      "adapter_required": "Paper extraction and research indexing only; if dataset use is desired, register the separate official dataset resource after rights review.",
+      "split_policy": "Not applicable to paper; any associated dataset needs source-image-level splits.",
+      "risk_notes": [
+        "The supplied URL identifies a paper, not a direct dataset file.",
+        "Do not treat the paper PDF as training examples or infer dataset rights from the paper license."
+      ],
+      "activation": "reference_only",
+      "acquisition_route": "catalogue_only_no_fetch",
+      "approved_for_bounded_fetch": false
+    },
+    {
+      "id": "saco_gold",
+      "priority": "P2",
+      "role": "segmentation_and_object_concept_annotation",
+      "language": [
+        "en"
+      ],
+      "dataset_url": "https://huggingface.co/datasets/facebook/SACo-Gold",
+      "resource_type": "gated_dataset",
+      "format": "Hugging Face dataset; inspect dataset card and selected configuration after access approval",
+      "modality": [
+        "image",
+        "text",
+        "annotation"
+      ],
+      "revision": "unresolved",
+      "revision_pinned": false,
+      "license": "SAM License / other; gated access and agreement required",
+      "attribution": "Meta/Facebook SACo-Gold; follow SAM License and dataset-card attribution requirements",
+      "objective": "visual_segmentation_concept_grounding",
+      "dc_m_fit": "Potential visual grounding and segmentation annotation source if the license and access agreement are compatible.",
+      "adapter_required": "Use official authenticated dataset tooling only after access approval; build an image/annotation adapter and record asset-level provenance.",
+      "split_policy": "Split by original image/source identity and annotation family.",
+      "risk_notes": [
+        "Dataset access is gated and requires sharing contact information / agreeing to terms.",
+        "Do not bypass the gate, scrape an alternate mirror, or assume generic open-data terms.",
+        "Review SAM License terms before any training."
+      ],
+      "activation": "reference_only",
+      "acquisition_route": "catalogue_only_no_fetch",
+      "approved_for_bounded_fetch": false
+    },
+    {
+      "id": "the_stack",
+      "priority": "P1",
+      "role": "source_code_language_model_pretraining",
+      "language": [
+        "multilingual_programming_languages"
+      ],
+      "dataset_url": "https://www.bigcode-project.org/docs/about/the-stack/",
+      "resource_type": "dataset_collection",
+      "format": "Large source-code corpus; versioned data releases and language-specific files",
+      "modality": [
+        "code",
+        "text"
+      ],
+      "revision": "version and exact file revisions unresolved",
+      "revision_pinned": false,
+      "license": "Per-repository/source license and opt-out policy; not one blanket license for every file",
+      "attribution": "BigCode The Stack; preserve repository URL, license, source commit and opt-out provenance per file",
+      "reported_scale": "Approximately 6.4 TB for the published corpus; exact volume depends on version and selected partitions",
+      "objective": "code_language_model_pretraining_and_code_understanding",
+      "dc_m_fit": "High relevance to code syntax, repository structure and multilingual programming-language coverage, but too large for direct ingestion.",
+      "adapter_required": "Version-specific shard reader, per-file license filter, opt-out filter, malware/non-code screening, deduplication and repository-family provenance.",
+      "split_policy": "Split by repository and fork lineage, not random file rows; prevent files from one repository/fork family crossing train and evaluation.",
+      "risk_notes": [
+        "The Stack is a large code corpus, not an individual file URL.",
+        "Opt-out and license filtering differ across release versions and must be rechecked.",
+        "Treat source code as untrusted data; never execute it during parsing or training-data preparation.",
+        "Select a small, license-compatible subset before designing an adapter."
+      ],
+      "activation": "candidate_only",
+      "acquisition_route": "catalogue_only_no_fetch",
+      "approved_for_bounded_fetch": false
+    },
+    {
+      "id": "dcvlm_collection",
+      "priority": "REFERENCE",
+      "role": "vision_language_dataset_and_checkpoint_index",
+      "language": [
+        "en",
+        "multilingual_unspecified"
+      ],
+      "dataset_url": "https://huggingface.co/collections/mlfoundations/dcvlm",
+      "resource_type": "dataset_and_model_collection",
+      "format": "Hugging Face collection containing datasets, pre-mixed pools and model artifacts",
+      "modality": [
+        "text",
+        "image",
+        "model_weights"
+      ],
+      "revision": "collection membership mutable",
+      "revision_pinned": false,
+      "license": "Per-item and per-component terms; collection-level license is not sufficient",
+      "attribution": "ML Foundations DataComp-VLM collection; cite and preserve attribution for each selected item",
+      "objective": "vision_language_pretraining_and_data_curation_research",
+      "dc_m_fit": "Useful as a discovery index for VLM datasets and models, not itself a directly trainable corpus.",
+      "adapter_required": "Resolve collection membership into individually reviewed dataset/model records; create a new source record for each selected item and immutable revision.",
+      "split_policy": "Per-item source-level split and provenance policy; do not mix collection items without family-level deduplication.",
+      "risk_notes": [
+        "A collection is an index, not one dataset.",
+        "Some entries may be checkpoints or mixed pools rather than raw training records.",
+        "Do not auto-expand or recursively download collection members."
+      ],
+      "activation": "reference_only",
+      "acquisition_route": "catalogue_only_no_fetch",
+      "approved_for_bounded_fetch": false
+    },
+    {
+      "id": "cot_trace_inverted_28k",
+      "priority": "P2",
+      "role": "chain_of_thought_trace_format_research",
+      "language": [
+        "unverified"
+      ],
+      "dataset_url": "https://huggingface.co/datasets/skiboyvv/CoT-Trace-Inverted-28K",
+      "resource_type": "dataset",
+      "format": "Unverified Hugging Face dataset; schema and configurations not yet audited",
+      "modality": [
+        "text"
+      ],
+      "revision": "unresolved",
+      "revision_pinned": false,
+      "license": "Unverified; dataset card and upstream provenance must be checked",
+      "attribution": "skiboyvv/CoT-Trace-Inverted-28K; preserve dataset-card and upstream attribution if later approved",
+      "objective": "reasoning_trace_format_and_ordering_analysis",
+      "dc_m_fit": "Potential reference for studying trace structure, but no quality or compatibility claim is made.",
+      "adapter_required": "Inspect dataset card, exact schema, source provenance, license, privacy and correctness before selecting a parser.",
+      "split_policy": "If approved, group by original problem/source family and trace-generation lineage.",
+      "risk_notes": [
+        "License, revision, schema, collection process and independent correctness were not verified.",
+        "Reasoning traces may contain fabricated, privacy-sensitive or instruction-injection content.",
+        "Do not ingest or train on this source before manual source review and task-specific evaluation."
+      ],
+      "activation": "reference_only",
+      "acquisition_route": "catalogue_only_no_fetch",
+      "approved_for_bounded_fetch": false
+    },
+    {
+      "id": "obelics",
+      "priority": "P1",
+      "role": "interleaved_image_text_multimodal_pretraining",
+      "language": [
+        "en",
+        "multilingual_unspecified"
+      ],
+      "dataset_url": "https://huggingface.co/datasets/HuggingFaceM4/OBELICS",
+      "resource_type": "dataset",
+      "format": "Interleaved web documents with text and image references; Parquet/Arrow shards and external image assets",
+      "modality": [
+        "text",
+        "image"
+      ],
+      "revision": "unresolved",
+      "revision_pinned": false,
+      "license": "CC-BY-4.0 declared for dataset; underlying web content and each image's rights/provenance also require review",
+      "attribution": "OBELICS / HuggingFaceM4; preserve document and image URL/source metadata and required attribution",
+      "reported_scale": "About 141 million documents; large hundreds-of-GB dataset, depending on representation and selected files",
+      "objective": "interleaved_multimodal_document_pretraining",
+      "dc_m_fit": "Potentially useful for learning text-image ordering, cross-modal references and document-level context.",
+      "adapter_required": "Use the opt-out-corrected dataset configuration, parse Parquet/Arrow, resolve only explicitly approved assets through a separate image fetcher and preserve source-document identity.",
+      "split_policy": "Split by source domain/document family and image identity; deduplicate across mirrors and reused images.",
+      "risk_notes": [
+        "Only a training split is exposed in the public dataset card; create source-family validation/test sets independently.",
+        "Use the corrected opt-out-removed configuration and keep opt-out handling current.",
+        "Never recursively fetch arbitrary URLs embedded in documents.",
+        "The dataset's license does not automatically relicense all underlying images or page contents."
+      ],
+      "activation": "candidate_only",
+      "acquisition_route": "catalogue_only_no_fetch",
+      "approved_for_bounded_fetch": false
+    },
+    {
+      "id": "mathcanvas_instruct",
+      "priority": "P1",
+      "role": "multimodal_mathematical_reasoning",
+      "language": [
+        "en"
+      ],
+      "dataset_url": "https://huggingface.co/datasets/shiwk24/MathCanvas-Instruct",
+      "resource_type": "dataset",
+      "format": "Parquet multimodal instruction records with interleaved visual and text content",
+      "modality": [
+        "text",
+        "image"
+      ],
+      "revision": "unresolved",
+      "revision_pinned": false,
+      "license": "Apache-2.0 declared by dataset card; verify the rights of any embedded or referenced visual assets",
+      "attribution": "shiwk24/MathCanvas-Instruct; retain dataset-card and upstream visual-source attribution",
+      "reported_scale": "Approximately 219,000 examples; repository footprint reported around 23.7 GB",
+      "objective": "visual_math_reasoning_and_diagram_grounding",
+      "dc_m_fit": "Relevant to mathematical reasoning grounded in diagrams, canvas-like visual inputs and structured explanations.",
+      "adapter_required": "Parquet reader plus image payload handling; normalize prompt/answer fields and independently verify mathematical answers.",
+      "split_policy": "Split by underlying problem template, diagram/source and generator lineage; prevent near-duplicate problem leakage.",
+      "risk_notes": [
+        "The public repository appears to expose a train split; build grouped validation/test data.",
+        "A declared dataset license does not necessarily clear rights for all included visual assets.",
+        "Verify final answers independently; do not reward plausible but incorrect reasoning traces."
+      ],
+      "activation": "candidate_only",
+      "acquisition_route": "catalogue_only_no_fetch",
+      "approved_for_bounded_fetch": false
+    },
+    {
+      "id": "user_google_sheet_1rPBD77tk60AEIGZrGSODwyyzs5FgCU9Uz3h3_t2A9g",
+      "priority": "UNCLASSIFIED",
+      "role": "user_supplied_dataset_reference",
+      "language": [
+        "unknown"
+      ],
+      "dataset_url": "https://docs.google.com/spreadsheets/d/1rPBD77tk60AEIGZrGSODwyyzs5FgCU9Uz3h3_t2A9g/edit",
+      "resource_type": "spreadsheet_reference",
+      "format": "Google Sheets document; contents/schema not inspected",
+      "modality": [
+        "unknown"
+      ],
+      "revision": "unresolved",
+      "revision_pinned": false,
+      "license": "Unknown; owner permission, sharing scope and underlying source rights must be confirmed",
+      "attribution": "Owner and document-level attribution unknown; obtain from spreadsheet metadata",
+      "objective": "unclassified_pending_inspection",
+      "dc_m_fit": "Cannot determine until the sheet's contents, schema, owner and intended task are inspected.",
+      "adapter_required": "Use an authenticated Google Sheets/Drive connector or an explicitly exported file after access is granted; do not scrape or infer sheet contents from its URL.",
+      "split_policy": "Not defined; inspect rows and provenance before creating source-family splits.",
+      "risk_notes": [
+        "Sheet contents are not accessible through the available connected tools in this session.",
+        "Confirm the sheet owner, share scope, data rights and whether personal/sensitive data is present.",
+        "Do not add this URL to the network allowlist or download it anonymously."
+      ],
+      "activation": "reference_only",
+      "acquisition_route": "catalogue_only_no_fetch",
+      "approved_for_bounded_fetch": false
+    },
+    {
+      "id": "bridgedata_v2",
+      "priority": "P2",
+      "role": "robot_manipulation_trajectory_learning",
+      "language": [
+        "en"
+      ],
+      "dataset_url": "https://rail-berkeley.github.io/bridgedata/",
+      "resource_type": "robotics_dataset",
+      "format": "Robot manipulation trajectories with observations, actions, images and natural-language task descriptions",
+      "modality": [
+        "text",
+        "image",
+        "robot_state",
+        "action_trajectory"
+      ],
+      "revision": "BridgeData V2 release; exact artifact revision/hash unresolved",
+      "revision_pinned": false,
+      "license": "CC-BY-4.0 declared for BridgeData V2; verify any separately hosted assets and distribution terms",
+      "attribution": "BridgeData V2 / RAIL Berkeley; cite dataset paper and retain task/trajectory metadata",
+      "reported_scale": "60,096 trajectories reported for BridgeData V2",
+      "objective": "goal_conditioned_robot_manipulation_and_visuomotor_policy_learning",
+      "dc_m_fit": "Potentially useful for a separate robotics/goal-conditioned skill-learning branch, not ordinary text SFT.",
+      "adapter_required": "Robotics-specific sequence adapter preserving observation, action, timestamp, camera and task-instruction alignment; never convert actions into free-form text only.",
+      "split_policy": "Split by environment, task, collection session and trajectory source; hold out tasks/environments for transfer evaluation.",
+      "risk_notes": [
+        "The dataset requires a modality-aware adapter and action-space normalization.",
+        "Do not connect learned actions to a physical robot without an isolated simulator and explicit execution policy.",
+        "Pin exact data archives and SHA-256 before any acquisition."
+      ],
+      "activation": "candidate_only",
+      "acquisition_route": "catalogue_only_no_fetch",
+      "approved_for_bounded_fetch": false
+    },
+    {
+      "id": "ego4d",
+      "priority": "P2",
+      "role": "egocentric_video_and_activity_understanding",
+      "language": [
+        "en",
+        "multilingual_unspecified"
+      ],
+      "dataset_url": "https://ego4d-data.org/",
+      "resource_type": "gated_video_dataset",
+      "format": "Long-form egocentric video plus temporal, narration, action and audio annotations",
+      "modality": [
+        "video",
+        "audio",
+        "text",
+        "temporal_annotation"
+      ],
+      "revision": "unresolved",
+      "revision_pinned": false,
+      "license": "Dataset access agreement and research terms required; review any downstream-use restrictions",
+      "attribution": "Ego4D consortium; follow access agreement and cite the associated dataset paper",
+      "reported_scale": "Approximately 3,600 hours of egocentric video across multiple sites and countries",
+      "objective": "egocentric_activity_understanding_and_temporal_reasoning",
+      "dc_m_fit": "Potential long-horizon temporal, action and first-person scene understanding data, subject to access and privacy review.",
+      "adapter_required": "Official authorized download route, video/audio decoder, temporal annotation adapter and privacy-aware metadata filtering.",
+      "split_policy": "Split by participant, site, recording session and source video; ensure one participant/session does not leak across splits.",
+      "risk_notes": [
+        "Access requires a formal request and agreement; do not bypass the official access workflow.",
+        "First-person footage may contain identifiable people, private environments and sensitive incidental information.",
+        "Apply access-agreement restrictions, privacy filtering and retention controls before any use."
+      ],
+      "activation": "reference_only",
+      "acquisition_route": "catalogue_only_no_fetch",
+      "approved_for_bounded_fetch": false
+    },
+    {
+      "id": "howto100m",
+      "priority": "P2",
+      "role": "video_language_action_and_procedure_understanding",
+      "language": [
+        "en"
+      ],
+      "dataset_url": "https://www.di.ens.fr/willow/research/howto100m/",
+      "resource_type": "video_dataset_reference",
+      "format": "YouTube-linked video clips, narration/subtitle alignments and derived feature assets",
+      "modality": [
+        "video",
+        "text",
+        "temporal_alignment"
+      ],
+      "revision": "unresolved",
+      "revision_pinned": false,
+      "license": "Original YouTube video rights and platform terms apply; no blanket training license verified for all media",
+      "attribution": "HowTo100M; cite Miech et al. and preserve original video IDs, creators and available metadata",
+      "reported_scale": "Approximately 136 million clips from 1.2 million YouTube videos",
+      "objective": "procedural_video_understanding_and_video_text_alignment",
+      "dc_m_fit": "Potentially useful for temporal/procedural understanding, but full video acquisition is not equivalent to an open licensed dataset.",
+      "adapter_required": "Separate metadata/subtitle adapter and explicitly rights-cleared media ingestion; do not crawl YouTube media through the generic dataset transport.",
+      "split_policy": "Split by original YouTube video, creator/channel and near-duplicate clip family.",
+      "risk_notes": [
+        "Project links and derived features do not establish redistribution rights for original video.",
+        "Avoid downloading media without a valid rights basis and platform-compliant access route.",
+        "Treat subtitles and transcripts as external untrusted content."
+      ],
+      "activation": "reference_only",
+      "acquisition_route": "catalogue_only_no_fetch",
+      "approved_for_bounded_fetch": false
     }
   ],
   "recommended_curriculum": {
