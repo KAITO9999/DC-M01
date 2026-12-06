@@ -1,10 +1,10 @@
 # DC-M01 研究・比較候補レジストリ
 
-> Updated: 2026-12-05
+> Updated: 2026-12-07
 > Status: RESEARCH CANDIDATES ONLY
 > Authority: Candidate register; this document does not alter the master implementation order or authorize implementation.
 
-この文書は、直近の研究・比較候補をGitHub側で保持するためのレジストリ。候補であることと、採用・実装・優先順位が確定したことを区別する。実装順序の正本は `docs/2026-11-13_master-implementation-plan.md`、短期キューは `docs/EXECUTION_QUEUE.md` とする。
+この文書は、直近の研究・比較候補をGitHub側で保持するためのレジストリ。候補であることと、採用・実装・優先順位が確定したことを区別する。学習データのHTTPリンク・取得元・形式・利用条件は `configs/learning_data_sources.json` に集約し、このレジストリへ重複記載しない。実装順序の正本は `docs/2026-11-13_master-implementation-plan.md`、短期キューは `docs/EXECUTION_QUEUE.md` とする。
 
 ## 独立モジュール候補
 
@@ -80,14 +80,6 @@
   - 制約: PHBA側は確認した実装でuse_cache / past_key_values非対応。GateSightのKV page evictionをそのまま接続できない。Scorer overheadがRouting削減量を上回る可能性があるため、Kernel/Index側で候補探索自体を減らせるかを検証する。
   - DC-M適用: 現行TinyCharGRU / Effective Neuronを置換せず、独立したDLM/Attention実験経路として比較する。統合可否・速度向上は未検証。
 
-## 学習・評価データ候補（2026-12-07）
-
-> URLは取得元・配布元へのHTTP(S)リンク。データ本体の利用条件は、各配布物の個別ライセンス・利用規約を取得時に再確認する。
-
-- **LongFaith** — 長文コンテキストにおける根拠忠実な推論の合成学習データ。長文参照・複数文書統合・根拠追跡の評価/学習候補。公式データ配布（Google Drive）: https://drive.google.com/drive/folders/1f2306gR41glW9PzO6dJz8X5J53XsSNtC 。公式モデル/データコレクション: https://huggingface.co/collections/cehao/longfaith-67b61f7b17ccb022c68ba22d 。論文: https://arxiv.org/abs/2502.12583 。公式リポジトリREADMEはMITを掲示しているが、Drive内の各データファイルに同一ライセンスが適用されるとは未確認。
-- **BonaFide** — CoT/推論過程のFaithfulness評価用ラベル付きデータ。主データセット（3,066件）: https://huggingface.co/datasets/yoavgurarieh/BonaFide 。拡張版（19,459件）: https://huggingface.co/datasets/yoavgurarieh/BonaFide-Extended 。論文: https://arxiv.org/abs/2605.25052 。モデルが出したCoTを正解ラベルとして無批判に学習する用途ではなく、まず検証器・Faithfulness評価器の学習/評価に用いる。拡張版には判定者LLMの生の理由文も含まれるため、教師信号として使う場合はラベル漏洩・判定器バイアスを分離する。
-- **Fashion-MNIST** — 28x28 grayscale・10クラス・train 60,000 / test 10,000の画像分類ベンチマーク。公式リポジトリ/データ: https://github.com/zalandoresearch/fashion-mnist 。TensorFlow Datasetsカタログ: https://www.tensorflow.org/datasets/catalog/fashion_mnist 。DC-Mの画像入力/Visual Tokenizer/Encoderの軽量な動作確認・比較用。長文推論やCoT Faithfulnessの学習データとしては扱わない。
-
 ## 推論修正・状態検証候補（2026-12-07）
 
 > Status: RESEARCH CANDIDATES ONLY. 以下は比較優先度の整理であり、実装承認ではない。
@@ -96,7 +88,7 @@
 - **DETECT-REMASK-REPAIR** — 既存の要約/応答のうち古くなった・根拠を失ったSpanを検出し、その部分だけ再MaskしてDLMで修復する局所編集候補。全面再生成より保持範囲を制御でき、AR出力への後処理としても報告されている。DC-MではDLM経路が成立した後の編集/修復ヘッド候補とし、一般的なGRU出力の常時後処理にはしない。修復箇所以外の保持率と新規誤り率を必ず測る。参照: https://arxiv.org/abs/2606.12807
 - **Trajectory Corrigibility** — DLMのCanvas上で回答領域だけでなく、判断を拘束するRationale/中間Commitmentも再開放し、新しい証拠が判断を更新できる状態を維持する設計・評価候補。単なるAnswer Remaskingでは不十分で、Rationale自体が旧判断を再構成し得る。DC-MではDLMの再修正可能性・Evidence Update耐性の評価基準として優先し、独立した常時稼働モジュールとはしない。誤情報を与えた場合にも追従する実験結果があるため、訂正可能性と証拠の正しさを別々に評価する。参照: https://arxiv.org/abs/2611.29937
 - **LOCKR** — DLMのHidden-State TrajectoryからStable-but-Wrong Lock-Inを検出し、追加計算の割当・修復Branch展開・Trajectory-aware Verificationで誤った早期収束を修正するTest-time Planner候補。DC-MではDLM推論時の選択的再計算/修復制御として比較価値があるが、現行GRU経路へ直接移植する対象ではない。Trajectory Corrigibilityが「新証拠で修正可能な状態を保つ」設計/評価なのに対し、LOCKRは「誤った収束を検出して計算を追加する」制御器として区別する。参照: https://arxiv.org/abs/2609.27220
-- **SSR** — 略称のみでは対象研究・手法を一意に特定できないため、登録・評価を保留。正式名称または論文URLを確認してから比較する。
+
 
 ### 暫定比較優先度
 
@@ -104,6 +96,16 @@
 2. **Trajectory Corrigibility** — DLMを採用する場合の重要な設計要件・評価軸。単独の機能追加より、Remasking/修復の正しさを測る基準として先に取り込む。
 3. **LOCKR** — DLM経路限定の有望なTest-time Controller。Trajectory Corrigibilityの評価ゲートを満たした後に、計算割当と修復Branchの効果を比較する。
 4. **DETECT-REMASK-REPAIR** — DLM経路がある場合に有用な局所修復機構。現行GRU主体の生成経路へは直接適用せず、修復品質・保持率・追加遅延の実測後に判断する。
-5. **SSR** — 正式名称/一次資料の特定待ち。評価順位は未設定。
+
 
 - いずれも現行TinyCharGRU / H-Net / NCM / Effective Neuronを置換する決定ではない。DLM経路の有無、状態表現へのアクセス、外部Verifierの独立性、誤検証時のrollback可能性を昇格条件とする。
+
+
+## 自己形成後段候補: SSR-D（2026-12-07）
+
+- **SSR-D (Distilled Structural Skeleton-guided Reasoning)** — 答えが既知の(Q,A)からAnswer-invariantなStructural Skeletonを生成し、Skeletonに沿ってReverse-CoTを再構成する蒸留候補。公開データ: https://huggingface.co/datasets/Nanbeige/SSR-RCoT-16K 。論文: https://arxiv.org/abs/2602.14469 。
+  - **実行段階:** 初期導入・初期自己形成中には実施しない。既存カリキュラムのSelf-model / Self-inference / Self-improvement段階（order 8）が、baseline→prediction→independent evaluator→error taxonomy→correction→regression/rollbackを反復可能な形で成立させ、Verifierが根拠追跡とpost-hoc rationalizationを監査できるようになった後の後段候補とする。
+  - **理由:** SSR-DのReverse-CoTは最終回答を参照した後に生成された合成トレースであり、教師モデルが元の推論時に実際に辿った因果的思考過程の記録ではない。構造タグへの適合を事実正確性・faithfulnessの証明と見なさない。
+  - **利用境界:** skeleton generation from (Q,A) と reasoning reconstruction from (Q,A,skeleton) を別タスクとして保持する。独立Verifierで evidence support / answer correctness / structure adherence を分離評価し、合成トレースの誤りがモデルの自己形成基盤へ逆流しないようにする。
+  - **位置づけ:** 現時点ではP3相当の遅延候補。自己形成ゲートを満たした後にのみ比較を開始し、採用・学習開始は別判断とする。
+
