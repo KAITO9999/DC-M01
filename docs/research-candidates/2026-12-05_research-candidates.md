@@ -63,3 +63,47 @@
 - L²NASはPureJaxGCRL / LEO内のNAS用Policy候補として扱う。
 - TreeNASのPareto原理は既存のcore_design_philosophy.md §7.4と重なるため、別のPareto管理器を追加しない。
 - すべての昇格はDC-M固有タスクの品質・忘却・latency p50/p95・peak memory・複数seed・checkpoint/状態互換性の実測を条件とする。
+
+
+## Memory / Retrieval / DLM Repair候補（2026-12-07）
+
+> Status: RESEARCH CANDIDATES ONLY. 研究・比較候補の追加であり、実装承認・実装順序変更ではない。
+
+### PHBA + GateSight 複合候補
+
+- **PHBA + GateSight-style Utility-aware Block Retrieval** — PHBAのQuery依存Block RetrievalとPrefix Stateを維持し、GateSight型のRecurrent Signal Utility PredictorをPHBA用に再学習して候補Blockを事前選別する複合案。Utility判定単位はToken Block単体ではなく、対応するPrefix Stateを含むペアとする。GateSightのQwen3.8/vLLM用Scorer重み・KV eviction実装を直接流用しない。
+  - PHBA実装参照: https://github.com/ReyJerry/flash-linear-attention/tree/3c30a97e1179b185c4fb39daa26821e9e4aad102/fla/ops/phba
+  - PHBA upstream PR（未マージとして確認した時点）: https://github.com/fla-org/flash-linear-attention/pull/1704
+  - GateSight公式実装: https://github.com/hideinsewer/GateSight
+  - 統合案: PHBA固有のgate decay / write strength / K,V norm / block集約特徴からUtilityを学習し、Utility prefilter後にPHBAのQuery-centroid top-kを実行する二段階Routing。
+  - 学習ラベル案: Blockと対応Prefix Stateを同時に除去した場合の将来出力への影響（leave-one-out counterfactual）。これは提案であり、既存論文で複合検証済みではない。
+  - 制約: PHBA側は確認した実装でuse_cache / past_key_values非対応。GateSightのKV page evictionをそのまま接続できない。Scorer overheadがRouting削減量を上回る可能性があるため、Kernel/Index側で候補探索自体を減らせるかを検証する。
+  - DC-M適用: 現行TinyCharGRU / Effective Neuronを置換せず、独立したDLM/Attention実験経路として比較する。統合可否・速度向上は未検証。
+
+## 学習・評価データ候補（2026-12-07）
+
+> URLは取得元・配布元へのHTTP(S)リンク。データ本体の利用条件は、各配布物の個別ライセンス・利用規約を取得時に再確認する。
+
+- **LongFaith** — 長文コンテキストにおける根拠忠実な推論の合成学習データ。長文参照・複数文書統合・根拠追跡の評価/学習候補。公式データ配布（Google Drive）: https://drive.google.com/drive/folders/1f2306gR41glW9PzO6dJz8X5J53XsSNtC 。公式モデル/データコレクション: https://huggingface.co/collections/cehao/longfaith-67b61f7b17ccb022c68ba22d 。論文: https://arxiv.org/abs/2502.12583 。公式リポジトリREADMEはMITを掲示しているが、Drive内の各データファイルに同一ライセンスが適用されるとは未確認。
+- **BonaFide** — CoT/推論過程のFaithfulness評価用ラベル付きデータ。主データセット（3,066件）: https://huggingface.co/datasets/yoavgurarieh/BonaFide 。拡張版（19,459件）: https://huggingface.co/datasets/yoavgurarieh/BonaFide-Extended 。論文: https://arxiv.org/abs/2605.25052 。モデルが出したCoTを正解ラベルとして無批判に学習する用途ではなく、まず検証器・Faithfulness評価器の学習/評価に用いる。拡張版には判定者LLMの生の理由文も含まれるため、教師信号として使う場合はラベル漏洩・判定器バイアスを分離する。
+- **Fashion-MNIST** — 28x28 grayscale・10クラス・train 60,000 / test 10,000の画像分類ベンチマーク。公式リポジトリ/データ: https://github.com/zalandoresearch/fashion-mnist 。TensorFlow Datasetsカタログ: https://www.tensorflow.org/datasets/catalog/fashion_mnist 。DC-Mの画像入力/Visual Tokenizer/Encoderの軽量な動作確認・比較用。長文推論やCoT Faithfulnessの学習データとしては扱わない。
+
+## 推論修正・状態検証候補（2026-12-07）
+
+> Status: RESEARCH CANDIDATES ONLY. 以下は比較優先度の整理であり、実装承認ではない。
+
+- **Write-time State Verification** — 生成中に確定される検証可能な主張をオンライン監視し、外部Verifierの候補値スコアとcommit-step分布を用いて、後続生成に使われるActive Stateを依存テキストが形成される前に更新する候補。完成後の文章修正ではなく、誤った早期コミットによる後続誤りの連鎖を抑える。DC-Mではまず独立Verifier/State-Update Controllerとして設計比較する。現在のGRU hidden stateやNCM潜在状態へ直接上書きするのは、状態破壊・誤検証の伝播リスクがあるため初期案にしない。参照: https://arxiv.org/abs/2612.04227
+- **DETECT-REMASK-REPAIR** — 既存の要約/応答のうち古くなった・根拠を失ったSpanを検出し、その部分だけ再MaskしてDLMで修復する局所編集候補。全面再生成より保持範囲を制御でき、AR出力への後処理としても報告されている。DC-MではDLM経路が成立した後の編集/修復ヘッド候補とし、一般的なGRU出力の常時後処理にはしない。修復箇所以外の保持率と新規誤り率を必ず測る。参照: https://arxiv.org/abs/2606.12807
+- **Trajectory Corrigibility** — DLMのCanvas上で回答領域だけでなく、判断を拘束するRationale/中間Commitmentも再開放し、新しい証拠が判断を更新できる状態を維持する設計・評価候補。単なるAnswer Remaskingでは不十分で、Rationale自体が旧判断を再構成し得る。DC-MではDLMの再修正可能性・Evidence Update耐性の評価基準として優先し、独立した常時稼働モジュールとはしない。誤情報を与えた場合にも追従する実験結果があるため、訂正可能性と証拠の正しさを別々に評価する。参照: https://arxiv.org/abs/2611.29937
+- **LOCKR** — DLMのHidden-State TrajectoryからStable-but-Wrong Lock-Inを検出し、追加計算の割当・修復Branch展開・Trajectory-aware Verificationで誤った早期収束を修正するTest-time Planner候補。DC-MではDLM推論時の選択的再計算/修復制御として比較価値があるが、現行GRU経路へ直接移植する対象ではない。Trajectory Corrigibilityが「新証拠で修正可能な状態を保つ」設計/評価なのに対し、LOCKRは「誤った収束を検出して計算を追加する」制御器として区別する。参照: https://arxiv.org/abs/2609.27220
+- **SSR** — 略称のみでは対象研究・手法を一意に特定できないため、登録・評価を保留。正式名称または論文URLを確認してから比較する。
+
+### 暫定比較優先度
+
+1. **Write-time State Verification** — GRU/NCMを含む現在のDC-Mにも概念を移植できる余地があり、早期誤りの状態伝播を直接抑える。まず外部Verifierによる提案/承認型のState Updateとして小さく評価する。
+2. **Trajectory Corrigibility** — DLMを採用する場合の重要な設計要件・評価軸。単独の機能追加より、Remasking/修復の正しさを測る基準として先に取り込む。
+3. **LOCKR** — DLM経路限定の有望なTest-time Controller。Trajectory Corrigibilityの評価ゲートを満たした後に、計算割当と修復Branchの効果を比較する。
+4. **DETECT-REMASK-REPAIR** — DLM経路がある場合に有用な局所修復機構。現行GRU主体の生成経路へは直接適用せず、修復品質・保持率・追加遅延の実測後に判断する。
+5. **SSR** — 正式名称/一次資料の特定待ち。評価順位は未設定。
+
+- いずれも現行TinyCharGRU / H-Net / NCM / Effective Neuronを置換する決定ではない。DLM経路の有無、状態表現へのアクセス、外部Verifierの独立性、誤検証時のrollback可能性を昇格条件とする。
