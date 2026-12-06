@@ -103,7 +103,7 @@
 
 ## 自己形成後段候補: SSR-D（2026-12-07）
 
-- **SSR-D (Distilled Structural Skeleton-guided Reasoning)** — 答えが既知の(Q,A)からAnswer-invariantなStructural Skeletonを生成し、Skeletonに沿ってReverse-CoTを再構成する蒸留候補。公開データ: https://huggingface.co/datasets/Nanbeige/SSR-RCoT-16K 。論文: https://arxiv.org/abs/2602.14469 。
+- **SSR-D (Distilled Structural Skeleton-guided Reasoning)** — 答えが既知の(Q,A)からAnswer-invariantなStructural Skeletonを生成し、Skeletonに沿ってReverse-CoTを再構成する蒸留候補。データソースID: `ssr_rcot_16k`（HTTP配布先は `configs/learning_data_sources.json` に集約）。論文: https://arxiv.org/abs/2602.14469 。
   - **実行段階:** 初期導入・初期自己形成中には実施しない。既存カリキュラムのSelf-model / Self-inference / Self-improvement段階（order 8）が、baseline→prediction→independent evaluator→error taxonomy→correction→regression/rollbackを反復可能な形で成立させ、Verifierが根拠追跡とpost-hoc rationalizationを監査できるようになった後の後段候補とする。
   - **理由:** SSR-DのReverse-CoTは最終回答を参照した後に生成された合成トレースであり、教師モデルが元の推論時に実際に辿った因果的思考過程の記録ではない。構造タグへの適合を事実正確性・faithfulnessの証明と見なさない。
   - **利用境界:** skeleton generation from (Q,A) と reasoning reconstruction from (Q,A,skeleton) を別タスクとして保持する。独立Verifierで evidence support / answer correctness / structure adherence を分離評価し、合成トレースの誤りがモデルの自己形成基盤へ逆流しないようにする。
