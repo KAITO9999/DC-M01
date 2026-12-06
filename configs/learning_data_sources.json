@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "catalogue_date": "2026-11-30",
+  "catalogue_date": "2026-12-07",
   "purpose": "Curated, staged HTTP source catalogue for DC-M language, reasoning, code and multimodal capability acquisition",
   "status": "reference_only",
   "important_boundaries": [
@@ -460,6 +460,150 @@
       "activation": "reference_only",
       "modality": "image",
       "difficulty": "foundational"
+    },
+    {
+      "id": "longfaith",
+      "priority": "P2",
+      "role": "long_context_evidence_grounded_reasoning",
+      "language": [
+        "en"
+      ],
+      "dataset_url": "https://github.com/DataArcTech/LongFaith",
+      "revision": "main; resolve and record immutable repository/data revisions before acquisition",
+      "revision_pinned": false,
+      "license": "Dataset-specific terms are unverified. The repository README states MIT for the project, but that statement is not assumed to cover every Google Drive/Hugging Face data file or source corpus.",
+      "attribution": "Yang et al., LongFaith: Enhancing Long-Context Reasoning in LLMs with Faithful Synthetic Data (ACL 2025); preserve generator/model provenance and cite the paper.",
+      "format": "Synthetic long-context SFT / preference-optimization data; separately packaged LongBench and multi-hop evaluation sets",
+      "reported_scale": "Training data are provided in generator-specific directories; exact downloadable row/token count must be inventoried after resolving Drive/Hugging Face files.",
+      "objective": "long_context_multi_document_reasoning_with_evidence_attribution",
+      "file_urls": [
+        "https://drive.google.com/drive/folders/1f2306gR41glW9PzO6dJz8X5J53XsSNtC",
+        "https://huggingface.co/collections/cehao/longfaith-67b61f7b17ccb022c68ba22d",
+        "https://arxiv.org/abs/2502.12583"
+      ],
+      "split_policy": "Keep LongFaith-SFT and LongFaith-PO objectives separate. Keep LongBench and multihop evaluation data evaluation-only. Pin exact file revisions/hashes and split by source/document family to prevent overlap between train and holdout.",
+      "dc_m_fit": "Useful for evidence-grounded long-context retrieval, multi-document synthesis and citation discipline, once DC-M has a stable context/memory input contract.",
+      "adapter_required": "Inspect Drive/Hugging Face layouts and source schemas; build a dataset-specific loader for documents, questions, answers and citations. Do not assume compatibility with the current prompt/completion JSONL importer.",
+      "hnet_fit": "High after long-sequence interfaces are connected: chunk/segment structure, document boundaries and reconstruction/alignment targets.",
+      "ncm_fit": "Potentially high for multi-document concept integration and missing-evidence prediction, but use as a downstream task objective rather than raw next-token pretraining.",
+      "risk_notes": [
+        "Official repository distinguishes synthesized training directories from LongBench/multi-hop evaluation folders; do not train on evaluation sets.",
+        "The README's MIT statement is not proof that all distributed dataset files, underlying source documents or model-generated artifacts share that license.",
+        "Synthetic reasoning/citations need independent evidence checks; citation syntax alone does not prove entailment.",
+        "Generator-specific subsets should be tracked separately to detect teacher-style and model-family leakage."
+      ],
+      "activation": "candidate_only",
+      "modality": "text",
+      "difficulty": "intermediate_to_advanced"
+    },
+    {
+      "id": "bonafide",
+      "priority": "P1",
+      "role": "cot_faithfulness_verifier_and_evaluator",
+      "language": [
+        "en"
+      ],
+      "dataset_url": "https://huggingface.co/datasets/yoavgurarieh/BonaFide",
+      "revision": "main; resolve immutable commit before acquisition",
+      "revision_pinned": false,
+      "license": "MIT as declared by the Hugging Face dataset cards; retain attribution and verify any upstream/source-specific terms.",
+      "attribution": "Gur-Arieh, Marasović and Geva, Faithfulness Metrics Don't Measure Faithfulness: A Meta-Evaluation with Ground Truth (arXiv:2605.25052); cite the dataset and preserve question_id/source/target_model provenance.",
+      "format": "CSV/Parquet labeled CoT and CoT-span records; main curated set plus extended set",
+      "reported_scale": "Main curated set: 3,066 labeled records. Extended set: 19,459 labeled records.",
+      "objective": "chain_of_thought_faithfulness_classification_and_verifier_evaluation",
+      "file_urls": [
+        "https://huggingface.co/datasets/yoavgurarieh/BonaFide",
+        "https://huggingface.co/datasets/yoavgurarieh/BonaFide-Extended",
+        "https://arxiv.org/abs/2605.25052"
+      ],
+      "split_policy": "Group by question_id, underlying task/source family and target model; do not split sentence spans from the same CoT across train/validation/test. Preserve label_type and span boundaries. Audit class imbalance, especially the smaller FAITHFUL_COT class.",
+      "dc_m_fit": "Directly relevant to an independently trained verifier that distinguishes faithful from unfaithful reasoning traces. Initially use as verifier training/evaluation material, not as a source of gold reasoning traces for the generator.",
+      "adapter_required": "Read CSV/Parquet fields and construct verifier examples using only information available at verification time. Exclude judge_label_reasoning from Extended verifier inputs to prevent target/rationale leakage; retain it only for separate evaluator audit.",
+      "hnet_fit": "Potential later use for hierarchical segmentation of CoT/span evidence, after the verifier task and span contract are defined.",
+      "ncm_fit": "Potential later use for predicting missing/contradicted reasoning steps and epistemic labels, but not as proof that generated latent reasoning is faithful.",
+      "risk_notes": [
+        "Faithfulness labels are task- and construction-dependent; do not assume they measure all forms of reasoning correctness.",
+        "The Extended set's judge_label_reasoning is generated by LLM judges and can leak the target label or judging rationale if exposed as an input feature.",
+        "FAITHFUL_COT is a minority class; report per-class metrics and calibration, not accuracy alone.",
+        "A faithful CoT can still reach a wrong answer, and a correct answer can have an unfaithful CoT; evaluate answer correctness separately."
+      ],
+      "activation": "candidate_only",
+      "modality": "text",
+      "difficulty": "intermediate_to_advanced"
+    },
+    {
+      "id": "fashion_mnist",
+      "priority": "P1",
+      "role": "small_scale_visual_classification_baseline",
+      "language": [
+        "und"
+      ],
+      "dataset_url": "https://github.com/zalandoresearch/fashion-mnist",
+      "revision": "master data files; resolve immutable commit and verify archive hashes before acquisition",
+      "revision_pinned": false,
+      "license": "MIT as declared by the official Fashion-MNIST project.",
+      "attribution": "Xiao, Rasul and Vollgraf, Fashion-MNIST: a Novel Image Dataset for Benchmarking Machine Learning Algorithms (2017); attribute Zalando Research.",
+      "format": "IDX gzip: 28x28 single-channel uint8 grayscale images with 10 integer class labels",
+      "reported_scale": "70,000 images total: 60,000 train and 10,000 test; 10 classes.",
+      "objective": "lightweight_image_classification_and_visual_encoder_smoke_test",
+      "file_urls": [
+        "https://raw.githubusercontent.com/zalandoresearch/fashion-mnist/master/data/fashion/train-images-idx3-ubyte.gz",
+        "https://raw.githubusercontent.com/zalandoresearch/fashion-mnist/master/data/fashion/train-labels-idx1-ubyte.gz",
+        "https://raw.githubusercontent.com/zalandoresearch/fashion-mnist/master/data/fashion/t10k-images-idx3-ubyte.gz",
+        "https://raw.githubusercontent.com/zalandoresearch/fashion-mnist/master/data/fashion/t10k-labels-idx1-ubyte.gz",
+        "https://github.com/zalandoresearch/fashion-mnist/blob/master/LICENSE"
+      ],
+      "split_policy": "Keep the official 60,000/10,000 train/test split intact. Derive validation only from training data, stratified by class; never reuse the official test set for tuning.",
+      "dc_m_fit": "A compact visual classification baseline for checking image input, patch encoding and visual-to-label supervision. It does not measure natural-image understanding or multimodal reasoning.",
+      "adapter_required": "Parse IDX gzip records and labels. Current native visual input expects RGB tensors, so explicitly adapt grayscale to the current input contract or add a grayscale-specific adapter. The current reconstruction head is not a classifier; add a task-specific label readout or a controlled label-token objective in a separate experiment.",
+      "hnet_fit": "Useful for controlled patch/chunk boundary and image reconstruction tests once the visual pipeline is connected.",
+      "ncm_fit": "Useful for simple class/attribute concept prediction and masked-patch experiments after a visual tokenizer/encoder is available.",
+      "risk_notes": [
+        "Small grayscale clothing images are a benchmark, not a substitute for richer visual grounding datasets.",
+        "Current DC-M visual path is a patch reconstruction experiment and is not yet evidence of semantic image understanding.",
+        "Preserve official test split and compare to simple CNN/MLP baselines to identify data-pipeline errors."
+      ],
+      "activation": "candidate_only",
+      "modality": "image",
+      "difficulty": "foundational"
+    },
+    {
+      "id": "ssr_rcot_16k",
+      "priority": "P3",
+      "role": "deferred_structural_reasoning_distillation",
+      "language": [
+        "en",
+        "zh",
+        "fr",
+        "it",
+        "es",
+        "pt",
+        "ja",
+        "ko",
+        "ru"
+      ],
+      "dataset_url": "https://huggingface.co/datasets/Nanbeige/SSR-RCoT-16K",
+      "revision": "main; current card reports approximately 16.9k rows; resolve immutable commit before acquisition",
+      "revision_pinned": false,
+      "license": "Apache-2.0 as declared by the Hugging Face dataset card.",
+      "attribution": "Peng et al., Measuring and Mitigating Post-hoc Rationalization in Reverse Chain-of-Thought Generation (arXiv:2602.14469); cite SSR-RCoT-16K and preserve teacher/model provenance.",
+      "format": "JSON conversations with structural_skeleton, functional_tags, and reverse-CoT reasoning_trace; iterative response-improvement records may also be included.",
+      "reported_scale": "Public subset: 16,888 records (dataset viewer reports approximately 16.9k rows); full paper pipeline is not equivalent to this subset.",
+      "objective": "structural_skeleton_guided_reverse_cot_distillation",
+      "split_policy": "Defer all acquisition/training until the self-formation gate is met. Then pin revision/hash and split by query/source family and teacher provenance. Keep skeleton/trace generation and independent outcome verification separate.",
+      "dc_m_fit": "Deferred advanced candidate for teaching explicit structural plans (PLAN/RETR/INFR/EVAL/SUMM/BTRK/RFLX/BRCH) from answer-rich examples, only after DC-M can independently evaluate evidence, detect rationalization and compare predicted vs observed outcomes.",
+      "adapter_required": "Use a dedicated loader for conversations, structural_skeleton and functional_tags. Keep response-conditioned skeleton generation separate from trace reconstruction conditioned on (Q,A,skeleton); do not flatten fields into ordinary prompt/completion SFT.",
+      "hnet_fit": "Potential later use for hierarchical planning/trace chunking and structure-to-detail reconstruction after self-formation and trace evaluation are mature.",
+      "ncm_fit": "Potential later use for coarse-to-fine structural concept prediction, but only with independent evidence-aware checks.",
+      "risk_notes": [
+        "Reverse CoT is generated after the final answer is already available; it is not a record of the teacher model's original causal reasoning.",
+        "The dataset card itself warns that examples are synthetic and do not directly evidence true internal reasoning; SSR mitigates but does not eliminate post-hoc rationalization.",
+        "Do not treat structural skeleton format adherence as factual correctness or faithfulness.",
+        "Training gate: only after the self-formation stage has demonstrated a repeatable baseline→prediction→independent evaluator→error taxonomy→correction→regression/rollback loop and a verifier can audit evidence/trace faithfulness."
+      ],
+      "activation": "candidate_only",
+      "modality": "text",
+      "difficulty": "advanced_deferred"
     }
   ],
   "recommended_curriculum": {
@@ -522,7 +666,8 @@
         "difficulty": "foundational_to_intermediate",
         "source_ids": [
           "dsprites",
-          "pixel_art_atlas_1_4m"
+          "pixel_art_atlas_1_4m",
+          "fashion_mnist"
         ],
         "insert_between": "Existing dSprites candidate, shape/color/position transforms, segmentation, caption correction and image-to-symbol reconstruction.",
         "notes": "Start with dSprites for controlled factor disentanglement, then Pixel Art Atlas for richer sprites and caption alignment. Pixel Art Atlas captions are approximate and require image-caption auditing."
@@ -564,10 +709,31 @@
         "name": "Self-model, self-inference and self-improvement",
         "difficulty": "advanced",
         "source_ids": [
-          "dc_m_local_verified_feedback"
+          "dc_m_local_verified_feedback",
+          "bonafide"
         ],
         "insert_between": "Runtime-generated baseline → prediction → external evaluator result → error class → corrected candidate → regression test → accept/reject/rollback traces.",
         "notes": "Use measured DC-M execution/evaluation traces, not self-asserted confidence. Keep model self-description separate from measured capability and runtime state."
+      },
+      {
+        "order": 9,
+        "name": "Long-context evidence-grounded reasoning",
+        "difficulty": "advanced",
+        "source_ids": [
+          "longfaith"
+        ],
+        "insert_between": "Long-document retrieval, multi-document synthesis, evidence attribution, citation verification and answer revision against retrieved sources.",
+        "notes": "Keep LongFaith-SFT and LongFaith-PO separate. LongBench and multi-hop evaluation subsets remain evaluation-only. BonaFide is referenced in the prior self-model/verifier stage as evaluator/verifier supervision, not as gold CoT generation data. Activate only after DC-M can maintain document/source provenance and independently check citations."
+      },
+      {
+        "order": 10,
+        "name": "Structural reasoning distillation (SSR-D; deferred)",
+        "difficulty": "advanced_deferred",
+        "source_ids": [
+          "ssr_rcot_16k"
+        ],
+        "insert_between": "Answer-invariant structural skeletons, functional reasoning tags, skeleton-conditioned trace reconstruction, backtracking and explicit verification-step planning.",
+        "notes": "Do not begin during the initial self-formation build. This stage is eligible only after order 8 has established a repeatable baseline→prediction→independent evaluator→error taxonomy→correction→regression/rollback loop, and the verifier can distinguish evidence-grounded reasoning from plausible post-hoc rationalization. Reverse-CoT traces are synthetic traces constructed after a known answer; they are not authentic records of the teacher's original internal reasoning. Keep skeleton generation from (Q,A) distinct from trace reconstruction from (Q,A,skeleton)."
       }
     ]
   }
