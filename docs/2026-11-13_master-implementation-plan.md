@@ -1002,6 +1002,15 @@ This is a schedule/design update only. It does not mean any gate, model, runtime
 - https://huggingface.co/datasets/globis-university/aozorabunko-clean
 - https://huggingface.co/datasets/kunishou/amenokaku-code-instruct
 
+### 23.8 ANN index候補: RobustiQ / VBLQ（cuVS独立track）
+
+- RobustiQを既存の独立cuVS/vector-indexing trackへ追加する。これはANN index/search方式であり、P1-NCMのResidual-VQ quantizer候補BSQ/LGQ/LFQとは別軸。NCM codecやresidual-level semanticsを置換しない。
+- まずCPU referenceを論文式から構築し、exact search・VLQ・cuVS適合indexと同一vector/recall条件で比較する。memory/evidence等の安定したvector familyを先行対象とし、NCM codebook lookupへの適用はcanonical codec完成後にexact lookupが実測ボトルネックとなった場合だけ検討する。
+- VBLQはVQ→LQ→LQの3層indexで、PQ residual encodingとADC query pathを含む。細分化は上位候補選択の誤りを自動回復せず、learned codebook collapseの防止も保証しない。
+- GPU最適化はCPU参照とのrecall/結果一致・latency・memory・index build/update/rebuildを測定後に別gateとする。Android/Qualcomm対応を仮定しない。
+- 実装難度の暫定推論: CPU reference=中、最適化GPU=高、NCM統合=中〜高（codec/representation identityが安定した後）。詳細は`docs/2026-11-28_embedding-representation-and-cuvs-track.md` §3.1 と `docs/2026-12-02_unified-learning-and-runtime-roadmap.md` §1.5。
+- Status: PLAN / RESEARCH CANDIDATE ONLY。コード、training、checkpoint、runtime、active indexは変更しない。
+
 ### 23.7 統合手順
 
 1. P0 action boundary/write barrier → P0.5 peer-slot → P1 common data/provenance/holdout/resume/restore gateを維持する。
