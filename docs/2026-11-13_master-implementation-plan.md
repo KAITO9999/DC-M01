@@ -17,7 +17,7 @@
 9. `docs/2026-11-09_memory-first-implementation-roadmap.md`: メモリ・デバイス常駐・演算経路の実装履歴と測定。
 10. `learning/README.md`: 学習データ・チェックポイント・候補・診断の保存先と資格境界。
 11. `docs/2026-11-28_resource-budget-autonomy-track.md`: ResourceBudgetVector、model-facing ResourceState、自律的負荷調整、progressive occupancy cost、StarPU/DARTS・Burn・QATの統合詳細。
-12. `docs/2026-11-28_embedding-representation-and-cuvs-track.md`: CCE / FBTT-Embeddingの第一候補探査、cuVS独立高優先度のベクトル互換レイヤー、次元拡張時の能力保持・低次元初期学習の研究詳細。
+12. `docs/2026-11-28_embedding-representation-and-cuvs-track.md`: CCE / FBTT-Embeddingの第一候補探査、cuVS独立高優先度のベクトル互換レイヤー（RobustiQ/VBLQを含む）、次元拡張時の能力保持・低次元初期学習の研究詳細。
 13. `docs/2026-11-28_crosscutting-replacement-audit.md`: GitHub mainの実装経路・既存機構・置換候補・モデル向けfeature・事前計算・互換性区分をまとめた横断コード監査。計画の詳細資料であり、P5→v1.0→P6 gateを変更しない。
 14. `docs/2026-11-28_research-sources-index.md`: 現行実装・候補runtime・研究予定で参照した論文、公式docs、upstream codeのsource index。ライセンス・対象platform・証拠限界を個別に確認する。
 15. `docs/2026-11-29_integrated-runtime-reasoning-architecture.md`: Burn × StarPU/DARTS × Effective Neuron、H-Net × Mamba-3 × NCM/RQ-MoE、LRT/DiffuPlan/CID、labelled snapshot retrieval、計算/コード委託の横断統合設計。既存phase gateと責務所有権は変更しない。
@@ -1002,7 +1002,7 @@ This is a schedule/design update only. It does not mean any gate, model, runtime
 - https://huggingface.co/datasets/globis-university/aozorabunko-clean
 - https://huggingface.co/datasets/kunishou/amenokaku-code-instruct
 
-### 23.8 ANN index候補: RobustiQ / VBLQ（cuVS独立track）
+### 23.7 ANN index候補: RobustiQ / VBLQ（cuVS独立track）
 
 - RobustiQを既存の独立cuVS/vector-indexing trackへ追加する。これはANN index/search方式であり、P1-NCMのResidual-VQ quantizer候補BSQ/LGQ/LFQとは別軸。NCM codecやresidual-level semanticsを置換しない。
 - まずCPU referenceを論文式から構築し、exact search・VLQ・cuVS適合indexと同一vector/recall条件で比較する。memory/evidence等の安定したvector familyを先行対象とし、NCM codebook lookupへの適用はcanonical codec完成後にexact lookupが実測ボトルネックとなった場合だけ検討する。
@@ -1011,7 +1011,7 @@ This is a schedule/design update only. It does not mean any gate, model, runtime
 - 実装難度の暫定推論: CPU reference=中、最適化GPU=高、NCM統合=中〜高（codec/representation identityが安定した後）。詳細は`docs/2026-11-28_embedding-representation-and-cuvs-track.md` §3.1 と `docs/2026-12-02_unified-learning-and-runtime-roadmap.md` §1.5。
 - Status: PLAN / RESEARCH CANDIDATE ONLY。コード、training、checkpoint、runtime、active indexは変更しない。
 
-### 23.7 統合手順
+### 23.8 統合手順
 
 1. P0 action boundary/write barrier → P0.5 peer-slot → P1 common data/provenance/holdout/resume/restore gateを維持する。
 2. P1でcanonical NCM residual-VQ baselineとBSQ/LGQ/LFQ text transferを比較し、複数rを学習する。
