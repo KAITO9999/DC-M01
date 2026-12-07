@@ -87,6 +87,16 @@ Required measurements:
 
 Adoption rule: no quantizer is selected by image rFID or utilization alone. Prefer the lowest total training + inference cost that passes text reconstruction, downstream quality and stability gates. Keep the canonical residual-VQ baseline until a candidate beats it on matched holdouts.
 
+### 1.5 ANN index research — RobustiQ / VBLQ (separate from NCM quantizer candidates)
+
+Add RobustiQ's Vector and Bilayer Line Quantization (VBLQ) as a candidate indexing/search method under the existing independent cuVS vector-indexing track. It is not a fourth NCM quantizer alongside BSQ/LGQ/LFQ and does not replace the canonical Residual-VQ codec. VBLQ uses coarse VQ followed by two LQ subdivision levels; the complete RobustiQ system also includes residual PQ encoding and asymmetric-distance query computation.
+
+Use it first for stable vector collections (memory/evidence or other typed embeddings). For NCM codebook lookup, establish the canonical codec and exact-search baseline first; only test approximate VBLQ lookup if measured codebook size and lookup cost justify it. Compare exact search, VLQ, VBLQ/RobustiQ and cuVS-compatible indexes at matched recall and downstream quality. Track recall@k, candidate count, query/build/update latency, memory, index rebuild/version invalidation and downstream retrieval quality. Keep representation family, checkpoint fingerprint, dimensionality, metric and index version in the index contract.
+
+VBLQ's finer partitioning does not remove upper-level route dependence and does not prove prevention of learned codebook collapse. Current Android/Qualcomm support is not assumed; begin with a CPU reference and treat optimized GPU work as a later host-specific gate.
+
+Reference: RobustiQ, ACM ICMR 2019, DOI 10.1145/3323873.3325018, https://users.monash.edu/~yli/assets/pdf/icmr19-sigconf.pdf. Detailed role, implementation difficulty and acceptance gates: `docs/2026-11-28_embedding-representation-and-cuvs-track.md` §3.1.
+
 ## 2. Compression ratio policy (r)
 
 ### 2.1 Fixed baseline plus learned selection
