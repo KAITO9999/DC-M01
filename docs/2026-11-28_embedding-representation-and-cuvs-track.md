@@ -109,6 +109,7 @@ The resulting index has up to K × n1 × n2 search regions without storing a ful
 2. Measure whether candidate pruning actually reduces distance work while meeting recall@k and downstream retrieval-quality gates.
 3. Only then evaluate a compatible GPU implementation or adapter. cuVS is CUDA/NVIDIA-centered; current Android/Qualcomm acceleration is not assumed.
 4. For NCM-codebook lookup, first benchmark exact search after the canonical NCM codec exists. Add VBLQ only if codebook size and measured lookup cost justify ANN approximation; never make approximate lookup the only correctness path.
+   - Training-time NCM codebook lookup is not the initial target: codebook vectors can move during optimization, making a prebuilt ANN index stale, while approximate assignments can alter residual targets/gradient behavior. Consider frozen-codec inference only, with exact reranking and periodic index-freshness checks; per-level residual codebooks require separate representation identity.
 
 **Implementation difficulty estimate (inference, not a measured DC-M result)**
 - Paper-faithful CPU prototype: **medium** — VQ centroid graph, two LQ assignment stages, λ estimation, residual/PQ encoding and query traversal are well-defined but require careful boundary/degenerate-edge handling.
