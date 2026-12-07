@@ -86,6 +86,37 @@ Official documentation:
 
 cuVS provides GPU-accelerated vector quantization/compression and approximate nearest-neighbor indexing. Its PQ preprocessing can optionally enable `use_vq=True`: first assign a coarse VQ centroid, then quantize the residual with PQ. IVF-PQ combines coarse clustering and compressed PQ codes for approximate retrieval.
 
+### 3.1 RobustiQ / VBLQ — hierarchical ANN index candidate
+
+Paper: *RobustiQ: A Robust ANN Search Method for Billion-scale Similarity Search on GPUs*, ACM ICMR 2019, DOI: https://doi.org/10.1145/3323873.3325018  
+Primary paper: https://users.monash.edu/~yli/assets/pdf/icmr19-sigconf.pdf
+
+RobustiQ is an **index/search structure**, not a learned NCM codec quantizer. Its VBLQ index has three levels:
+1. Global VQ partitions the vector space into K coarse regions.
+2. First LQ subdivides each region using an n1-nearest-neighbor graph over VQ centroids and line-anchor points.
+3. Second LQ subdivides each first-LQ region again, using n2 sampled neighbor nodes and a second set of line anchors.
+
+The resulting index has up to K × n1 × n2 search regions without storing a full D-dimensional centroid for every subregion. The paper also uses PQ to encode the residual from the final anchor and an asymmetric-distance calculation to reduce lookup-table cost. Its reported VBLQ structure is therefore more than “run LQ twice”: it is a coupled index-construction, residual-encoding and query pipeline.
+
+**DC-M boundary**
+- Keep RobustiQ/VBLQ in this cuVS/vector-indexing track. Do not add it to the P1-NCM quantizer replacement list (BSQ/LGQ/LFQ), and do not replace NCM's multiscale residual-VQ levels with VBLQ.
+- NCM residual-VQ encodes a sequence representation through learned coarse-to-fine residual levels. RobustiQ partitions a vector search space and routes ANN queries through index regions. Their VQ labels do not imply compatible objectives, tensors, training losses or code namespaces.
+- The plausible connection is an optional index over a stable vector family: e.g. memory/evidence embeddings, a large NCM latent-vector collection, or (only if measured necessary) approximate candidate lookup for a very large NCM codebook. Preserve exact nearest-neighbor search as the reference and retain the source vectors/decoder path.
+- Do not assume VBLQ prevents learned codebook collapse. It may improve search-region granularity/occupancy, but that is distinct from active-code ratio, dead-code ratio, perplexity and per-level residual usage.
+
+**Prototype and acceptance order**
+1. Implement a small CPU/reference VBLQ index from the paper equations, using synthetic and project-owned vectors; compare against exact search and the existing VLQ reference where available.
+2. Measure whether candidate pruning actually reduces distance work while meeting recall@k and downstream retrieval-quality gates.
+3. Only then evaluate a compatible GPU implementation or adapter. cuVS is CUDA/NVIDIA-centered; current Android/Qualcomm acceleration is not assumed.
+4. For NCM-codebook lookup, first benchmark exact search after the canonical NCM codec exists. Add VBLQ only if codebook size and measured lookup cost justify ANN approximation; never make approximate lookup the only correctness path.
+
+**Implementation difficulty estimate (inference, not a measured DC-M result)**
+- Paper-faithful CPU prototype: **medium** — VQ centroid graph, two LQ assignment stages, λ estimation, residual/PQ encoding and query traversal are well-defined but require careful boundary/degenerate-edge handling.
+- Production GPU implementation: **high** — requires efficient batched graph/anchor construction, fused distance/ADC kernels, memory-layout tuning and recall/latency parity tests.
+- NCM integration: **medium-high**, and conditional — the index itself is separable, but representation/version identity, residual-level semantics, index rebuilds and approximate-vs-exact lookup validation must be defined. If NCM's codebook is small, exact lookup may be simpler and faster.
+
+The paper reports 2–3× speedup over Faiss with better query accuracy on SIFT1B/DEEP1B under its own GPU setup; these results are not directly transferable to DC-M or Android. The paper/publisher material reviewed here did not expose a verified official RobustiQ source-code repository, so the first prototype should be treated as a paper reimplementation unless a source implementation is independently located.
+
 ### Intended DC-M role
 
 Treat cuVS as an **optional vector-space indexing / compression backend behind a model-neutral adapter**, not as:
