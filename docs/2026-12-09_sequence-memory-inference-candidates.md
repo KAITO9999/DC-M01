@@ -2,32 +2,29 @@
 
 **Status: research / implementation planning only.** This document records selected candidates and their ownership boundaries. It does not claim code integration, model training, checkpoint changes, runtime activation, or permission changes.
 
-## 1. NCM replacement decision — current source of truth
+## 1. HMDLM replacement decision — current source of truth
 
-The project goal is to preserve useful properties rather than preserve the NCM name or Residual-VQ mechanism at all costs: coarse-to-fine abstraction, compact global state, progressive refinement, and parallel work within a stage.
+HMDLM is now the sole planned hierarchical masked-diffusion architecture. It directly replaces the former NCM Residual-VQ codec/generator plan and retires the previous HDLM / HC-DLM / H-CDLM comparison sweep.
 
-Current planned comparison:
-1. **HDLM** — first code-backed reference for a reproducible discrete semantic-hierarchy DLM baseline.
-2. **HC-DLM** — strongest current architecture-fit candidate for shared continuous state with token feedback; requires paper-faithful reproduction unless implementation assets become available.
-3. **H-CDLM** — multi-granularity candidate after its code/reproduction conditions are ready.
-4. **Canonical Residual-VQ NCM** — reproducible comparator, not a guaranteed final winner.
-5. **PHOTON** — historical adjacent comparison/partial-transfer reference, not the current selected full replacement route.
+1. **HMDLM** — implement joint token/hierarchy corruption, hierarchy-first prediction, token prediction conditioned on the updated hierarchy, and task-specific per-position priority labels. The implementation is specified in `docs/2026-12-09_hmdlm-integration.md`.
+2. **Bidirectional denoiser backbones** — compare the paper-aligned Transformer reference with bidirectional Mamba / DiffuMamba-H under the same HMDLM objective. These are backbone substitutions, not additional hierarchy systems.
+3. **H-Net** — retain as a separate structural dynamic-chunking path. H-Net chunk depth is not HMDLM priority level; composition is a later ablation.
+4. **GraphPlan** — may provide explicit dependency/readiness features for task-specific priority-label derivation, but continues to enforce hard prerequisites and execution state.
 
-The selection must be made using matched data exposure, tokenizer/input, parameter and compute budgets, held-out families, reconstruction/semantic retention, generation quality, sequence/latent length, actual forward passes, memory and latency. The hierarchy/latent contract of a winner is frozen/versioned before runtime use. Do not stack candidate architectures before independent baselines demonstrate complementarity.
+No Residual-VQ codebook, frozen codec, NCM coarse-to-fine generator, or competing semantic-cluster hierarchy is part of the active implementation plan. The current `IterativeRefinementPlanner` is only a deterministic prompt-refinement heuristic and is not HMDLM.
 
-H-Net remains a distinct dynamic-segmentation / hierarchical-tokenization research path. H-Net chunk hierarchy and NCM/HDLM/HC-DLM semantic or latent hierarchy are not interchangeable; composition is a separate ablation.
 
 ## 2. Revision-capable diffusion generation
 
 ### PURL — selected comparative training candidate
 Paper: *When Should Diffusion Language Models Reconsider Their Commitments?* https://arxiv.org/abs/2611.11551
 
-Jointly learns edit selection, unmask selection and token prediction, allowing a masked diffusion model to revise previously committed tokens. The paper reports up to 47.4% relative accuracy improvement and up to 8× fewer scheduled decoding rounds in its evaluated tasks. Compare against the current NCM generator and existing self-correction candidates; do not treat the result as a DC-M forecast.
+Jointly learns edit selection, unmask selection and token prediction, allowing a masked diffusion model to revise previously committed tokens. The paper reports up to 47.4% relative accuracy improvement and up to 8× fewer scheduled decoding rounds in its evaluated tasks. Compare against the HMDLM baseline and existing self-correction candidates under matched task/compute budgets; do not treat the result as a DC-M forecast.
 
 ### ASRD / Anchor Decoding — selected inference candidate
 Paper: *Follow the Latent Roadmap: Navigating Revocable Decoding for Diffusion LLMs with Anchor Tokens* https://arxiv.org/abs/2606.16847
 
-One method under two names, not two separate candidates. Uses temporally stable anchor tokens and embedding-space anchor guidance/perturbed verification to reduce error propagation and local reinforcement. Training-free in the paper. Compare anchor confidence with NCM/H-Net semantic hierarchy confidence; they are different concepts.
+One method under two names, not two separate candidates. Uses temporally stable anchor tokens and embedding-space anchor guidance/perturbed verification to reduce error propagation and local reinforcement. Training-free in the paper. Compare anchor confidence with HMDLM position-priority calibration and H-Net structural confidence; these are different concepts.
 
 ### Rider — selected inference optimization candidate
 Paper: *Rider: Effective Acceleration of Rollback-Capable Diffusion Language Models* https://arxiv.org/abs/2612.07680
@@ -106,7 +103,7 @@ DC-M fit: use it as a reference for model-controlled memory access over the exis
 ### HMM — selected hierarchical-memory Mamba candidate
 Paper: *Mamba with Hierarchical Memory: Solving Representation Bottleneck in Long Sequence Modeling* https://arxiv.org/abs/2608.02347
 
-Adds paragraph-level semantic working memory and compressed persistent memory to a pretrained Mamba backbone. This is a long-context memory-augmented SSM candidate, not the same as the user's existing six-stage NCM semantic hierarchy or MemLLM's explicit read/write API. Compare memory extraction, update, retrieval, state size and cross-task retention.
+Adds paragraph-level semantic working memory and compressed persistent memory to a pretrained Mamba backbone. This is a long-context memory-augmented SSM candidate, not the same as HMDLM's per-position priority labels or MemLLM's explicit read/write API. Compare memory extraction, update, retrieval, state size and cross-task retention.
 
 ### SparseSSM — selected model-compression candidate
 Paper: *SparseSSM: Efficient Selective Structured State Space Models Can Be Pruned in One-Shot* https://proceedings.mlr.press/v306/tuo26a.html
@@ -131,7 +128,7 @@ Spectral Koopman Attention augments SSM blocks with constant-memory sufficient s
 ### Raven — selected sparse-memory SSM candidate
 Paper: *Raven: High-Recall Sequence Modeling with Sparse Memory Routing* https://arxiv.org/abs/2607.25357
 
-Maintains a fixed set of memory slots and uses learned input-dependent sparse routing to decay/update only selected slots. It targets the trade-off between dense recurrent-state interference and sliding-window hard eviction. Compare its memory-slot semantics with H-Net/NCM and HMM before composition.
+Maintains a fixed set of memory slots and uses learned input-dependent sparse routing to decay/update only selected slots. It targets the trade-off between dense recurrent-state interference and sliding-window hard eviction. Compare its memory-slot semantics with H-Net structural chunks, HMDLM priority labels and HMM before composition.
 
 ### DART — selected recurrent-state retrieval candidate
 Paper: *DART: Decoded Attention over Recurrent States for Efficient Long-Context Sequence Modeling* https://arxiv.org/abs/2608.02032
@@ -192,23 +189,23 @@ Searches did not identify a unique paper or implementation matching the exact ac
 - Paper: *DiffuMamba: High-Throughput Diffusion LMs with Mamba Backbone*, ICML 2026 / PMLR 306. https://proceedings.mlr.press/v306/singh26d.html ; arXiv: https://arxiv.org/abs/2511.15927
 - Architecture: masked diffusion denoiser using bidirectional Mamba blocks, with DiffuMamba-H interleaving attention layers to retain some global attention capacity. In the reported hybrid configuration, attention is inserted periodically (one attention layer per five Mamba layers in the paper's described setup).
 - Reported results: up to 4.3× inference throughput over the Transformer diffusion baseline for DiffuMamba-H on long sequences, across experiments up to 1.3B parameters. The 8.2× figure belongs to the pure DiffuMamba variant, not DiffuMamba-H. These are upstream results, not DC-M estimates.
-- **DC-M use:** first evaluate as a denoiser-backbone ablation under HDLM's hierarchical discrete diffusion objective. Keep HDLM's ancestor mapping, hierarchy transition process, time conditioning, reverse transition and ELBO/loss contract separate from the Mamba-H backbone. The denoiser must still produce the required token/cluster-conditioned distributions.
-- **Not a hierarchy replacement:** DiffuMamba-H supplies a sequence-mixing/denoising backbone; it does not supply HDLM's semantic hierarchy or NCM's residual-VQ codec.
+- **DC-M use:** first evaluate as a denoiser-backbone ablation under HMDLM's hierarchical discrete diffusion objective. Keep HMDLM's ancestor mapping, hierarchy transition process, time conditioning, reverse transition and ELBO/loss contract separate from the Mamba-H backbone. The denoiser must still produce the required token/cluster-conditioned distributions.
+- **Not a hierarchy replacement:** DiffuMamba-H supplies a sequence-mixing/denoising backbone; it does not supply HMDLM's semantic hierarchy or HMDLM's token/hierarchy denoising path.
 - **NCM boundary:** do not label a DiffuMamba-H masked-diffusion model as paper-faithful NCM. NCM predicts a sequence of progressively longer residual-code levels, with positions within each level in parallel; DiffuMamba-H is designed for bidirectional masked denoising. An NCM + Mamba generator would be a separate adaptation and must preserve/test same-level parallel prediction.
 - **Complexity caveat:** the hybrid attention layers retain attention-related sequence-length costs; do not attribute pure Mamba's linear-time sequence scaling to DiffuMamba-H as a whole. Measure the actual attention/Mamba ratio and block/cache strategy.
-- **Required comparison:** HDLM Transformer baseline vs HDLM + bidirectional Mamba vs HDLM + DiffuMamba-H, under identical hierarchy, tokenizer/cluster map, data, parameter budget, diffusion schedule, denoising steps and held-out sets. Measure quality, cluster correction, position consistency, NFE, wall-clock throughput, peak memory, attention fraction, and training cost.
+- **Required comparison:** HMDLM Transformer baseline vs HMDLM + bidirectional Mamba vs HMDLM + DiffuMamba-H, under identical hierarchy, tokenizer/cluster map, data, parameter budget, diffusion schedule, denoising steps and held-out sets. Measure quality, cluster correction, position consistency, NFE, wall-clock throughput, peak memory, attention fraction, and training cost.
 - **Availability/portability:** PMLR proceedings and paper are verified. A clearly attributable official DiffuMamba-H implementation repository was not confirmed in this audit; do not import similarly named unrelated repositories. Upstream results are CUDA/server-scale evidence and do not establish Android/Adreno/Termux support.
 
-## 9. HDLM-first MoE routing and data-mixture candidates (2026-12-09)
+## 9. HMDLM-first MoE routing and data-mixture candidates (2026-12-09)
 
-**Scope:** HDLM is the planned semantic hierarchy / masked-diffusion model family. The following candidates are assigned to distinct layers; they are not one composite router. The current Native LatentExpertPool is a small opt-in Top-K MLP MoE inside TinyCharGRU, not an active HDLM implementation.
+**Scope:** HMDLM is the planned semantic hierarchy / masked-diffusion model family. The following candidates are assigned to distinct layers; they are not one composite router. The current Native LatentExpertPool is a small opt-in Top-K MLP MoE inside TinyCharGRU, not an active HMDLM implementation.
 
 ### Existing DC-M code boundary (verified from current source)
 
 - src/ai/native/latent_experts.py: LatentExpertPool applies a learned linear router, softmax and Top-K selection to [batch, sequence, hidden] states; it dispatches to anonymous MLP experts and returns a load auxiliary loss plus load/importance/entropy statistics. Padding positions are excluded.
 - src/ai/native/model.py: TinyCharGRU adds expert outputs residually. routing_context_ids are encoded by the same embedding/GRU and the final context state is added to the per-token router input. The active external Qwen profile is dense and marks MoE ineligible; the native latent MoE is opt-in and currently an experimental TinyCharGRU SFT path.
 - src/ai/native/train_sft.py: the current SFT loss adds auxiliary_loss_coefficient * last_auxiliary_loss; per-batch expert stats are aggregated and written into training/checkpoint records. It does not currently implement expert-specific persistent preference memory, OT assignments, contrastive hidden-state centering or GHA subspace tracking.
-- src/adaptive_core.py:KVStateCache is a bounded generic object cache keyed by logical key + model revision. It is not itself a Transformer K/V tensor cache. The external Qwen llama.cpp session owns its opaque recurrent/KV state separately. Do not assume HDLM denoising can reuse causal KV entries merely because this generic cache exists.
+- src/adaptive_core.py:KVStateCache is a bounded generic object cache keyed by logical key + model revision. It is not itself a Transformer K/V tensor cache. The external Qwen llama.cpp session owns its opaque recurrent/KV state separately. Do not assume HMDLM denoising can reuse causal KV entries merely because this generic cache exists.
 - Existing AdaptiveExpertRouter / VirtualMoERouter are strategy/adapter selection, not neural expert-weight dispatch. Keep them distinct from LatentExpertPool.
 
 ### Candidate roles
@@ -217,13 +214,13 @@ Searches did not identify a unique paper or implementation matching the exact ac
 
 - Existing candidate: Expert-Locality-Aware Decode Routing for PD-Disaggregated MoE Serving, DOI https://doi.org/10.1145/3828523.3857077.
 - Routes requests to decode workers using prefill expert-activation signatures and load/locality information. It changes worker placement, not token-to-expert gate probabilities.
-- DC-M fit: future multi-worker / prefill-decode disaggregated serving only. It is not a single-device HDLM router and should not be wired into LatentExpertPool.
+- DC-M fit: future multi-worker / prefill-decode disaggregated serving only. It is not a single-device HMDLM router and should not be wired into LatentExpertPool.
 
 #### OT-Route — capacity-constrained token assignment
 
 - Paper: OT-Route: Provably Load-Balanced MoE Routing via Optimal Transport, IJCNN 2026. https://doi.org/10.1109/IJCNN69854.2026.11729062
 - Uses entropy-regularized optimal transport and a differentiable Sinkhorn assignment to enforce expert capacity/load constraints without the usual auxiliary balancing loss.
-- DC-M fit: alternative assignment layer for HDLM's MoE denoiser or an MoE FFN, compared with current softmax Top-K + auxiliary load loss. Check Sinkhorn iteration overhead, batch dependence, token dropping/capacity semantics, and whether forced uniformity harms semantic specialization.
+- DC-M fit: alternative assignment layer for HMDLM's MoE denoiser or an MoE FFN, compared with current softmax Top-K + auxiliary load loss. Check Sinkhorn iteration overhead, batch dependence, token dropping/capacity semantics, and whether forced uniformity harms semantic specialization.
 
 #### Memory-Aware Routing (MAR) — persistent expert preference
 
@@ -235,7 +232,7 @@ Searches did not identify a unique paper or implementation matching the exact ac
 
 - Paper: STAR: Rethinking MoE Routing as Structure-Aware Subspace Learning, ICML 2026 / PMLR 306. https://proceedings.mlr.press/v306/park26u.html ; arXiv: https://arxiv.org/abs/2606.08814 ; code: https://github.com/psmiz/STAR
 - Augments a learned router with an evolving principal subspace tracked by Generalized Hebbian Algorithm (GHA), so routing can reflect input structure rather than only a shallow linear projection. Optional test-time subspace updates are reported.
-- DC-M fit: candidate router-feature module for HDLM hidden states. Measure update stability, rank sensitivity, numerical drift and distribution-shift robustness; keep test-time updates opt-in and bounded.
+- DC-M fit: candidate router-feature module for HMDLM hidden states. Measure update stability, rank sensitivity, numerical drift and distribution-shift robustness; keep test-time updates opt-in and bounded.
 
 #### CoRM — contrastive routing
 
@@ -246,36 +243,36 @@ Searches did not identify a unique paper or implementation matching the exact ac
 #### Multi-View MoE — identity unresolved
 
 - The label alone does not identify a unique language-model routing method. Search also finds MVLGeo, a vision/cross-view geo-localization model with view-specific experts and contrastive alignment; that is task-specific and must not be assumed to be the intended candidate.
-- Status: hold exact method selection until a paper URL/title/authors are supplied. Do not register MVLGeo as a general-purpose HDLM router without confirmation.
+- Status: hold exact method selection until a paper URL/title/authors are supplied. Do not register MVLGeo as a general-purpose HMDLM router without confirmation.
 
 #### DataXman — training-data quality and mixture manager, not model router
 
 - Paper: DataXman: Selecting and Mixing Pretraining Data via Bilingual Mixture-of-Experts Data Manager, Science China Information Sciences (2026), DOI https://doi.org/10.1360/s11432-025-4980-9.
 - Uses bilingual document-quality/domain annotation, 14 criteria and 15 domains, with language-aware causal training and load-balanced MoE routing in its data-manager model. It selects a quality/representativeness/domain-diverse mixture; the paper says code/models/data will be released.
-- DC-M fit: candidate for offline corpus scoring, deduplication/quality annotation and domain-mixture planning before HDLM training. It is not a token-level expert router. Validate criteria on Japanese/code/multimodal sources; do not treat LLM-generated labels or perplexity anomaly explanations as independent truth. No released artifact/license for its promised code/data was verified in this audit.
+- DC-M fit: candidate for offline corpus scoring, deduplication/quality annotation and domain-mixture planning before HMDLM training. It is not a token-level expert router. Validate criteria on Japanese/code/multimodal sources; do not treat LLM-generated labels or perplexity anomaly explanations as independent truth. No released artifact/license for its promised code/data was verified in this audit.
 
 ### Composition and evaluation order
 
 1. Preserve the current Top-K + auxiliary-loss implementation as the baseline; do not make it active by default.
-2. Compare router alternatives independently on the same HDLM hidden states and same expert FFN: baseline, OT-Route, MAR, STAR, CoRM. Match expert count, Top-K/capacity, batch, data, seed and compute.
+2. Compare router alternatives independently on the same HMDLM hidden states and same expert FFN: baseline, OT-Route, MAR, STAR, CoRM. Match expert count, Top-K/capacity, batch, data, seed and compute.
 3. Measure task quality, expert specialization/overlap, routing consistency across updates, load CV, entropy, dead experts, token throughput, routing latency, memory, and sensitivity to domain/language shift.
 4. Only then test combinations. STAR + CoRM may duplicate structure extraction; OT-Route may counteract MAR's preference stability if balancing pressure is too strong. Keep load balance and specialization as separate metrics.
 5. Keep ELDR outside model gate comparisons; evaluate it only after a real multi-worker PD serving path exists.
-6. Evaluate DataXman separately as a data-mixture policy before training, not as a router component inside HDLM.
-7. HDLM/Mamba integration must expose the same typed hidden-state contract to the router. The denoiser's bidirectional masked states are not automatically interchangeable with causal decode states; preserve the denoising-step and state-version identity.
+6. Evaluate DataXman separately as a data-mixture policy before training, not as a router component inside HMDLM.
+7. HMDLM/Mamba integration must expose the same typed hidden-state contract to the router. The denoiser's bidirectional masked states are not automatically interchangeable with causal decode states; preserve the denoising-step and state-version identity.
 
-### HDLM / KV / Mamba compatibility guard
+### HMDLM / KV / Mamba compatibility guard
 
 - The current project KVStateCache stores arbitrary deep-copied state objects under a model revision; it does not define a reusable Transformer K/V tensor layout or a denoising cache protocol.
-- HDLM's bidirectional masked denoising changes visible/masked token states across refinement steps. A causal prefix KV cache cannot be reused wholesale when the input representation changes. Cache reuse must be scoped to proven invariant regions/conditioning and keyed by denoising step, mask pattern, model/tokenizer revision and hierarchy identity.
-- Mamba availability supports a bidirectional sequence-mixer experiment for the HDLM denoiser, but bidirectional Mamba state semantics differ from causal recurrent decode state. H-Net compatibility is plausible at the sequence-mixer/interface level, not proven by simply sharing a cache object.
-- First compare HDLM Transformer, HDLM + bidirectional Mamba, and HDLM + DiffuMamba-H with the same hierarchy/loss. Then add routing variants on one stable backbone; do not simultaneously change denoiser, hierarchy and router.
+- HMDLM's bidirectional masked denoising changes visible/masked token states across refinement steps. A causal prefix KV cache cannot be reused wholesale when the input representation changes. Cache reuse must be scoped to proven invariant regions/conditioning and keyed by denoising step, mask pattern, model/tokenizer revision and hierarchy identity.
+- Mamba availability supports a bidirectional sequence-mixer experiment for the HMDLM denoiser, but bidirectional Mamba state semantics differ from causal recurrent decode state. H-Net compatibility is plausible at the sequence-mixer/interface level, not proven by simply sharing a cache object.
+- First compare HMDLM Transformer, HMDLM + bidirectional Mamba, and HMDLM + DiffuMamba-H with the same hierarchy/loss. Then add routing variants on one stable backbone; do not simultaneously change denoiser, hierarchy and router.
 
 **No model code, active route, checkpoint, training run, dataset split, download permission or network transport is changed by this candidate registration.**
 
 ### Related MoE training and mobile references
 
-- **MobileMoE (arXiv:2605.27358):** reference for on-device MoE architecture, fine-grained/shared experts, and active-versus-total parameter trade-offs. It is not a router replacement or an HDLM hierarchy. Use its smartphone profiling methodology as a reference; reproduce on the actual DC-M target before making performance claims.
+- **MobileMoE (arXiv:2605.27358):** reference for on-device MoE architecture, fine-grained/shared experts, and active-versus-total parameter trade-offs. It is not a router replacement or an HMDLM hierarchy. Use its smartphone profiling methodology as a reference; reproduce on the actual DC-M target before making performance claims.
 - **Branch-Train-MiX / BTX (arXiv:2403.07816):** reference for separately training specialist branches, assembling their feed-forward weights as MoE experts, and then fine-tuning token-level routing. This is an expert construction/training method, not an inference-time routing algorithm. Compare it with jointly trained LatentExpertPool only when matched seed architecture and sufficient training resources exist.
 - These paper references are indexed in configs/learning_data_sources.json under research_references; they are not downloadable training datasets and do not enable acquisition.
 
