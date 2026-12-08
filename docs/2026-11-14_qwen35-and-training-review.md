@@ -21,13 +21,13 @@ Date: 2026-11-14
 | Vision | Synthetic green square returned `green` with MTP enabled; 84.94 s, 1,568 prompt tokens, CPU backend | Functional one-image smoke test only |
 | Duplex | Background cache explanation completed in 5.01 s; one shared model instance, one worker | Basic background path works |
 | Model-generated tool call | Qwen emitted malformed tool-call markers; strict parser rejected the turn and executed no action | Model tool use is not reliable |
-| NCM multi-pass | Four planned and four executed stages. Simplified stage prompts produced a short note-taking answer in 81.48 s, but the proposed PDF/sticky-note/OCR workflow was poorly grounded | Stage orchestration works; output quality is not dependable |
+| Generic iterative-refinement heuristic | Four planned and four executed stages. Simplified stage prompts produced a short note-taking answer in 81.48 s, but the proposed PDF/sticky-note/OCR workflow was poorly grounded | Stage orchestration works; output quality is not dependable |
 
 The model can produce short factual text and a simple image-color answer, but the raw arithmetic error, malformed code example, false memory denial, malformed tool request, and weak multi-stage result show that this 0.8B quant should not be treated as a dependable general reasoning or coding model. Use DC-M01's deterministic calculation and host-managed memory for those functions; keep tool execution fail-closed.
 
-## NCM and refinement comparison
+## Iterative-refinement comparison
 
-`NCMInferencePath` is a deterministic difficulty router. It counts distinct action signals and clause structure, then selects one, three, or four calls. The external runtime passes each draft to the next stage and commits only the final answer. This is an inference-time orchestration policy, not the learned Next-Concept Modeling tokenizer/generator.
+`IterativeRefinementPlanner` is a deterministic difficulty router. It counts distinct action signals and clause structure, then selects one, three, or four calls. The external runtime passes each draft to the next stage and commits only the final answer. This is an inference-time orchestration policy, not the learned HMDLM denoiser.
 
 - **Self-Refine** explicitly alternates generation, model feedback, and refinement. DC-M01's current stages hand off the prior draft but do not have a separate feedback/scoring model or an independent acceptance test. See [Self-Refine (NeurIPS 2023)](https://arxiv.org/abs/2303.17651).
 - **MAgICoRe** studies coarse-to-fine iterative refinement and highlights over-refinement, poor error localization, and premature stopping. DC-M01 currently uses fixed stage counts after heuristic routing; it does not yet have a quality-based early-stop or candidate-selection gate. See [MAgICoRe (EMNLP 2025)](https://aclanthology.org/2025.emnlp-main.1660/).
