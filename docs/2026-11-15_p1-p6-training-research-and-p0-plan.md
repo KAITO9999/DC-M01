@@ -1,5 +1,8 @@
 # DC-M01 P1–P6 学習経路・研究監査とP0開始計画 (2026-11-15)
 
+> **SUPERSEDED (2026-12-09):** This file is retained as historical design/audit evidence only. The active hierarchical-generation plan is HMDLM in `docs/2026-12-09_hmdlm-integration.md`. Do not execute the former NCM Residual-VQ / codec-freeze / generator / corruption-policy steps or the former HDLM-family comparison route. Current decisions in the master plan and HMDLM document override this snapshot.
+
+
 ## 0. この資料の位置づけ
 
 - 全体の実装順序と完了判定の正本は `docs/2026-11-13_master-implementation-plan.md`。2026-11-21にNCM初期学習をP1-NCMへ接続したため、本資料内の2026-11-15時点のP1〜P6表・順序は時点付きsnapshotとして扱い、後続のNCM gateと最新の全体順はmaster planを参照する。
