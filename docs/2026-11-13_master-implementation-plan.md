@@ -968,7 +968,7 @@ This is a schedule/design update only. It does not mean any gate, model, runtime
 
 - Residual-VQ型NCMだけを最終候補と決めず、HDLM / HC-DLM / H-CDLMを含む階層型DLM候補をmatched quality/costで比較する。Residual-VQ codecは比較基準として保持し、採用方式はP1の独立holdout結果で決める。
 - 採用後はhierarchy/latent contractをversion固定し、初期runtimeで階層数・latent構造をrequestごとに自由変更しない。必要な可変性は学習・検証済みの範囲に限定する。
-- Residual-VQのlevel数、HDLMのsemantic ancestor depth、HC-DLMのcontinuous latent/token feedback、H-CDLMの複数semantic granularityは別の機構であり、同一の「階層数」として扱わない。
+- Residual-VQのlevel数、HDLMのsemantic ancestor depth、HC-DLMのcontinuous latent/token feedback、H-CDLMの複数semantic granularityは別の機構であり、同一の「階層数」として扱わない。特にHDLM/HC-DLMがNCMのcoarse-level sequence-length reductionを再現すると仮定せず、各stepのtoken positions/latent lengthと実計算量を測る。
 - NCM公式説明のcoarse-to-fine生成は各levelにつきforward evaluationを行うもので、一般的なinput-dependent early-exit controllerが標準搭載されているとは確認できない。
 - プロジェクト内の既存終端/十分性予測経路をsource auditし、EOS予測・推論終了予測・追加refinement不要判定のどれかを特定する。EOS headをそのままhierarchy sufficiency predictorとして流用しない。
 - 互換性があればenvironment fallbackと接続し、uncertain/OOD/quality failure時は採用済み固定構造へfallbackする。full-step/full-level oracleに対するfalse early-exit、missed improvement、compute saved、tail latencyを測る。
