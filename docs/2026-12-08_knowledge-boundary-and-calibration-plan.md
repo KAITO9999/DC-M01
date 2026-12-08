@@ -212,13 +212,16 @@ Paper: Zhai et al., *Abstain-R1: Calibrated Abstention and Post-Refusal Clarific
 - Do not build a parallel general abstention RL stack beside KARL/TIAR. Reuse the clarification reward/target as a separately measured auxiliary objective or GraphPlan follow-up-question policy after verifier quality is established.
 - Paper's clarification verifier is itself a learned verifier; audit its false positives/negatives and reference-clarification bias before relying on its reward.
 
-### 7.3 KnowRL — HOLD: acronym resolves to two different papers
+### 7.3 KnowRL — selected paper: ACL 2026 factuality-aware RL
 
-Two distinct works use the name KnowRL:
-1. Ren et al., *KnowRL: Exploring Knowledgeable Reinforcement Learning for Factuality*, ACL 2026. https://aclanthology.org/2026.acl-long.1840/ — decomposes reasoning into atomic facts and checks them against ground-truth knowledge, providing process-level factuality reward.
-2. Kale & Dhami, *KnowRL: Teaching Language Models to Know What They Know*, arXiv:2510.11407. https://arxiv.org/abs/2510.11407 — self-generated feasible/infeasible tasks plus introspection and consensus-based reward.
+The user identified the intended source as Ren et al., *KnowRL: Exploring Knowledgeable Reinforcement Learning for Factuality*, ACL 2026. https://aclanthology.org/2026.acl-long.1840/
 
-These are not the same algorithm. The first overlaps with KARL/TruthRL at the factuality-reward and knowledge-boundary level; the second overlaps with KARL's self-knowledge target and with peer-prediction-style agreement signals. **Do not register an implementation target until the intended paper is identified.**
+- Decompose reasoning traces into atomic facts and verify them against corresponding ground-truth knowledge, supplying process-level factuality supervision rather than relying only on final-answer outcome reward.
+- Train the model to recognize its knowledge boundary and abstain instead of fabricating when the required knowledge is absent.
+- The paper reports a 20.3% reduction in Incorrect Rate on SimpleQA for distillation-based slow-thinking models while maintaining performance on GPQA and AIME 2025; treat these as paper-specific results, not DC-M projections.
+- Functional overlap: KARL also targets knowledge-boundary-aware abstention; CRaFT handles knowledge-flow-aware refusal data; Truthfulness Despite Weak Supervision is a peer-prediction track. Keep KnowRL's atomic-fact/ground-truth process verifier as the distinctive mechanism and do not create a duplicate generic refusal controller.
+- Reproduction gate: audit ground-truth evidence construction, atomic-fact segmentation, verifier false positives/negatives, reasoning-trace provenance, compute cost and holdout contamination. Compare process-level factuality reward against outcome-only reward and existing KARL/CRaFT baselines.
+- The other work titled *KnowRL: Teaching Language Models to Know What They Know* (arXiv:2510.11407) is a different paper and is not selected by this clarification.
 
 ### 7.4 TIAR — HOLD as a separate module; retain as KARL comparison/ablation
 
