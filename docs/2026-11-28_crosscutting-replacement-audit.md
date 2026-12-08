@@ -255,7 +255,7 @@ DRF/Gavelは複数resource種別のfairness/heterogeneous cluster allocationを�
 
 ### B. 研究の機構だけを転用する候補
 
-- **Coconut:** GRU hidden stateを反復更新するlatent thought idea。実装を丸ごと移植せず、同じGRU上のstate feedback候補として評価。P1-NCM codec/generatorを置き換えない。
+- **Coconut:** GRU hidden stateを反復更新するlatent thought idea。実装を丸ごと移植せず、同じGRU上のstate feedback候補として評価。HMDLM denoising modelを置き換えない。
 - **PEARL:** deterministic known visual tasksのtool trajectoryをpredictive embeddingへ内部化する候補。crop/box/SceneGraph等のclosed-world処理から。新鮮なWeb情報・曖昧な外部状態・安全上のactionを内部予測で代用しない。
 - **FlowAgent:** verified tool trajectory上のplan prior/stop候補。latent vectorを直接tool APIへ渡さず、既存typed action proposalとhost approvalを維持。
 - **LaRA-VLA:** iterative latent action reasoningの評価概念だけを転用。robot DiT action head、continuous coordinate、二重VLM encoderはDC-Mと直接互換しない。
@@ -266,7 +266,7 @@ DRF/Gavelは複数resource種別のfairness/heterogeneous cluster allocationを�
 
 - **NVIDIA cuVS:** CUDA/NVIDIA向けvector index/quantization。Adreno/AndroidのNative inference backendや汎用embedding space converterではない。将来のNVIDIA PC adapterとして分離。
 - **FBTT-Embedding:** 大規模sparse recommendation embedding table向けTensor Train/CUDA extension。小さい現在語彙の `nn.Embedding` 置換やAndroid実装に直結しない。
-- **CCE:** Clustered Compositional Embeddingsはlarge categorical embedding tableのcompression/trainability用。現状byte vocabulary（260 base entries、旧active checkpointは26）ではlookup/decompression overheadが利益を上回る可能性。NCM/H-Net codebookが大きくなってから再評価。
+- **CCE:** Clustered Compositional Embeddingsはlarge categorical embedding tableのcompression/trainability用。現状byte vocabulary（260 base entries、旧active checkpointは26）ではlookup/decompression overheadが利益を上回る可能性。H-Net/HMDLM representationsが大きくなってから再評価。
 - **Robot continuous action interfaces / LIBERO robot trajectories:** 現行DC-M tool schema・host executionとは単位、状態空間、実行環境が違う。task translation前に直接学習/実装しない。
 - **Qwen GDN/KV stateをNative GRU hidden stateへ直接転送:** architecture/state math/shape/semanticが違う。representation distillationやpaired adapterを別設計せず、同じstateとして扱えない。
 - **Qwen GGUF IQ4_NLをBurn/ExecuTorch等で直接load:** 対象format、quant kernels、hybrid GDN、mmprojを全て対応する保証なし。format conversion後のquality/lineage検証を必要とする別プロジェクトとして扱う。
@@ -299,7 +299,7 @@ Kernelだけの速さでは採用しない。外部providerとNative GRUはモ�
 - Native GRU: shared PyTorch GRU, explicit hidden-state `forward_step`, `generate_cached`, NumPy export/input-projection precompute, standalone Vulkan inference, Vulkan batch inference, generation state cache.
 - Memory: MemoryWorkbench, TaskTree, FTS5SessionIndex, BM25, MMR, cold history, demonstration store, context budget and compression helpers.
 - Compute: WorkloadDescriptor, WorkloadAwareScheduler, WorkloadPerformanceLedger, ComputePlacementPlanner, PlacementLedger, ResidentMemoryStore, ResourceGovernor, resource awareness, OpenCL vector executor, Rust WGPU resident vector executor.
-- Learning/research: NCMInferencePath heuristic, candidate Coconut/LaRA/Latent ECoT/PEARL/FlowAgent, resource budget/VOC, embedding/CCE/FBTT/cuVS plans.
+- Learning/research: IterativeRefinementPlanner heuristic, candidate Coconut/LaRA/Latent ECoT/PEARL/FlowAgent, resource budget/VOC, embedding/CCE/FBTT/cuVS plans.
 
 ## 9. 未実施・未確認
 
@@ -322,4 +322,4 @@ The candidates must not be treated as alternatives at the same layer:
 - A composed StarPU CPU codelet invoking Burn CPU is a separate experiment, not an assumed integration. Device interop and Android/Qualcomm support require independent proof.
 - Keep current PyTorch/CPU and WorkloadAwareScheduler/ComputePlacementPlanner baselines until P5→v1.0→P6, matched evaluation and rollback pass. No one-token/one-neuron task scheduling.
 
-The detailed sequence is in `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md`.
+The detailed sequence is in `docs/2026-11-29_2026-12-09_hmdlm-integration.md`.
