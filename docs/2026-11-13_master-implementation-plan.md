@@ -1140,3 +1140,5 @@ This is a schedule/design update only. It does not mean any gate, model, runtime
 - Source references and the unresolved dataset URL are recorded in configs/learning_data_sources.json; details in docs/2026-12-09_sequence-memory-inference-candidates.md.
 
 **No runtime, code, model, checkpoint, data split, acquisition permission or active training route was changed.**
+
+- MobileMoE (arXiv:2605.27358) is a reference for mobile MoE expert granularity/shared experts and smartphone profiling, not a direct HDLM router. Branch-Train-MiX / BTX (arXiv:2403.07816) is a specialist-expert training/assembly method, not an inference router. Both remain reference-only.
