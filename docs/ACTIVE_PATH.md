@@ -176,7 +176,7 @@ This Qwen state-port sequence is not the current native-model mainline. The 2026
 
 - The Qwen profile now configures `parallel_slots=2` and `duplex.enabled=true`. `LlamaServerRunner` starts one model process with two inference slots and uses `--kv-unified-per-slot` to preserve the configured context allowance per slot. This is shared weights with independent request/KV sequences, not two model instances.
 - `DCM01MemoryRuntime` exposes the bounded `reasoning.defer(task,context)` and `reasoning.status(task_id)` tools. A background task uses the same `chat` callable, returns without blocking the foreground tool loop, and can be injected as reference context into a later related turn.
-- `IterativeRefinementPlanner` chooses a complexity-bounded coarse / structure / detail / verification route and controls retrieval count/context budget. It is an deterministic heuristic prompt-refinement route; it does not claim to reproduce NCM's learned multiscale residual-VQ codebooks.
+- `IterativeRefinementPlanner` chooses a complexity-bounded coarse / structure / detail / verification route and controls retrieval count/context budget. It is a deterministic heuristic prompt-refinement route, separate from the learned HMDLM denoiser.
 - Native `TinyCharGRU` can encode a separate routing-context stream with its existing embedding/GRU weights and condition the existing `LatentExpertPool` router. `generate_cached` now executes the expert path, and `generate_refined` supplies the multiscale route. No new model weights are introduced.
 - The configured Qwen3.5-0.8B has dense feed-forward layers and immutable `moe_routing_eligible=false`; its metadata was not changed. Duplex and generic iterative refinement are available in the Qwen host runtime, while dynamic MoE routing is implemented on the native MoE-capable TinyCharGRU path.
 - Detailed design, config, tests and runtime caveats: `docs/2026-11-11_shared-model-duplex-ncm-inference.md`. The Qwen mmproj path is currently missing, so full live server startup was not re-tested; the server command and runtime behavior are covered by mocks/integration tests.
@@ -344,14 +344,14 @@ The selected research-to-implementation path, paper comparison, architecture bou
 - External source review is in `docs/LEARNING_DATA_CANDIDATES.md`. No external dataset was imported and active splits remain untouched.
 - Full project suite passed 1,382 tests with 7 skipped after the v2 changes. Ruff is not installed in Termux.
 
-## 2026-11-15 NCM semantic-learning and byte-subword tokenizer integration
+## 2026-11-15 historical semantic-learning and byte-subword tokenizer snapshot
 
-- Design/status root: `docs/2026-11-15_ncm-semantic-tokenizer-integration.md`; learning-data and memory navigation: `learning/README.md`.
+- Historical design/status root: `docs/2026-11-15_ncm-semantic-tokenizer-integration.md` (superseded for hierarchical generation); current generation plan: `docs/2026-12-09_hmdlm-integration.md`; learning-data and memory navigation: `learning/README.md`.
 - Added experimental byte-fallback BPE and unigram tokenizers with stable 0..259 byte/special IDs, vocabulary-embedded restore metadata, explicit tokenizer kind/vocabulary size, and checkpoint vocabulary hash/algorithm metadata. Byte checkpoints can transfer their base rows into either subword tokenizer; Character/Hybrid vocabularies are not silently reinterpreted.
 - Approved manual token candidates are now integrated into BPE and Unigram construction as longest-match additions / forced unigram candidates, only when present in the training split. The existing candidate approval store remains authoritative.
 - Added Stage-A BPE and Unigram comparison configs at 512 vocabulary entries. They are candidate configurations only; no model training was launched and no active checkpoint or training split was changed.
 - Added semantic-learning candidate generation with three separate tasks: whole-text meaning prediction from a strict prefix, observed-semantic extraction with exact source spans, and prediction revision after the full source arrives. Records remain `candidate_only`; no automatic ingestion into active SFT occurs.
-- The current semantic generator is a data-contract primitive, not a trained dual-head model. The current NCM inference path remains prompt-refinement-based; HMDLM's hierarchy head, token head, joint corruption and reverse sampler are not implemented.
+- The current semantic generator is a data-contract primitive, not a trained dual-head model. The existing IterativeRefinementPlanner remains prompt-refinement-based; HMDLM's hierarchy head, token head, joint corruption and reverse sampler are not implemented.
 - Validation at this implementation slice: `python -m compileall` passed; `python -m unittest discover -s tests -q` passed 1,474 tests with 7 skipped. Termux Ruff is unavailable. No trainer process was active; no model training was launched, and active checkpoints retained their prior timestamps.
 
 - Pre-training audit: `docs/2026-11-15_training-pipeline-audit.md` (training gaps, verification and approval gates).
