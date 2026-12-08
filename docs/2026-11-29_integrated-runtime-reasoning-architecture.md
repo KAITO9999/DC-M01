@@ -131,6 +131,10 @@ Importance axesは個別保持し、低頻度だけでS/AをC/Dへ降格しな�
 - 永続snapshotの統合・alias・圧縮でcanonical IDを再利用しない。参照更新/rollback計画と旧ID→new ID mapを保存する。
 - P3 full state bridge前はrequest/run-local ephemeral cacheから始める。persistent restoreはP3 snapshot manifest / restart / rollback gate後。
 
+### 4.5 Conversation-history retrieval is a separate record family
+
+The low-resolution index in this section targets **model/runtime state snapshot discovery**. Do not reuse that label or schema as if it were a conversation transcript retriever. CHSR is a separate, KV-independent record family over observable conversation, decision and tool-event trees. It should extend the existing shared Retriever / MarkdownHistoryCache / FTS5 path rather than add a second manager. Snapshot/tree IDs are returned references only; candidate search is content/semantic/structure based. Private hidden chain-of-thought and inaccessible external-model activations are not assumed to be available. See `docs/2026-12-08_conversation-history-snapshot-retrieval.md` for the CHSR contract and gates.
+
 ## 5. Effective Neuron activation/placement × Burn (StarPU/DARTS deferred)
 
 ### 5.1 部分決定論的な動的割当
