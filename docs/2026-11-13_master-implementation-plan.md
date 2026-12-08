@@ -1079,3 +1079,18 @@ This is a schedule/design update only. It does not mean any gate, model, runtime
 - No active runtime routing, training, dataset split, reward policy, checkpoint, or model weights are changed by this plan.
 
 **Status:** PLAN ONLY; implementation and empirical benefit remain unverified.
+
+
+### 23.13 Expanded abstention, peer-prediction and adaptive retrieval research (2026-12-08)
+
+**Detailed plan:** `docs/2026-12-08_knowledge-boundary-and-calibration-plan.md` §§7–8.
+
+- Selected for comparative research: US-Tuning and Abstain-R1. Existing CRaFT, DTA and GRAIT candidates remain selected; reuse the existing K/E/C and calibration plan rather than creating another refusal controller.
+- KnowRL is held pending user disambiguation: two distinct papers use the name (ACL 2026 atomic-fact factuality RL; arXiv 2025 introspection/self-consensus). Both overlap parts of KARL's knowledge-boundary objective.
+- TIAR is held as a separate module due overlap with KARL's GRPO abstention training. Retain only as a same-family alternative/ablation for trajectory-informed advantage weighting after reward-contract comparison.
+- Truthfulness Despite Weak Supervision is selected as a peer-prediction evaluation/training research track. BTS is selected as a specialized peer-prediction reward candidate within that same track, not a second subsystem. Repeated-expression reduction is an unproven secondary objective; measure it independently rather than attributing it to the BTS paper.
+- Know Before You Fetch is comparison-only because its reported latency impact is model-dependent. Compare SR-RAG as the primary multi-source routing candidate, CONFRAG as a production/parallel-early-stop candidate, and TARG as a lightweight training-free baseline. No new retrieval store or confidence/source ledger is permitted.
+- Added `rajpurkar/squad_v2` to `configs/learning_data_sources.json` as candidate-only contextual QA / answerability / abstention data. It is CC BY-SA 4.0 as declared by its Hugging Face card; pin a full immutable revision and audit hashes before acquisition. Validation remains evaluation-only.
+- `configs/acquisition_sources.json` remains empty and external `web.http` remains frozen. This catalogue addition does not authorize fetching or training.
+
+**Status:** Research-plan and reference-catalogue updates only. No external dataset was downloaded, no active train/valid/test split changed, no runtime route/permission changed, and no training/checkpoint was modified.
