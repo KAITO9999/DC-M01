@@ -14,7 +14,7 @@ import torch
 from torch import nn
 
 from src.adaptive_core import KVStateCache
-from src.ai.duplex_inference import NCMInferencePath
+from src.ai.duplex_inference import IterativeRefinementPlanner
 from src.ai.native.attention import (
     blockwise_scaled_dot_product_attention,
     dense_scaled_dot_product_attention,
@@ -850,7 +850,7 @@ class TinyCharGRU(nn.Module):
         return tokenizer.decode(generated)
 
     @torch.no_grad()
-    def generate_ncm(
+    def generate_refined(
         self,
         prompt: str,
         tokenizer: CharTokenizer,
@@ -860,8 +860,8 @@ class TinyCharGRU(nn.Module):
         max_new_tokens: int = 32,
         state_cache: KVStateCache | None = None,
     ) -> dict[str, object]:
-        """Run difficulty-gated coarse-to-fine refinement with the shared GRU."""
-        planner = NCMInferencePath()
+        """Run generic difficulty-gated iterative refinement with the shared GRU."""
+        planner = IterativeRefinementPlanner()
         plan = planner.plan(
             prompt, context_count=len(structural_inputs), background_count=len(detail_inputs)
         )
