@@ -272,3 +272,9 @@ Searches did not identify a unique paper or implementation matching the exact ac
 - First compare HDLM Transformer, HDLM + bidirectional Mamba, and HDLM + DiffuMamba-H with the same hierarchy/loss. Then add routing variants on one stable backbone; do not simultaneously change denoiser, hierarchy and router.
 
 **No model code, active route, checkpoint, training run, dataset split, download permission or network transport is changed by this candidate registration.**
+
+### Related MoE training and mobile references
+
+- **MobileMoE (arXiv:2605.27358):** reference for on-device MoE architecture, fine-grained/shared experts, and active-versus-total parameter trade-offs. It is not a router replacement or an HDLM hierarchy. Use its smartphone profiling methodology as a reference; reproduce on the actual DC-M target before making performance claims.
+- **Branch-Train-MiX / BTX (arXiv:2403.07816):** reference for separately training specialist branches, assembling their feed-forward weights as MoE experts, and then fine-tuning token-level routing. This is an expert construction/training method, not an inference-time routing algorithm. Compare it with jointly trained LatentExpertPool only when matched seed architecture and sufficient training resources exist.
+- These paper references are indexed in configs/learning_data_sources.json under research_references; they are not downloadable training datasets and do not enable acquisition.
