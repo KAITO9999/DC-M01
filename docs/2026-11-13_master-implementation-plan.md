@@ -11,7 +11,7 @@
 3. `docs/ACTIVE_PATH.md`: 現在の実行入口・設定・Active/Experimental境界の運用インベントリ。全体計画の優先順は決めない。
 4. `docs/EXECUTION_QUEUE.md`: 短期の作業キューと時点付き作業記録。古いキュー項目は現行順序の根拠にしない。
 5. `docs/2026-11-13_design-implementation-reconciliation.md` / `docs/2026-11-15_training-pipeline-audit.md` / `docs/2026-11-15_p1-p6-training-research-and-p0-plan.md`: 時点付きの乖離・学習経路監査。後続の更新節と本書で現在状態を補う。
-6. `docs/2026-11-15_ncm-semantic-tokenizer-integration.md`: NCMの表現・初期学習・可変解像度/ノイズ制御の詳細設計。
+6. `docs/2026-12-09_hmdlm-integration.md`: HMDLMの階層ラベル・masked diffusion・二段階reverse denoisingの現行正本。旧NCM文書は履歴。
 7. `docs/2026-11-11_gru-native-multimodal-rebuild-plan.md`: Native共有GRU・視覚モデルの詳細設計。
 8. `docs/2026-11-13_effective-neuron-system-plan.md` / `docs/2026-11-13_effective-neuron-research-plan.md`: Effective Neuron研究・実装詳細。
 9. `docs/2026-11-09_memory-first-implementation-roadmap.md`: メモリ・デバイス常駐・演算経路の実装履歴と測定。
@@ -20,13 +20,21 @@
 12. `docs/2026-11-28_embedding-representation-and-cuvs-track.md`: CCE / FBTT-Embeddingの第一候補探査、cuVS独立高優先度のベクトル互換レイヤー（RobustiQ/VBLQを含む）、次元拡張時の能力保持・低次元初期学習の研究詳細。
 13. `docs/2026-11-28_crosscutting-replacement-audit.md`: GitHub mainの実装経路・既存機構・置換候補・モデル向けfeature・事前計算・互換性区分をまとめた横断コード監査。計画の詳細資料であり、P5→v1.0→P6 gateを変更しない。
 14. `docs/2026-11-28_research-sources-index.md`: 現行実装・候補runtime・研究予定で参照した論文、公式docs、upstream codeのsource index。ライセンス・対象platform・証拠限界を個別に確認する。
-15. `docs/2026-11-29_integrated-runtime-reasoning-architecture.md`: Burn × StarPU/DARTS × Effective Neuron、H-Net × Mamba-3 × NCM/RQ-MoE、LRT/DiffuPlan/CID、labelled snapshot retrieval、計算/コード委託の横断統合設計。既存phase gateと責務所有権は変更しない。
-16. `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md`: H-NetのEncoder/Main/Decoderを一つの機能グラフとして扱うNCM統合と残差経路の生成安全性。
+15. `docs/2026-11-29_integrated-runtime-reasoning-architecture.md`: Burn × StarPU/DARTS × Effective Neuron、H-Net × Mamba-3 × HMDLM、LRT/DiffuPlan/CID、labelled snapshot retrieval、計算/コード委託の横断統合設計。既存phase gateと責務所有権は変更しない。
+16. `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md`: H-Netの構造的chunkingと生成経路の履歴設計。HMDLMとの現行接続条件はHMDLM統合計画を優先。
 17. `docs/2026-11-29_burn-first-native-execution-plan.md`: StarPU比較を前提にせず、Burn CPU基盤→Native演算→共有GRU→device backendを段階構築する先行実行計画。
-18. `docs/2026-12-02_unified-learning-and-runtime-roadmap.md`: BSQ/LGQ/LFQ text transfer, model-controlled r policy, frozen NCM hierarchy, terminal prediction reuse, Fast BLT/BLT-S k=16, GraphPlan + LLMCompiler + P-ReAct, write barrier and candidate learning-source registry. This is the current integrated route detail; current decisions are mirrored in this master plan.
+18. `docs/2026-12-02_unified-learning-and-runtime-roadmap.md`: BSQ/LGQ/LFQ research history, model-controlled r policy, HMDLM hierarchy, terminal prediction reuse, Fast BLT/BLT-S k=16, GraphPlan + LLMCompiler + P-ReAct, write barrier and candidate learning-source registry. This is the current integrated route detail; current decisions are mirrored in this master plan.
 19. `docs/2026-12-08_knowledge-boundary-and-calibration-plan.md`: CRaFT / DTA / CaRL / KARL research candidates, K/E/C boundary separation, calibration and selective-decision design.
 
 古い予定表・監査スナップショットは、固有の根拠・判断履歴を持つ場合は削除せず「履歴/置換済み」と明示する。現行の判断は正本から参照し、古い内容が実行順や現在状態を上書きしないようにする。
+
+## 0.1 2026-12-09 hierarchy-generation replacement decision
+
+**Current authority:** P1-HMDLM replaces the former P1-NCM Residual-VQ codec/generator path and the HDLM / HC-DLM / H-CDLM architecture sweep. Do not implement those former mechanisms or compose them with HMDLM. The sole active hierarchical masked-diffusion plan is `docs/2026-12-09_hmdlm-integration.md`.
+
+H-Net remains an independent optional structural chunking track; it is not the HMDLM hierarchy. GraphPlan remains the hard dependency/execution-state owner. Older NCM/HDLM sections and dated audit notes below are historical decision records and are superseded wherever they conflict with this section, P1-HMDLM or the HMDLM integration document.
+
+The existing `NCMInferencePath` was only a deterministic prompt-refinement heuristic. It has been renamed to `IterativeRefinementPlanner`; this separate refinement utility is not the learned architecture being replaced and is not an HMDLM implementation.
 
 ## 1. 固定するアーキテクチャ判断
 
@@ -169,23 +177,19 @@
 
 完了条件: 各Stageの昇格gateが未見課題・複数言語・複数windowで通過し、コード正答と言語予測の両方が再現可能。Stage Dはhard challengeとunlabeled language predictionの両タスクを評価し、未知のAPI/形式・prompt variationにも汎化すること。
 
-### P1-NCM — 初期Native学習へのNCM接続
+### P1-HMDLM — Hierarchical Masked Diffusion Language Model
 
-**位置づけ:** NCMをP4の意味理解が始まるまで保留せず、Nativeモデルの初期学習段階（P1）から独立したcandidate trackとして学習・検証する。通常のP1 code curriculumと並行可能だが、共有するデータ分割・再現性・評価基盤を先に満たす。既存Byte/BPE tokenizerやactive checkpointを置換する工程ではない。
+**位置づけ:** 旧P1-NCMのResidual-VQ codec / frozen-codec generator / discrete corruption controllerを実装せず、HMDLMのjoint token+hierarchy maskingとtwo-stage reverse denoisingへ直接置換する。旧HDLM / HC-DLM / H-CDLM比較も現行候補から除外する。
 
-1. **共通前提:** source/license provenance、problem/template/source-family単位のtrain/valid/test分離、manifest/hash、独立holdout、再開可能なtraining state、候補checkpointとrollbackを確立する。既存Stage-Aデータ・既定configは上書きせず、NCM専用candidate manifest/configを作る。
-2. **階層codecの初期学習:** Byteを基準入力にし、byte-level BPEを別baselineとして比較する。Residual-VQ型のmultiscale encoder/codebook/decoderを候補として学習し、再構成損失・commitment/quantization損失・各解像度での情報保持を別々に記録する。Nested dropout等で粗いlevel単独でも有用な情報を保持できるかを検証する。既存のByte/BPE token IDとNCM code IDは別名前空間にする。
-3. **codec固定後のgenerator学習:** 評価済みcodecを一旦freezeし、cleanな階層code列を教師として、粗いlevelから細かいlevelへ予測するgeneratorを学習する。NCM原論文のTransformerをそのまま追加せず、DC-Mの単一共有GRU制約内でlevel/position条件付けとreadoutを設計する。level内の位置をparallelに予測する構成と、GRUで順次予測する構成は品質・計算量・整合性を比較し、実証前に同等方式とみなさない。
-4. **初期corruption/noise学習:** まず固定・再現可能な離散code corruption（mask/replacement等）と固定scheduleをbaselineにする。入力側のcorrupted conditioning codesからclean target codesを予測させる。これはNCMの離散code corruptionを使う学習経路であり、token IDへGaussian noiseを加えることでも、NCM原論文がdiffusion modelであるという意味でもない。連続latent perturbationは別表現・別ablationとして扱う。
-5. **モデル主導policyへの段階移行:** 初期は固定またはteacher/hostが生成した安全なscale・corruption候補で学習し、候補状態・操作・中間結果・host evaluator・資源費用をtrace化する。baselineが成立した後、Noise Policy Controller候補を学習し、初期corruption状態、分布、強度、scope/unit、level遷移、反復・停止をモデルが選ぶ比率を段階的に増やす。自己評価だけで候補採用しない。
-6. **可変階層の検証:** levelを常に全段通す固定階層を唯一の経路にしない。skip/subdivide/revisit/expand/shrinkをcandidate actionとして評価し、未見の系列長・unit size・タスク構造へ転移するか測る。operation scope、corruption magnitude、distribution、iteration countは独立軸にする。
-7. **採用条件:** Byte/BPE・token-level SFT・固定階層/固定corruptionと同一データ・同一token/compute予算で比較する。再構成品質、per-level code prediction、下流task correctness、semantic consistency、stop calibration、unseen-scale transfer、replay/recovery、latency/memory/computeを測り、複数holdout/seedで改善が再現されるまでcandidateのままにする。
+- **実装正本:** `docs/2026-12-09_hmdlm-integration.md`。階層ラベル契約、forward corruption、hierarchy-head → token-headのreverse順序、backbone境界、GraphPlan連携、H-Netとの分離、評価gateを定義する。
+- **共通前提:** P1 source/license/provenance、family-disjoint split、independent holdout、manifest/hash、deterministic replay、resume/restore/rollback、resource preflightを先に満たす。
+- **モデル構造:** token positionごとのtask-specific priority labelをtoken stateと同時にmaskする。共有denoiser representationからhierarchy headとtoken headを分岐し、各reverse stepでhierarchyを先に更新してから、その更新済みhierarchyを条件にtokenを復元する。
+- **Backbone:** full-context masked denoisingに適合するbidirectional backboneを使う。最初に小型bidirectional Transformer referenceを再現し、その後bidirectional Mamba / DiffuMamba-Hを同一objectiveで置換比較する。causal GRUを等価と仮定しない。HMDLM candidateはresident mainlineへ自動追加しない。
+- **Hierarchy labels:** language frequency / rarity、structured-task readiness、明示的なGraphPlan dependency metadata等、task familyごとに決定的なlabelerを分ける。GraphPlanのhard dependencyはHMDLMのsoft reveal priorityに委譲しない。
+- **H-Net:** dynamic chunkingは別のStructural Levelとして維持し、HMDLM Priority Levelと混同しない。H-Netとの組合せはplain HMDLM baselineの後の独立ablationとする。
+- **比較・採用:** MDLMとByte/BPE token-level SFTを同一data/token/compute/seed条件で比較し、per-level accuracy/calibration、task correctness、PPL、NFE、latency、throughput、peak memory、resume/replayを評価する。複数seed・independent holdoutのgate通過前はcandidate-only。
 
-**境界:** NCMのTransformer generatorを採用した論文構成と、DC-Mの単一共有GRUは同一ではない。共有GRUでのlevel内parallel predictionは設計課題であり、未解決なら順次予測等の代替を比較する。NCM codec/generator/noise policyの訓練は未実装で、ここに記した順序は計画である。
-
-完了条件: codecのlossless/controlled reconstruction特性、level別情報量、freeze後generatorのholdout性能、single-GRU適合性、corruption/scale policyの校正、candidateからの復元が再現可能である。P4のsemantic pathがNCMを使う場合は、このゲートを通過したversion/hashだけを参照する。
-
-**2026-11-29 H-Net/Mamba-3/RQ-MoE research extension:** paper-faithful NCM (Transformer generator) is an isolated external/non-resident reproduction baseline only, not a second Native DC-M main model. P1-NCM may compare its codec/generator and RQ-MoE quantizer variants after the P1 data/holdout gate. H-Net + Mamba-3 sequence-module comparison may be prepared as a separate candidate; formal H-Net Byte/BPE training/interoperability and H-Net→NCM composition remain under the existing P4 parallel research gate. No variant automatically replaces the canonical single-shared-GRU Native route; see `docs/2026-11-29_integrated-runtime-reasoning-architecture.md` §2.
+**状態:** HMDLMモデル・head・corruption・sampler・trainer・checkpointは未実装。これはP1の置換計画であり、実装完了を意味しない。
 
 ### P2 — Visual structured learningを同じGRUへ接続する
 
@@ -253,18 +257,17 @@ Demo learning / process snapshot:
 
 完了条件: 未見のWeb資料で根拠付き判断・保留を行い、デモtraceから再現可能な行動手順を生成し、snapshotのutility/retention/rewardが数値で評価できる。
 
-#### P4 parallel research track — H-Net Byte/BPE segmentation and NCM interoperability
+#### P4 parallel research track — H-Net Byte/BPE segmentation and HMDLM structural interoperability
 
-NCMの初期codec/generator学習はP1-NCMで行う。H-Net + Mamba-3のsource/architecture auditや独立したreference比較は先行可能だが、H-Net Byte/BPEの本格学習・NCMとの相互運用・H-Net→NCM合成はP4のgate内で扱う。P4では意味表現・Evidence・Demo Learningとの接続、およびH-Netとの相互運用を扱う。このtrackはP4の言語/evidence/demo gateを置き換えず、単一共有GRU方針も変更しない。
+P1-HMDLMのplain masked-diffusion baselineとP1 common gatesを先に確立する。H-Netは独立したdynamic structural segmentationとしてByte/BPE上で評価し、HMDLMのposition-priority hierarchyとは別軸に保つ。
 
-1. H-Netのdynamic segmentationを独立したsequence-processing候補として抽出し、**Byte**と**byte-level BPE**の両入力で評価する。Byte/BPEは別baselineとする。
-2. Byte、BPE、H-Net-on-Byte、H-Net-on-BPE、P1で学習・検証済みのNCM hierarchyを、同一データ/model/compute budgetで比較する。
-3. NCM↔H-Net interoperabilityは独立baselineの後に限り、chunk representation alignment、boundary/latent interface、reconstruction、information loss、downstream quality、sequence reduction、compute costを検証する。
-4. replacement / composition / independent useを比較する。二つの階層圧縮器は、情報損失や冗長化を超える相補的な改善がablationで確認できる場合だけ組み合わせる。
-5. Semantic Learningへの統合は、P1-NCMで採用ゲートを通過したcodec/generator versionを参照し、予測/観測/evidenceの正本を上書きしない。
-6. 新経路はholdout品質と資源測定で優位が確認されるまでexperimentalに置く。既存tokenizer/checkpoint契約は別途migration reviewなしに変更しない。
+1. H-Netのdynamic segmentationをByteとbyte-level BPEで独立評価する。
+2. Plain HMDLMを基準に、H-Net encoder/chunk/dechunk pathを接続した場合の境界安定性、可変長batch、denoising-stepごとのstate invalidation、再構成品質を測る。
+3. H-Net structural depthをHMDLM priority labelへ直接コピーしない。必要ならGraphPlan等の独立labelerを使う。
+4. Replacement / composition / independent useを比較し、同一task/data/computeで品質・計算・memory上の相補的改善がある場合だけ組み合わせる。
+5. GraphPlanのhard prerequisitesとHost permissionはそのまま維持する。HMDLMのsoft scheduleを実行可能性の判定に使わない。
 
-完了証拠: Byte/BPEの再現可能な結果、H-Netから採用する具体機構とDC-M実装の対応、NCM↔H-Net interface/ablation、採用/棄却/保留の根拠。研究完了は、学習済み言語能力やH-Net/NCM完全互換を意味しない。
+完了証拠: Byte/BPE baseline、H-Net採用機構、HMDLMとのtyped interface、denoising時のchunk/state整合性、matched ablationの結果。H-Net/HMDLM完全互換を前提にしない。
 
 ### P5 — Dynamic activation / topology learning / MoE ablation
 
@@ -923,14 +926,13 @@ This addendum is complete as a **schedule/documentation update only** when commi
 
 Detailed architecture and stepwise acceptance procedure: `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md`. This section is the current authoritative clarification for these two cross-cutting integrations; it does not alter the P0–P7 dependency chain.
 
-### 22.1 H-Net × NCM
+### 22.1 H-Net × HMDLM
 
-- H-Net Encoder, Main Network and Decoder are functional stages in one hierarchical sequence architecture, not three separately deployed resident models. The intended research graph is H-Net Encoder/segmentation → shared latent/boundary interface → NCM multiscale residual-VQ → coarse-to-fine generator → H-Net Decoder/dechunker.
-- NCM remains the learned discrete hierarchy/generation mechanism; H-Net remains the dynamic segmentation and sequence reconstruction mechanism. Do not count either hierarchy as a substitute for the other without a matched ablation.
-- H-Net's residual/bypass path is retained as a candidate information-complement mechanism, not as an unrestricted target-side shortcut. Observed-prefix residual may condition continuation; target/future residual must be masked or represented as a generated NCM residual code / generated-code-conditioned decoder correction. Free generation must never receive target encoder activations.
-- P1-NCM remains Byte/BPE baselines → codec integrity and per-level information gate → freeze → Native shared-GRU generator → fixed corruption. Paper-faithful Transformer NCM stays an isolated external reference.
-- Formal H-Net Byte/BPE training, boundary/latent alignment and H-Net→NCM composition remain in the P4 parallel research track. Compare independent H-Net/NCM, interface mapping, residual modes and joint fine-tuning separately. Composition is optional and must prove complementary quality/compute benefit.
-- Mamba-3 H-Net modules, Mamba-3 NCM generator and RQ-MoE quantizer remain separate ablations; do not stack them in the first integrated experiment.
+- H-Net owns dynamic structural segmentation/chunking; HMDLM owns per-position priority labels and masked token denoising. These are distinct axes.
+- HMDLM is the direct replacement for the planned NCM learned codec/generator and the former HDLM/HC-DLM/H-CDLM sweep. No Residual-VQ codec or second semantic-cluster hierarchy is retained in the active route.
+- Plain HMDLM must pass its own reproduction and data/holdout gates before H-Net composition. H-Net may then wrap or segment the denoiser only as an independently measured ablation.
+- H-Net residual/bypass data must not leak target/future tokens into free-generation conditioning. GraphPlan remains the hard dependency owner; HMDLM reveal schedules are soft priorities.
+- Detailed acceptance sequence: `docs/2026-12-09_hmdlm-integration.md`.
 
 ### 22.2 Burn × StarPU/DARTS replacement boundary
 
