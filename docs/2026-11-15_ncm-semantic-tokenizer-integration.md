@@ -592,3 +592,17 @@ Compare matched data exposure, tokenizer/input, parameter and compute budgets, i
 H-Net remains a distinct dynamic-segmentation / hierarchical-tokenization research path. H-Net chunk hierarchy and NCM/HDLM/HC-DLM semantic or latent hierarchy are not interchangeable; composition is a separate ablation.
 
 No replacement has been selected or implemented. This clarification updates the research decision only; active tokenizer IDs, checkpoints, runtime and training configuration remain unchanged.
+
+## 2026-12-09 addendum — DiffuMamba-H denoiser-backbone comparison
+
+**Status: PLAN ONLY.** DiffuMamba-H is added as a backbone candidate under the HDLM/discrete-diffusion comparison, not as a replacement hierarchy.
+
+- Keep the representations distinct:
+  - HDLM: discrete semantic vocabulary hierarchy; fine token IDs map to coarse ancestor/cluster IDs, and diffusion transitions move between hierarchy scales before reverse denoising restores finer tokens.
+  - Canonical Next-Concept Modeling (NCM): learned multiscale residual-VQ tokenizer; each level encodes the residual left by earlier levels, with progressively longer code sequences. Its generator predicts one level at a time and all positions within a level in parallel.
+  - DiffuMamba-H: hybrid bidirectional Mamba/attention denoiser backbone for masked diffusion; it defines neither a semantic cluster hierarchy nor a residual-VQ code hierarchy.
+- **Primary experiment:** HDLM Transformer vs HDLM + bidirectional Mamba vs HDLM + DiffuMamba-H. Change only the denoiser backbone; retain HDLM's cluster/ancestor map, corruption process, time conditioning, reverse transition and loss contract.
+- DiffuMamba-H reports up to 4.3× long-sequence inference throughput against its Transformer diffusion baseline; the 8.2× figure is for pure DiffuMamba. These results are not HDLM combinations or DC-M measurements. The hybrid's attention layers retain sequence-length-dependent attention cost.
+- A DiffuMamba-H × NCM generator is not the primary candidate: it changes NCM's level-conditioned parallel code-generation semantics into a masked-denoising objective unless explicitly redesigned. Any such path is a separately named adaptation and must test level-internal parallelism and matched quality/cost.
+- The published NCM method itself is not a masked discrete-diffusion model. DC-M's project-specific corruption/state-control ideas must remain explicitly labeled as adaptations rather than attributed to the NCM paper.
+- No hierarchy has been selected or replaced. Code, active tokenizer/checkpoints, training and runtime remain unchanged.
