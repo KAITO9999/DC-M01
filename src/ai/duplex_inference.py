@@ -1,4 +1,4 @@
-"""Single-model asynchronous inference and NCM-inspired multiscale routing."""
+"""Single-model asynchronous inference and bounded iterative refinement planning."""
 from __future__ import annotations
 
 import re
@@ -10,10 +10,10 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 
-class NCMInferencePath:
-    """Difficulty-gated, iterative refinement adapter (not the learned NCM model)."""
+class IterativeRefinementPlanner:
+    """Difficulty-gated, iterative refinement adapter (independent of the learned HMDLM model)."""
 
-    VERSION = "ncm-inspired-multiscale-v2"
+    VERSION = "iterative-refinement-v1"
     ACTIONS = re.compile(
         r"\b(compare|contrast|analy[sz]e|design|implement|verify|evaluate|investigate|architecture|constraint|dependency)\b",
         re.IGNORECASE,
@@ -74,7 +74,7 @@ class NCMInferencePath:
 
     @staticmethod
     def instruction(plan: dict[str, Any]) -> str:
-        if not isinstance(plan, dict) or plan.get("version") != NCMInferencePath.VERSION:
+        if not isinstance(plan, dict) or plan.get("version") != IterativeRefinementPlanner.VERSION:
             raise ValueError("unsupported inference plan")
         if plan["mode"] == "single_pass":
             return "Answer the user's request directly in one complete response."
@@ -126,13 +126,13 @@ class NCMInferencePath:
         if "structure" in stages and structural_inputs:
             value = "\n".join(item.strip() for item in structural_inputs[:4] if item.strip())
             if value:
-                sections.append(("NCM STRUCTURE", value))
+                sections.append(("REFINEMENT STRUCTURE", value))
         if "detail" in stages and detail_inputs:
             value = "\n".join(item.strip() for item in detail_inputs[:4] if item.strip())
             if value:
-                sections.append(("NCM DETAIL", value))
+                sections.append(("REFINEMENT DETAIL", value))
         if "verification" in stages:
-            sections.append(("NCM VERIFY", "Check consistency with the original objective and constraints."))
+            sections.append(("REFINEMENT VERIFY", "Check consistency with the original objective and constraints."))
         if not sections:
             return ""
 
