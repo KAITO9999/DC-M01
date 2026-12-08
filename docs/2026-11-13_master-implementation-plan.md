@@ -1126,3 +1126,17 @@ This is a schedule/design update only. It does not mean any gate, model, runtime
 - Current evidence: upstream paper/proceedings only; official implementation repository not confirmed in this audit. No Android/Adreno feasibility or DC-M speedup is established.
 
 **No implementation, training, checkpoint, active runtime, model weights, tokenizer, data source, or permission was changed.**
+
+### 23.16 HDLM-first MoE routing and data-mixture candidates (2026-12-09)
+
+**Status: RESEARCH PLAN ONLY.** HDLM is the planned semantic hierarchy candidate; MoE routing and corpus selection are evaluated as separate layers.
+
+- Preserve current LatentExpertPool (softmax Top-K + auxiliary load loss) as the native baseline. It is an opt-in TinyCharGRU SFT extension, not the active Qwen dense model and not an HDLM implementation.
+- Add OT-Route (capacity-constrained Sinkhorn assignment), Memory-Aware Routing / MAR (expert-local preference memory), STAR (GHA structure-aware routing subspace), and CoRM (EMA-reference contrastive routing) as independent HDLM MoE-gate alternatives. Compare them separately before combinations; track specialization and load balance independently.
+- ELDR remains decode-worker/request placement for multi-worker prefill/decode disaggregation, not token-to-expert routing and not a single-device handset optimization.
+- DataXman is an offline bilingual data-quality/domain-mixture manager candidate, not a model inference router. Validate its criteria for Japanese/code DC-M data and verify actual artifact releases/terms before use.
+- Multi-View MoE remains unresolved because the name is non-unique; do not silently substitute task-specific MVLGeo or another vision MoE paper.
+- HDLM + bidirectional Mamba / DiffuMamba-H is the first architecture path. Do not assume the generic KVStateCache is a Transformer KV cache: it stores arbitrary state objects; Qwen's opaque K/V/recurrent state belongs to llama.cpp. HDLM's changing bidirectional masked states need a separate cache-validity protocol. Mamba/H-Net compatibility is a sequence-mixer interface hypothesis, not a proven cache compatibility result.
+- Source references and the unresolved dataset URL are recorded in configs/learning_data_sources.json; details in docs/2026-12-09_sequence-memory-inference-candidates.md.
+
+**No runtime, code, model, checkpoint, data split, acquisition permission or active training route was changed.**
