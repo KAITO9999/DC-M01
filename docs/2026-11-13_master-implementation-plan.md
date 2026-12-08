@@ -1112,3 +1112,17 @@ This is a schedule/design update only. It does not mean any gate, model, runtime
 - Server-only results (vLLM/PD disaggregation, CUDA, multi-GPU, SSD in-storage processing) do not establish Android/Termux feasibility. Each candidate needs an environment-specific gate.
 
 **Status:** research/implementation planning only. No model architecture, active runtime, checkpoint, weights, training data, permission, or backend was changed.
+
+### 23.15 DiffuMamba-H as an HDLM denoiser-backbone candidate (2026-12-09)
+
+**Status: RESEARCH PLAN ONLY.** Register DiffuMamba-H as a sequence-denoiser/backbone candidate for the discrete-diffusion hierarchy track. It is not a new hierarchy, an automatic NCM replacement, or an active runtime/backend change.
+
+- Paper: *DiffuMamba: High-Throughput Diffusion LMs with Mamba Backbone*, ICML 2026 / PMLR 306: https://proceedings.mlr.press/v306/singh26d.html ; arXiv: https://arxiv.org/abs/2511.15927.
+- DiffuMamba-H interleaves bidirectional Mamba and attention layers in a masked-diffusion denoiser. The paper reports up to 4.3× long-sequence inference throughput versus its Transformer diffusion baseline; 8.2× is the separate pure DiffuMamba result. Neither number is a DC-M result.
+- First target is **HDLM + DiffuMamba-H**: preserve HDLM's semantic ancestor mapping, hierarchy-conditioned forward corruption, reverse prediction and training objective while changing only the denoiser backbone. Compare against HDLM + Transformer and HDLM + pure bidirectional Mamba.
+- Do not treat DiffuMamba-H as supplying semantic clusters or hierarchy semantics. Do not conflate it with canonical NCM: NCM's multiscale residual-VQ generator predicts progressively longer code levels and all positions within a level in parallel, whereas DiffuMamba-H is a masked-diffusion denoiser. An NCM-generator/Mamba adaptation is a separate experiment with an explicit same-level parallelism gate.
+- The hybrid attention layers retain attention-dependent sequence costs; pure Mamba's linear scaling must not be transferred to the hybrid variant. Record actual layer ratio, sequence lengths, block/cache behavior and memory traffic.
+- Acceptance: same HDLM hierarchy/tokenizer/data/parameter budget/schedule/denoising steps; compare semantic and token quality, wrong-cluster recovery, cross-position consistency, NFE, wall-clock latency/throughput, peak memory and training cost. Recheck official code availability, license, CUDA dependencies and target-platform operator coverage before importing or porting.
+- Current evidence: upstream paper/proceedings only; official implementation repository not confirmed in this audit. No Android/Adreno feasibility or DC-M speedup is established.
+
+**No implementation, training, checkpoint, active runtime, model weights, tokenizer, data source, or permission was changed.**
