@@ -96,6 +96,13 @@ Paper: https://aclanthology.org/2025.acl-short.96/
 
 Attention-guided token filtering preserves important tokens for long-context SSM inference. Compare against H-Net segmentation, context retrieval and other token selection methods; do not simply stack filters because repeated pruning may discard complementary information.
 
+### MemLLM — explicit read-write memory learned through fine-tuning
+Paper: *MemLLM: Finetuning LLMs to Use An Explicit Read-Write Memory* https://arxiv.org/abs/2404.11672 ; TMLR 2025 record: https://mlanthology.org/tmlr/2025/modarressi2025tmlr-memllm/
+
+Fine-tunes an LLM to issue explicit memory read and write operations through a structured memory API, targeting rare facts, changing facts and interpretability beyond implicit parametric storage. This is the specific MemLLM requested here, not the separate 2026 in-storage KV acceleration work with a similar name.
+
+DC-M fit: use it as a reference for model-controlled memory access over the existing typed memory substrate. Do not create a parallel memory store or allow unverified writes to become canonical facts. Reuse MemoryWorkbench / existing memory stores and TaskTree/host write barriers; require provenance, typed fact status, conflict checks, read/write budgets, reversible proposals, and evaluator-confirmed promotion. Compare explicit API access against existing deterministic retrieval and SR-RAG selection on rare-fact recall, update correctness, stale-fact handling, write precision, interpretability and latency.
+
 ### HMM — selected hierarchical-memory Mamba candidate
 Paper: *Mamba with Hierarchical Memory: Solving Representation Bottleneck in Long Sequence Modeling* https://arxiv.org/abs/2608.02347
 
