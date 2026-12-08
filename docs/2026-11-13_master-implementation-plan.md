@@ -1094,3 +1094,20 @@ This is a schedule/design update only. It does not mean any gate, model, runtime
 - `configs/acquisition_sources.json` remains empty and external `web.http` remains frozen. This catalogue addition does not authorize fetching or training.
 
 **Status:** Research-plan and reference-catalogue updates only. No external dataset was downloaded, no active train/valid/test split changed, no runtime route/permission changed, and no training/checkpoint was modified.
+
+
+### 23.14 Sequence, memory, inference and model-efficiency candidates (2026-12-09)
+
+**Detailed plan:** `docs/2026-12-09_sequence-memory-inference-candidates.md`.
+
+- **NCM replacement is a real comparison track, not a fixed PHOTON swap.** Preserve canonical Residual-VQ NCM as a reproducible comparator while comparing HDLM first (code-backed discrete semantic hierarchy), HC-DLM (strongest current architecture-fit candidate for shared continuous state/token feedback), and H-CDLM (multi-granularity candidate when reproducible). PHOTON remains a historical adjacent reference/partial-transfer candidate, not the current selected replacement route. H-Net dynamic segmentation remains a distinct axis.
+- **Revision-capable DLM:** add PURL (learned edit/unmask/prediction joint policy), ASRD/Anchor Decoding (one candidate under two names; anchor-guided inference), and Rider (rollback-aware KV reuse and rollback filtering). Evaluate separately before composition.
+- **RAG/cache/agent systems:** SR-RAG remains the already-selected primary source router (no duplicate registration). Add CacheBlend (selective recomputation for fused document KV), PolyKV (shared asymmetric compressed cache), ForkKV (copy-on-write multi-LoRA KV), thaw (live engine/session snapshot and fork), Launch-Policy (client-side agent admission/checkpoint inheritance), and ELDR (expert-locality decode routing for PD-disaggregated MoE serving). These own different layers and are not one cache subsystem.
+- **SSM/memory/continual learning:** add LAMB, HMM, SparseSSM, Inf-SSM, Mamba-CL, Echo (Spectral Koopman associative recall), Raven (sparse-routed memory slots), and DART (decoded attention over recurrent states). Compare HMM/Echo/Raven/DART as distinct memory/recall designs; compare Inf-SSM and Mamba-CL as alternative anti-forgetting methods.
+- **Explicit read-write memory:** add Modarressi et al., *MemLLM: Finetuning LLMs to Use An Explicit Read-Write Memory* (TMLR 2025), https://arxiv.org/abs/2404.11672. Treat as a learned memory-access interface reference, not as a replacement for MemoryWorkbench/TaskTree or a synonym for HMM. Reuse existing memory stores and typed provenance; audit the memory API, read/write training traces, write safety and memory lifecycle.
+- **Model/toolchain and specialist candidates:** add Axon DSL (portable typed model specification), TENP (structured MoE neuron pruning), NeuronMoE (cross-lingual neuron-guided expert allocation), GS3R (continual task-model merging), and Neural Dual Bounds (certified MAP/JGLP warm starts). Their target layers differ; do not group them as one architecture replacement.
+- **ASSE is unresolved:** no unique matching SSM/LLM paper or repository could be verified from the acronym alone. It is held pending a title, URL, author or repository; no expansion is guessed.
+- Reuse existing MemoryWorkbench, TaskTree, ResidentMemoryStore/TieredCognitiveMemory, Context Retrieval, SourceReliabilityLedger, BayesianEvidenceAccumulator, ResourceBudgetVector and checkpoint/restore contracts. No parallel memory manager, retrieval store, resource governor or workflow engine.
+- Server-only results (vLLM/PD disaggregation, CUDA, multi-GPU, SSD in-storage processing) do not establish Android/Termux feasibility. Each candidate needs an environment-specific gate.
+
+**Status:** research/implementation planning only. No model architecture, active runtime, checkpoint, weights, training data, permission, or backend was changed.
