@@ -8,7 +8,7 @@
 This revision consolidates current decisions and supersedes conflicting older queue notes:
 - Quantizer candidates: **BSQ, LGQ, LFQ**. Evaluate on the text latent distribution, not by transferring image metrics.
 - Model-controlled compression ratio: expose a learned selection policy for supported (r) values; **default (r=16)**. Train across multiple (r) settings so the model can learn quality/resource trade-offs. This is independent of the frozen NCM hierarchy.
-- NCM hierarchy: select the best supported fixed hierarchy from matched tests, then freeze the hierarchy configuration. Do not expose hierarchy depth/level count as a continuously mutable inference control in the first implementation.
+- Hierarchical generation: compare canonical NCM Residual-VQ against HDLM, HC-DLM and H-CDLM before selecting/fixing the representation/generator. Do not assume Residual-VQ is the final winner; keep architecture-specific hierarchy definitions separate.
 - NCM termination/refinement stopping: investigate reuse of the project's existing terminal/sufficiency prediction path and environment fallback. Do not claim official NCM contains adaptive early exit; the official NCM description generates one forward pass per level and does not specify input-dependent level termination.
 - Fast BLT / **BLT-S with fixed (k=16)**: scheduled comparison candidate. Freeze its inference setting initially; do not make (k) adaptive in the first implementation.
 - Planning/runtime: **GraphPlan + LLMCompiler-style task fetching and asynchronous DAG execution**. GraphPlan is the unified plan representation; LLMCompiler contributes scheduling/execution mechanics. Rollback/revision history is represented as versioned tree lineage attached to graph nodes.
@@ -136,6 +136,26 @@ The official NCM description says coarse-to-fine generation proceeds one forward
 - Evaluate early-stop decisions against a full-depth oracle. Measure false early exits, missed quality improvements, compute saved, tail latency and per-task-family regression.
 - Keep the fixed hierarchy and fixed-depth fallback available even after an adaptive stop policy is introduced.
 
+### 3.3 DLM-based alternatives to NCM — hierarchy-preserving replacement track
+
+The project goal is not to preserve the NCM name or Residual-VQ mechanism at all costs. Preserve the useful properties (coarse-to-fine abstraction, compact global state, progressive refinement and parallel work within a stage), then select the lowest-cost architecture that passes DC-M's text/code and later multimodal gates. Keep the canonical NCM implementation as a reproducible comparator until a replacement passes matched holdouts.
+
+| Candidate | What hierarchy/state it provides | Fit to DC-M | Main limitation / status |
+|---|---|---|---|
+| **HDLM** — Hierarchical Diffusion Language Models | Discrete token hierarchy: detailed tokens map to coarser semantic cluster ancestors; reverse diffusion predicts progressively finer semantic scales. Standard MDLM is a special case. | Closest discrete DLM alternative when the main value sought is semantic coarse-to-fine hierarchy without a separate Residual-VQ tokenizer/generator pair. | Cluster hierarchy is built from pretrained token embeddings/GIDD in the released reference; the official training example uses 8 GPUs and 512 denoising steps for sample generation. Adaptation to DC-M tokenizer, Japanese/code, small parameter budgets and non-text modalities is unverified. Official MIT-licensed code: https://github.com/zhouc20/HDLM ; paper: https://arxiv.org/abs/2510.08632 |
+| **HC-DLM** — Hierarchical Continuous Diffusion Language Models | A persistent continuous latent trajectory is the only generative state; discrete token readouts are re-created each step and fed back as a scaffold for the next latent update. | Strong candidate for retaining global continuous state while enforcing discrete/text validity; directly targets parallel token dependency failures. Published 6M structured-task and 118M LM1B results provide a scale relevant to early DC-M experiments. | Not a multi-level Residual-VQ hierarchy; it is a coupled latent/token process. LM1B's 118M excludes embeddings and training-only encoder; complete training model is about 200.5M. Training jointly optimizes encoder, denoiser and token predictor. Code/artifact availability must be rechecked before implementation. Paper: https://arxiv.org/abs/2610.02193 ; project: https://hc-dlm.github.io/ |
+| **H-CDLM / H-CoBit** — Denoising Hierarchical Representations | Joint continuous diffusion over token representations and coarser semantic-cluster representations, with modality-specific samplers/schedules. | Potentially the closest candidate for a shared latent + multiple semantic granularities, and may map better to multimodal typed representation than discrete-only HDLM. | Current evidence is a recent preprint and reported text benchmarks; multi-modal unification is not proven. Code release was announced as forthcoming in the paper. Paper: https://arxiv.org/abs/2610.08738 ; repository: https://github.com/matol-16/HCDLM |
+| **Cola DLM** | Text VAE → continuous latent sequence → block-causal DiT/Flow-Matching prior → conditional text decoder. | Valuable architecture reference for separating global semantic organization from local token realization; authors explicitly discuss extension toward continuous modalities. | Published comparison/scaling regime is around 2B parameters, above DC-M's 1B ceiling; released inference path/checkpoint is not a ready small-model training recipe. Treat as design reference, not first implementation target. Paper: https://arxiv.org/abs/2605.06548 ; Apache-2.0 code: https://github.com/ByteDance-Seed/Cola-DLM |
+
+**Selection sequence:**
+1. Preserve Byte/BPE and current Native code/text baselines; do not train a full new hierarchy before the P1 common data/provenance/holdout/resume gate.
+2. Establish a small matched baseline for canonical NCM Residual-VQ and a discrete MDLM baseline. Then prototype **HC-DLM** and **HDLM** separately; use H-CDLM when code and reproduction conditions are available. Do not stack all hierarchy methods in one model.
+3. Compare same data exposure, tokenizer/serialization, parameter budget, training compute, sequence lengths, seeds and holdouts. For every candidate, record representation construction cost, inference steps/NFE, per-step FLOPs, actual wall-clock, peak memory, reconstruction/semantic retention, code correctness and task accuracy.
+4. Evaluate whether a candidate's hierarchy actually preserves useful coarse information and improves refinement efficiency; measure level/cluster utilization, effective rank, error propagation, cross-position consistency and OOD recovery. A hierarchy label alone is not evidence of useful semantic abstraction.
+5. Keep the selected architecture fixed for initial runtime. Revisit adaptive depth/scale only after fixed-structure baselines and full-depth oracle evaluation exist.
+
+**Initial priority inference:** HC-DLM is the first architecture-level prototype to investigate for the 20M–350M text/code path because it couples a shared continuous latent with discrete token feedback and has reported 6M/118M-scale experiments. HDLM is the lower-complexity discrete hierarchy control. H-CDLM is a high-value follow-up for multi-granularity latent integration. This is a research priority, not an adoption decision.
+
 ## 4. Fast BLT / BLT-S
 
 ### 4.1 Scheduled candidate
@@ -225,9 +245,9 @@ This is the integrated candidate route; project-wide P0/P0.5/P1 and later gates 
 | 0 | P0 action boundary | protocol-capable typed ToolIntent; strict parser; fail-closed trace; host write barrier | existing P0 acceptance; no autonomous execution before approval |
 | 1 | P0.5 peer-slot foundation | bounded peer slots, lifecycle, typed inbox, occupancy/context accounting | race/stale/restore/resource tests |
 | 2 | P1 common data gate | provenance, row-level license, family-disjoint splits, independent holdouts, manifest/hash, resume/restore, frozen reference | no long training before gate |
-| 3 | P1 representation baselines | canonical NCM residual-VQ baseline; BSQ/LGQ/LFQ text transfer stages; multiple (r) values including default 16 | per-level/bit metrics, reconstruction and downstream quality |
-| 4 | P1 NCM hierarchy selection | matched hierarchy sweep, select one fixed hierarchy and freeze | quality/resource acceptance; no free hierarchy mutation |
-| 5 | P1 generator and adaptive policies | frozen codec + shared-GRU generator; train (r)-selector; evaluate terminal/sufficiency predictor | fixed fallback parity; false-stop and quality gates |
+| 3 | P1 representation baselines | Byte/BPE/AR + canonical NCM Residual-VQ; BSQ/LGQ/LFQ only as Residual-VQ quantizer ablations; multiple (r) values | reconstruction, semantic retention, per-level/bit metrics |
+| 4 | P1 hierarchical DLM alternatives | matched HDLM / HC-DLM / H-CDLM candidate prototypes against NCM and MDLM | matched quality/compute/memory; select one fixed representation/generator family |
+| 5 | P1 generator and adaptive policies | train the selected fixed hierarchy/generator and (r)-selector; evaluate terminal/sufficiency prediction | fixed fallback parity; false-stop and quality gates |
 | 6 | P2/P4 interoperability | H-Net Byte/BPE interoperability; BLT/BLT-S k16 external comparison; separate composition ablations | no architecture stacking without measured complementarity |
 | 7 | Planning runtime | GraphPlan + LLMCompiler DAG; P-ReAct early dispatch; revision tree; post-reasoning write phase | task graph correctness, stale-result and rollback tests |
 | 8 | P3–P5 | Native state bridge/restore, semantic/evidence/demo learning, topology and matched ablations | preserve existing master-plan dependencies |
@@ -267,7 +287,16 @@ Additional source notes:
 - Aozora text is useful for Japanese fluency/long-context coverage but does not alone teach modern conversational or instruction-following behavior.
 - Amenokaku is valuable for Japanese code tasks but mixed licensing prevents treating the whole archive as a uniform permissive corpus.
 
-## 9. Supersession and status
+## 9. Unified single-model target and parameter budget (2026-12-08)
+
+- Target one shared Native model/backbone/state for text, code, language understanding, affective/literary expression, image/video generation and 3D modeling. Typed modality adapters/decoders may exist inside the same model; do not solve integration by deploying independent full models and loosely chaining their outputs.
+- Initial capacity plan: **20M** for the first text/code competence and reproducible training loop; **350M** as the main expansion target for broader language and multimodal competence; **1B maximum** only when sustained handset runtime measurements justify it. These are target stages, not claims of current achieved capability.
+- Visual families remain separately measurable: diverse 2D expression; realistic 3D; anime-style 3D; geometry/modeling; video temporal consistency. Do not collapse them into one image-quality metric.
+- Do not hard-fix image color representation to RGB16. Compare typed color/pixel/latent encodings with explicit color space, gamut, HDR/range, alpha and source-fidelity metadata. Pixel bit depth is separate from latent embedding width.
+- Width selection must be a DC-M matched sweep, not copied from competitor dimensions. Track nominal width, effective rank, participation ratio, covariance spectrum, per-dimension activation/gradient, modality-specific utilization, retention and quality/compute Pareto frontiers. Preserve old capabilities during width expansion and test whether new dimensions actually become useful.
+- Video temporal state and 3D geometry/topology/material/pose/camera are distinct representation requirements; share the backbone without flattening away their typed structure.
+
+## 10. Supersession and status
 
 This roadmap supersedes older conflicting implementation notes concerning:
 - standalone ReAct as the chosen tool-control path (replaced by P-ReAct);
