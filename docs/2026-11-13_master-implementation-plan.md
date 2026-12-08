@@ -337,7 +337,7 @@ P3〜P5の実装と並行して、docs/2026-11-13_p6-learning-method-review.md�
 
 The detailed candidate architecture is in `docs/2026-11-29_integrated-runtime-reasoning-architecture.md`. Its integration order is constrained by the existing P0–P7 phases:
 
-- **P1 / P1-NCM:** compare the NCM codec/generator and RQ-MoE quantizer variants after the P1 data, provenance, holdout and reproducibility gate; the paper-faithful Transformer generator is an isolated external reproduction baseline, not another resident Native model. H-Net + Mamba-3 can receive source/architecture audit and a standalone baseline. Formal H-Net Byte/BPE training/interoperability and H-Net→NCM composition remain under the P4 parallel research gate. Preserve the current single-GRU Native baseline.
+- **P1 / P1-HMDLM:** compare the NCM codec/generator and RQ-MoE quantizer variants after the P1 data, provenance, holdout and reproducibility gate; the paper-faithful Transformer generator is an isolated external reproduction baseline, not another resident Native model. H-Net + Mamba-3 can receive source/architecture audit and a standalone baseline. Formal H-Net Byte/BPE training/interoperability and H-Net→NCM composition remain under the P4 parallel research gate. Preserve the current single-GRU Native baseline.
 - **P3 → P4:** low-resolution labelled cache and snapshot similarity recall are designable early, but persistent state reuse waits for full snapshot identity, restore and rollback. Similarity produces a candidate, not automatic restoration.
 - **P4 / P0 trace:** LRT latent refinement, DiffuPlan selective plan revision and CID phase-1 asynchronous read-only tool access are staged separately before composition. Compare LRT against the existing Coconut / LaRA / Latent ECoT latent-reasoning branch as alternatives rather than stacking every refiner. Tool intents remain typed proposals through TaskTree/Host/VerifiedToolTraceStore; no permission bypass.
 - **P0/P0.5/P6:** safe calculation/read-only compute may use approved adapters and workers. Arbitrary code execution requires the P6 OS-enforced isolation and blind-code gates. Delegation/fallback evidence uses the existing verified learning path only under its eligibility rules.
@@ -352,7 +352,7 @@ P0 Common action contract / trace / logical Virtual Linux policy
  └── P0.5 peer-slot runtime foundation / occupancy / typed inbox / Notebook / Timer / immutable snapshot
       ├── P1 shared data / holdout / reproducible training prerequisites
       │    ├── P1 Code curriculum (Stage A–D)
-      │    └── P1-NCM tokenizer/codec → shared-GRU hierarchical generator
+      │    └── P1-HMDLM joint token+hierarchy masking → hierarchy head → token head → reverse sampler
       │          └── model-controlled corruption / scale policy (candidate)
       └── P2 Visual structured learning (shared GRU)
            └── P3 Effective Neuron ↔ Native state bridge
@@ -362,10 +362,10 @@ P0 Common action contract / trace / logical Virtual Linux policy
                                    └── P6 Physical placement / backend / OS isolation
                                          └── P7 Integrated evaluation / release
 
-P1-NCM is a separate early-learning branch; only an adopted, versioned candidate may be consumed by P4. H-Net Byte/BPE segmentation and NCM↔H-Net interoperability are non-blocking P4 research subtracks, not prerequisites for P5 or the overall phase chain.
+P1-HMDLM is the hierarchical masked-diffusion candidate; only an adopted, versioned model may be consumed by P4. H-Net structural segmentation and H-Net↔HMDLM interoperability are non-blocking P4 research subtracks, not prerequisites for P5 or the overall phase chain.
 ~~~
 
-P2のSceneGraph・synthetic curriculumはP0/P1の完了を待たず並行開発できる。P1-NCMはP1共通のdata/holdout/reproducibility gateを満たした後、P1 code curriculumと並行してcandidate学習できる。P4のsemantic pathはNCM採用済みhierarchyを任意に利用できるが、未通過のNCM candidateを必須依存にしない。P4のsnapshot learningはP3のstate bridgeとP0のverified traceを依存とする。P0の論理Virtual Linux policyと実際の任意コード実行は別段階であり、後者はP6のOS isolationと90% benchmarkの両方に依存する。
+P2のSceneGraph・synthetic curriculumはP0/P1の完了を待たず並行開発できる。P1-HMDLMはP1共通のdata/holdout/reproducibility gateを満たした後にcandidate学習する。P4のsemantic pathは採用済みHMDLM hierarchy labeler/modelを任意に利用できるが、未通過のcandidateを必須依存にしない。P4のsnapshot learningはP3のstate bridgeとP0のverified traceを依存とする。P0の論理Virtual Linux policyと実際の任意コード実行は別段階であり、後者はP6のOS isolationと90% benchmarkの両方に依存する。
 
 ## 5. 現時点の進捗と今回の差分 (2026-11-13)
 
