@@ -1,3 +1,5 @@
+> **2026-12-09 hierarchy update:** HMDLM replaces the former NCM/HDLM hierarchy plans. All prior NCM codebook and codec-lookup discussion in this track is historical; HMDLM does not use Residual-VQ codebooks.
+
 # 2026-11-28 — Embedding Representation / Dimensionality / cuVS Research Track
 
 Status: **RESEARCH PLAN ONLY**. This track records candidates and evaluation gates. It does not change the active model, tokenizer, checkpoint, provider, inference route, or training configuration.
@@ -5,7 +7,7 @@ Status: **RESEARCH PLAN ONLY**. This track records candidates and evaluation gat
 ## 0. Priority labels
 
 - **FIRST-CANDIDATE GROUP — CCE / FBTT-Embedding:** investigate both as the first implementation-backed candidates for embedding-table representation and compression. Keep their purposes distinct.
-- **HIGH PRIORITY / INDEPENDENT TRACK — NVIDIA cuVS:** investigate as a separate vector indexing, quantization, and interoperability adapter track. Do not merge it into H-Net/NCM codec training or treat it as a model inference engine.
+- **HIGH PRIORITY / INDEPENDENT TRACK — NVIDIA cuVS:** investigate as a separate vector indexing, quantization, and interoperability adapter track. Do not merge it into H-Net structural processing or HMDLM denoising, and do not treat it as a model inference engine.
 - **CROSS-CUTTING RESEARCH — dimensionality / early-capability retention:** investigate before widening Native model representations or promoting larger checkpoints.
 
 ## 1. Current DC-M baseline — evidence boundary
@@ -22,13 +24,13 @@ The inspected baseline config `configs/experiment.json` uses embedding_dim=32 an
 
 The configured resident provider in `configs/runtime.json` is `qwen35-memory`; ACTIVE_PATH describes TinyCharGRU as the Native fallback and Qwen as an external provider route. Keep configured provider state separate from the long-term Native architecture.
 
-### H-Net / NCM implementation boundary
+### H-Net / HMDLM implementation boundary
 
-The master plan already has:
-- P1-NCM for a learned hierarchical codec/generator/corruption-policy candidate;
-- P4 parallel research for H-Net Byte/BPE segmentation and H-Net↔NCM interoperability.
+The current master plan now has:
+- P1-HMDLM for joint token/hierarchy masked diffusion with separate hierarchy and token prediction heads;
+- a later P4 H-Net structural segmentation and HMDLM interoperability ablation.
 
-However, the inspected `src/ai/duplex_inference.py` implementation named `NCMInferencePath` is currently a deterministic, difficulty-gated, multi-pass refinement adapter. Its code comments explicitly describe it as NCM-inspired, not a learned NCM model. It is not evidence that the NCM codec/generator from the research plan is trained. H-Net is a research/target track in the master plan, not a demonstrated active path in the inspected Native model source.
+The inspected `IterativeRefinementPlanner` is a deterministic prompt-refinement adapter, not an HMDLM denoiser. HMDLM has no Residual-VQ codebook. H-Net remains a separate dynamic-chunking path; its structural depth is not HMDLM's per-position priority label.
 
 Do not conflate:
 1. a planned/research architecture;
@@ -69,7 +71,7 @@ Compatibility risks:
 
 ### 2.3 Why both are first candidates, but not immediate replacements
 
-The current byte-token vocabulary is small (260 base entries), so compression of the present table alone may not repay additional lookup/decompression overhead. The value proposition changes if H-Net/NCM introduces larger learned code vocabularies, multi-level code tables, modality-specific tables, or long-lived memory embeddings.
+The current byte-token vocabulary is small (260 base entries), so compression of the present table alone may not repay additional lookup/decompression overhead. The value proposition changes if future modality paths introduce larger learned embedding tables, modality-specific tables, or long-lived memory embeddings.
 
 Use two distinct evaluation lanes:
 - **CCE lane:** trainability, dynamic updates, collision behavior, and sparse lookup.
@@ -91,7 +93,7 @@ cuVS provides GPU-accelerated vector quantization/compression and approximate ne
 Paper: *RobustiQ: A Robust ANN Search Method for Billion-scale Similarity Search on GPUs*, ACM ICMR 2019, DOI: https://doi.org/10.1145/3323873.3325018  
 Primary paper: https://users.monash.edu/~yli/assets/pdf/icmr19-sigconf.pdf
 
-RobustiQ is an **index/search structure**, not a learned NCM codec quantizer. Its VBLQ index has three levels:
+RobustiQ is an **index/search structure**, not an HMDLM quantizer or denoising component. Its VBLQ index has three levels:
 1. Global VQ partitions the vector space into K coarse regions.
 2. First LQ subdivides each region using an n1-nearest-neighbor graph over VQ centroids and line-anchor points.
 3. Second LQ subdivides each first-LQ region again, using n2 sampled neighbor nodes and a second set of line anchors.
@@ -99,22 +101,20 @@ RobustiQ is an **index/search structure**, not a learned NCM codec quantizer. It
 The resulting index has up to K × n1 × n2 search regions without storing a full D-dimensional centroid for every subregion. The paper also uses PQ to encode the residual from the final anchor and an asymmetric-distance calculation to reduce lookup-table cost. Its reported VBLQ structure is therefore more than “run LQ twice”: it is a coupled index-construction, residual-encoding and query pipeline.
 
 **DC-M boundary**
-- Keep RobustiQ/VBLQ in this cuVS/vector-indexing track. Do not add it to the P1-NCM quantizer replacement list (BSQ/LGQ/LFQ), and do not replace NCM's multiscale residual-VQ levels with VBLQ.
-- NCM residual-VQ encodes a sequence representation through learned coarse-to-fine residual levels. RobustiQ partitions a vector search space and routes ANN queries through index regions. Their VQ labels do not imply compatible objectives, tensors, training losses or code namespaces.
-- The plausible connection is an optional index over a stable vector family: e.g. memory/evidence embeddings, a large NCM latent-vector collection, or (only if measured necessary) approximate candidate lookup for a very large NCM codebook. Preserve exact nearest-neighbor search as the reference and retain the source vectors/decoder path.
-- Do not assume VBLQ prevents learned codebook collapse. It may improve search-region granularity/occupancy, but that is distinct from active-code ratio, dead-code ratio, perplexity and per-level residual usage.
+- Keep RobustiQ/VBLQ in this cuVS/vector-indexing track. It is not part of P1-HMDLM and does not replace HMDLM's token IDs or hierarchy labels.
+- HMDLM does not introduce a Residual-VQ codebook. The plausible connection is an optional index over a separately versioned vector family such as memory/evidence embeddings, with exact nearest-neighbor search retained as the correctness reference.
+- Do not describe index-region occupancy as HMDLM hierarchy quality. HMDLM label calibration and denoising metrics are separate.
 
 **Prototype and acceptance order**
 1. Implement a small CPU/reference VBLQ index from the paper equations, using synthetic and project-owned vectors; compare against exact search and the existing VLQ reference where available.
 2. Measure whether candidate pruning actually reduces distance work while meeting recall@k and downstream retrieval-quality gates.
 3. Only then evaluate a compatible GPU implementation or adapter. cuVS is CUDA/NVIDIA-centered; current Android/Qualcomm acceleration is not assumed.
-4. For NCM-codebook lookup, first benchmark exact search after the canonical NCM codec exists. Add VBLQ only if codebook size and measured lookup cost justify ANN approximation; never make approximate lookup the only correctness path.
-   - Training-time NCM codebook lookup is not the initial target: codebook vectors can move during optimization, making a prebuilt ANN index stale, while approximate assignments can alter residual targets/gradient behavior. Consider frozen-codec inference only, with exact reranking and periodic index-freshness checks; per-level residual codebooks require separate representation identity.
+4. Do not add HMDLM-specific codebook lookup: HMDLM has no Residual-VQ codebook. Any future ANN use must target a separately defined stable vector collection.
 
 **Implementation difficulty estimate (inference, not a measured DC-M result)**
 - Paper-faithful CPU prototype: **medium** — VQ centroid graph, two LQ assignment stages, λ estimation, residual/PQ encoding and query traversal are well-defined but require careful boundary/degenerate-edge handling.
 - Production GPU implementation: **high** — requires efficient batched graph/anchor construction, fused distance/ADC kernels, memory-layout tuning and recall/latency parity tests.
-- NCM integration: **medium-high**, and conditional — the index itself is separable, but representation/version identity, residual-level semantics, index rebuilds and approximate-vs-exact lookup validation must be defined. If NCM's codebook is small, exact lookup may be simpler and faster.
+- HMDLM integration: **not applicable to codebook lookup**. HMDLM has token and priority-label states rather than a learned residual codebook; evaluate ANN only for separate vector collections.
 - **Dynamic-width lifecycle impact:** Native/embedding width expansion is already an independent DC-M research track. An index built for width D is invalid for width D′, even if the old coordinates are function-preserved. Treat every expansion/projection change as a representation-version transition: retain the old index for the old checkpoint/width, build and validate a new index for the expanded representation, then switch readers only after validation. During transition, route queries only to a matching-width/version index or exact search; do not zero-pad/truncate and assume semantic compatibility. Measure rebuild time, temporary double-memory, migration coverage and old/new retrieval alignment. Frequent width changes raise index lifecycle/migration difficulty to **high**.
 
 The paper reports 2–3× speedup over Faiss with better query accuracy on SIFT1B/DEEP1B under its own GPU setup; these results are not directly transferable to DC-M or Android. The paper/publisher material reviewed here did not expose a verified official RobustiQ source-code repository, so the first prototype should be treated as a paper reimplementation unless a source implementation is independently located.
@@ -122,19 +122,19 @@ The paper reports 2–3× speedup over Faiss with better query accuracy on SIFT1
 ### Intended DC-M role
 
 Treat cuVS as an **optional vector-space indexing / compression backend behind a model-neutral adapter**, not as:
-- an inference engine for H-Net, NCM, GRU, or Qwen;
+- an inference engine for H-Net, HMDLM, GRU, or Qwen;
 - a universal conversion between unrelated latent representations;
-- a replacement for the Native GRU, H-Net, or NCM codec;
+- a replacement for the Native GRU, H-Net, or HMDLM denoiser;
 - a second canonical memory or placement ledger.
 
 The adapter should accept typed vector records and preserve at least:
 - producer/model/checkpoint fingerprint and representation version;
-- representation family (Native hidden/embedding, H-Net chunk/latent, NCM level/code embedding, memory/evidence vector);
+- representation family (Native hidden/embedding, H-Net chunk/latent, HMDLM token/priority-label state, memory/evidence vector);
 - dimensionality, dtype, normalization, distance metric, and modality;
 - granularity/level/chunk boundaries and source/evidence references;
 - lossy-compression metadata, codebook/index version, and reconstruction/refinement path.
 
-H-Net and NCM code IDs are not automatically comparable vectors. Cross-format retrieval requires either:
+H-Net chunk representations and HMDLM token/priority-label states are not automatically comparable vectors. Cross-format retrieval requires either:
 1. separate indexes per representation space with explicit query routing; or
 2. a trained/validated alignment projection using paired representations and a shared metric space.
 
@@ -142,7 +142,7 @@ Never compare raw vectors from different model versions or latent spaces merely 
 
 ### Why this is separate and high priority
 
-This track can provide a common retrieval/lookup surface for several inference and representation formats while allowing each format to keep its own internal state semantics. It therefore belongs beside, not inside, the H-Net/NCM codec track.
+This track can provide a common retrieval/lookup surface for several inference and representation formats while allowing each format to keep its own internal state semantics. It therefore belongs beside, not inside, the H-Net/HMDLM model path.
 
 The first prototype should use a single representation family and a CPU exact-search reference. Then compare:
 - exact search vs cuVS IVF-PQ / other suitable cuVS indexes;
@@ -178,7 +178,7 @@ NeurIPS 2019, *Intrinsic dimension of data representations in deep neural networ
 “Rough” should mean **restricted representational capacity or coarse resolution**, not low-quality labels, corrupted ground truth, or arbitrary noise.
 
 1. **Easy-to-hard curriculum:** begin with simple, high-signal tasks; gradually introduce harder cases. Track whether early task order changes effective rank and transfer.
-2. **Nested Dropout:** randomly truncate nested suffixes of representation dimensions so early dimensions must remain useful when later dimensions are absent. This is especially relevant to ordered latent dimensions and variable-width representations. The existing P1-NCM plan already mentions Nested Dropout; reuse that track rather than creating a duplicate mechanism.
+2. **Nested Dropout:** randomly truncate nested suffixes of representation dimensions so early dimensions must remain useful when later dimensions are absent. This is especially relevant to ordered latent dimensions and variable-width representations. Nested Dropout is not part of HMDLM's objective; keep it out of the HMDLM implementation unless a separate representation experiment establishes a need.
 3. **Low-dimensional readout/bottleneck:** initially constrain the readout or projection to a small subspace; later allow controlled expansion. Compare frozen, softly regularized, and gradually unfrozen subspaces.
 4. **Function-preserving width expansion:** preserve the old model's function when adding dimensions, then separately test whether the new dimensions become active. Function preservation alone does not guarantee that they will learn.
 5. **Controlled corruption/noise:** use fixed, typed corruption schedules as a separate robustness objective. Do not confuse this with adding random noise to token IDs or degrading the target labels.
@@ -224,7 +224,7 @@ Only after a stable vector record contract exists:
 - one representation family;
 - cuVS index/quantization adapter;
 - explicit versioning and index invalidation;
-- then H-Net/NCM cross-space alignment as a separate experiment.
+- then H-Net/HMDLM feature alignment as a separate experiment, only if a real consumer requires it.
 
 ### R5 — Shared-backbone width and multimodal latent sweep (2026-12-08)
 
@@ -241,6 +241,6 @@ Only after a stable vector record contract exists:
 - No replacement of the active embedding layer based only on compression ratio.
 - No widening/promotion unless old-task retention and new-task gain are both measured on independent holdouts.
 - No claim that increased nominal dimensions equal increased effective representational capacity.
-- No mixing H-Net/NCM/Native vectors without explicit representation metadata and validated alignment.
+- No mixing H-Net/HMDLM/Native vectors without explicit representation metadata and validated alignment.
 - cuVS remains a separate optional integration track until end-to-end retrieval quality, memory, latency, and platform compatibility are verified.
 - CCE and FBTT remain candidates until DC-M-specific tests demonstrate a quality/resource advantage over dense embedding lookup.
