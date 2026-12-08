@@ -377,3 +377,55 @@ The detailed current integration and next-step procedure is `docs/2026-11-29_uni
 - DC-M use: test DiffuMamba-H as an alternative HDLM denoiser backbone while keeping HDLM's hierarchy, corruption, reverse process and loss unchanged. Compare Transformer, pure bidirectional Mamba and hybrid Mamba-H.
 - Evidence: paper reports up to 4.3× long-sequence inference throughput for DiffuMamba-H and up to 8.2× for pure DiffuMamba; do not interchange the figures. Hybrid attention retains attention-related sequence costs.
 - Limitation: not a semantic hierarchy, not an NCM residual-VQ tokenizer/generator, and not a drop-in NCM replacement. Official code repository was not confirmed in this audit; no Android/Adreno portability or DC-M reproduction is established.
+
+### S41 — OT-Route
+
+- Paper: OT-Route: Provably Load-Balanced MoE Routing via Optimal Transport, IJCNN 2026. https://doi.org/10.1109/IJCNN69854.2026.11729062
+- Mechanism: entropy-regularized optimal transport / Sinkhorn capacity-constrained token-to-expert assignment.
+- DC-M use: compare as an alternative to current softmax Top-K plus auxiliary load loss; measure Sinkhorn overhead and specialization under capacity constraints.
+
+### S42 — Memory-Aware Routing (MAR)
+
+- Paper: From Pseudo-Balancing to True Specialization: Memory-Aware Routing for Mixture-of-Experts, Findings of ACL 2026. https://aclanthology.org/2026.findings-acl.857/
+- Mechanism: expert-local memory buffers preserve long-term token preferences while maintaining global load balance.
+- DC-M use: candidate to add persistent expert preference to LatentExpertPool; reuse model/checkpoint-owned state rather than adding a parallel general memory manager.
+
+### S43 — STAR
+
+- Paper: STAR: Rethinking MoE Routing as Structure-Aware Subspace Learning, ICML 2026 / PMLR 306. https://proceedings.mlr.press/v306/park26u.html ; arXiv: https://arxiv.org/abs/2606.08814
+- Code: https://github.com/psmiz/STAR
+- Mechanism: learnable routing augmented with an evolving principal subspace tracked by GHA.
+- DC-M use: hidden-state structure-aware gate alternative; evaluate rank/numerical stability and distribution-shift adaptation.
+
+### S44 — CoRM
+
+- Paper: Beyond Magnitude: Contrastive Routing for Modular Mixture-of-Experts, EMNLP 2026. https://aclanthology.org/2026.emnlp-main.745/ ; arXiv: https://arxiv.org/abs/2609.01100
+- Mechanism: expert affinity of a token is contrasted against an EMA shared hidden-state reference using per-expert projections.
+- DC-M use: direct router alternative; do not conflate its EMA reference with routing_context_ids.
+
+### S45 — DataXman
+
+- Paper: DataXman: Selecting and Mixing Pretraining Data via Bilingual Mixture-of-Experts Data Manager, Science China Information Sciences (2026). https://doi.org/10.1360/s11432-025-4980-9
+- Mechanism: bilingual data quality/domain annotation, multi-criteria scoring and domain-diverse pretraining mixture selection.
+- DC-M use: offline data curation/mixing candidate, not an inference-time token router. The promised code/models/data release and their licenses were not verified.
+
+### S46 — MobileMoE
+
+- Paper: MobileMoE: Scaling On-Device Mixture of Experts, arXiv:2605.27358. https://arxiv.org/abs/2605.27358
+- Mechanism: sub-billion active parameter MoE designs with fine-grained/shared experts and on-device profiling on commodity smartphones.
+- DC-M use: mobile MoE architecture/performance reference; reported smartphone speedups are upstream measurements, not DC-M results.
+
+### S47 — Branch-Train-MiX (BTX)
+
+- Paper: Branch-Train-MiX: Mixing Expert LLMs into a Mixture-of-Experts LLM, arXiv:2403.07816. https://arxiv.org/abs/2403.07816
+- Mechanism: branch a seed model into separately trained experts, merge their feed-forward parameters into MoE layers, then fine-tune token-level routing.
+- DC-M use: future specialist-expert training/assembly candidate; compare against jointly trained LatentExpertPool, with training cost and shared-parameter compatibility measured.
+
+### S48 — Multi-View MoE (unresolved identity)
+
+- Exact paper not identified from the label alone. MVLGeo is a vision/cross-view geo-localization architecture, not a general HDLM routing method. Hold pending exact title/URL/authors.
+
+### S49 — ELDR (serving placement boundary)
+
+- Existing candidate: Expert-Locality-Aware Decode Routing for PD-Disaggregated MoE Serving, https://doi.org/10.1145/3828523.3857077
+- Reaffirmed boundary: routes requests among decode workers based on expert locality; it does not choose token experts. Keep out of single-device router comparisons.
