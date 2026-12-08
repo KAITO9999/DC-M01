@@ -226,7 +226,7 @@ Only after a stable vector record contract exists:
 - explicit versioning and index invalidation;
 - then H-Net/NCM cross-space alignment as a separate experiment.
 
-### R5 — Shared-backbone width and multimodal latent sweep
+### R5 — Shared-backbone width and multimodal latent sweep (2026-12-08)
 
 - Evaluate width/depth/head combinations at the planned **20M seed**, intermediate scale and **350M main target**; treat **1B as a hard ceiling**, not a required scale. Report inference-resident parameters separately from training-only encoders/decoders.
 - Use both parameter-matched and compute-matched comparisons. Include the existing dense baseline, the planned width-expansion path, and at least one smaller-width model with additional depth or improved sequence efficiency where practical.
