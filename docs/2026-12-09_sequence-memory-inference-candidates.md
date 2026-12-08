@@ -198,3 +198,77 @@ Searches did not identify a unique paper or implementation matching the exact ac
 - **Complexity caveat:** the hybrid attention layers retain attention-related sequence-length costs; do not attribute pure Mamba's linear-time sequence scaling to DiffuMamba-H as a whole. Measure the actual attention/Mamba ratio and block/cache strategy.
 - **Required comparison:** HDLM Transformer baseline vs HDLM + bidirectional Mamba vs HDLM + DiffuMamba-H, under identical hierarchy, tokenizer/cluster map, data, parameter budget, diffusion schedule, denoising steps and held-out sets. Measure quality, cluster correction, position consistency, NFE, wall-clock throughput, peak memory, attention fraction, and training cost.
 - **Availability/portability:** PMLR proceedings and paper are verified. A clearly attributable official DiffuMamba-H implementation repository was not confirmed in this audit; do not import similarly named unrelated repositories. Upstream results are CUDA/server-scale evidence and do not establish Android/Adreno/Termux support.
+
+## 9. HDLM-first MoE routing and data-mixture candidates (2026-12-09)
+
+**Scope:** HDLM is the planned semantic hierarchy / masked-diffusion model family. The following candidates are assigned to distinct layers; they are not one composite router. The current Native LatentExpertPool is a small opt-in Top-K MLP MoE inside TinyCharGRU, not an active HDLM implementation.
+
+### Existing DC-M code boundary (verified from current source)
+
+- src/ai/native/latent_experts.py: LatentExpertPool applies a learned linear router, softmax and Top-K selection to [batch, sequence, hidden] states; it dispatches to anonymous MLP experts and returns a load auxiliary loss plus load/importance/entropy statistics. Padding positions are excluded.
+- src/ai/native/model.py: TinyCharGRU adds expert outputs residually. routing_context_ids are encoded by the same embedding/GRU and the final context state is added to the per-token router input. The active external Qwen profile is dense and marks MoE ineligible; the native latent MoE is opt-in and currently an experimental TinyCharGRU SFT path.
+- src/ai/native/train_sft.py: the current SFT loss adds auxiliary_loss_coefficient * last_auxiliary_loss; per-batch expert stats are aggregated and written into training/checkpoint records. It does not currently implement expert-specific persistent preference memory, OT assignments, contrastive hidden-state centering or GHA subspace tracking.
+- src/adaptive_core.py:KVStateCache is a bounded generic object cache keyed by logical key + model revision. It is not itself a Transformer K/V tensor cache. The external Qwen llama.cpp session owns its opaque recurrent/KV state separately. Do not assume HDLM denoising can reuse causal KV entries merely because this generic cache exists.
+- Existing AdaptiveExpertRouter / VirtualMoERouter are strategy/adapter selection, not neural expert-weight dispatch. Keep them distinct from LatentExpertPool.
+
+### Candidate roles
+
+#### ELDR — serving/request placement only
+
+- Existing candidate: Expert-Locality-Aware Decode Routing for PD-Disaggregated MoE Serving, DOI https://doi.org/10.1145/3828523.3857077.
+- Routes requests to decode workers using prefill expert-activation signatures and load/locality information. It changes worker placement, not token-to-expert gate probabilities.
+- DC-M fit: future multi-worker / prefill-decode disaggregated serving only. It is not a single-device HDLM router and should not be wired into LatentExpertPool.
+
+#### OT-Route — capacity-constrained token assignment
+
+- Paper: OT-Route: Provably Load-Balanced MoE Routing via Optimal Transport, IJCNN 2026. https://doi.org/10.1109/IJCNN69854.2026.11729062
+- Uses entropy-regularized optimal transport and a differentiable Sinkhorn assignment to enforce expert capacity/load constraints without the usual auxiliary balancing loss.
+- DC-M fit: alternative assignment layer for HDLM's MoE denoiser or an MoE FFN, compared with current softmax Top-K + auxiliary load loss. Check Sinkhorn iteration overhead, batch dependence, token dropping/capacity semantics, and whether forced uniformity harms semantic specialization.
+
+#### Memory-Aware Routing (MAR) — persistent expert preference
+
+- Paper: From Pseudo-Balancing to True Specialization: Memory-Aware Routing for Mixture-of-Experts, Findings of ACL 2026. https://aclanthology.org/2026.findings-acl.857/
+- Adds a memory buffer to each expert to preserve historical token preference and reduce pseudo-balancing / unstable expert specialization while maintaining global load balance.
+- DC-M fit: high conceptual fit to the current anonymous expert pool because no per-expert historical preference is currently retained by the router. Reuse checkpointed expert-owned state and existing training/evaluation lineage; do not add a second general memory manager. Compare preference stability, expert overlap, specialization, load and held-out accuracy.
+
+#### STAR — structure-aware routing subspace
+
+- Paper: STAR: Rethinking MoE Routing as Structure-Aware Subspace Learning, ICML 2026 / PMLR 306. https://proceedings.mlr.press/v306/park26u.html ; arXiv: https://arxiv.org/abs/2606.08814 ; code: https://github.com/psmiz/STAR
+- Augments a learned router with an evolving principal subspace tracked by Generalized Hebbian Algorithm (GHA), so routing can reflect input structure rather than only a shallow linear projection. Optional test-time subspace updates are reported.
+- DC-M fit: candidate router-feature module for HDLM hidden states. Measure update stability, rank sensitivity, numerical drift and distribution-shift robustness; keep test-time updates opt-in and bounded.
+
+#### CoRM — contrastive routing
+
+- Paper: Beyond Magnitude: Contrastive Routing for Modular Mixture-of-Experts, EMNLP 2026. https://aclanthology.org/2026.emnlp-main.745/ ; arXiv: https://arxiv.org/abs/2609.01100
+- Scores experts using each token's affinity relative to an exponential-moving-average shared hidden-state reference, with per-expert projections. The paper reports +0.67–1.69 points Top-1 and +1.38–1.77 points Top-2 average zero-shot accuracy over its tested baselines, with 2.9% added parameters and 2.6% added FLOPs/token.
+- DC-M fit: direct alternative to the current Linear(hidden_dim, num_experts) gate. Do not equate its EMA hidden-state reference with existing routing_context_ids; those are separate inputs/semantics. Test whether CoRM improves specialization beyond STAR and MAR before composing them.
+
+#### Multi-View MoE — identity unresolved
+
+- The label alone does not identify a unique language-model routing method. Search also finds MVLGeo, a vision/cross-view geo-localization model with view-specific experts and contrastive alignment; that is task-specific and must not be assumed to be the intended candidate.
+- Status: hold exact method selection until a paper URL/title/authors are supplied. Do not register MVLGeo as a general-purpose HDLM router without confirmation.
+
+#### DataXman — training-data quality and mixture manager, not model router
+
+- Paper: DataXman: Selecting and Mixing Pretraining Data via Bilingual Mixture-of-Experts Data Manager, Science China Information Sciences (2026), DOI https://doi.org/10.1360/s11432-025-4980-9.
+- Uses bilingual document-quality/domain annotation, 14 criteria and 15 domains, with language-aware causal training and load-balanced MoE routing in its data-manager model. It selects a quality/representativeness/domain-diverse mixture; the paper says code/models/data will be released.
+- DC-M fit: candidate for offline corpus scoring, deduplication/quality annotation and domain-mixture planning before HDLM training. It is not a token-level expert router. Validate criteria on Japanese/code/multimodal sources; do not treat LLM-generated labels or perplexity anomaly explanations as independent truth. No released artifact/license for its promised code/data was verified in this audit.
+
+### Composition and evaluation order
+
+1. Preserve the current Top-K + auxiliary-loss implementation as the baseline; do not make it active by default.
+2. Compare router alternatives independently on the same HDLM hidden states and same expert FFN: baseline, OT-Route, MAR, STAR, CoRM. Match expert count, Top-K/capacity, batch, data, seed and compute.
+3. Measure task quality, expert specialization/overlap, routing consistency across updates, load CV, entropy, dead experts, token throughput, routing latency, memory, and sensitivity to domain/language shift.
+4. Only then test combinations. STAR + CoRM may duplicate structure extraction; OT-Route may counteract MAR's preference stability if balancing pressure is too strong. Keep load balance and specialization as separate metrics.
+5. Keep ELDR outside model gate comparisons; evaluate it only after a real multi-worker PD serving path exists.
+6. Evaluate DataXman separately as a data-mixture policy before training, not as a router component inside HDLM.
+7. HDLM/Mamba integration must expose the same typed hidden-state contract to the router. The denoiser's bidirectional masked states are not automatically interchangeable with causal decode states; preserve the denoising-step and state-version identity.
+
+### HDLM / KV / Mamba compatibility guard
+
+- The current project KVStateCache stores arbitrary deep-copied state objects under a model revision; it does not define a reusable Transformer K/V tensor layout or a denoising cache protocol.
+- HDLM's bidirectional masked denoising changes visible/masked token states across refinement steps. A causal prefix KV cache cannot be reused wholesale when the input representation changes. Cache reuse must be scoped to proven invariant regions/conditioning and keyed by denoising step, mask pattern, model/tokenizer revision and hierarchy identity.
+- Mamba availability supports a bidirectional sequence-mixer experiment for the HDLM denoiser, but bidirectional Mamba state semantics differ from causal recurrent decode state. H-Net compatibility is plausible at the sequence-mixer/interface level, not proven by simply sharing a cache object.
+- First compare HDLM Transformer, HDLM + bidirectional Mamba, and HDLM + DiffuMamba-H with the same hierarchy/loss. Then add routing variants on one stable backbone; do not simultaneously change denoiser, hierarchy and router.
+
+**No model code, active route, checkpoint, training run, dataset split, download permission or network transport is changed by this candidate registration.**
