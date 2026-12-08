@@ -71,6 +71,19 @@ Use a narrow denoiser interface so the HMDLM objective is independent of the mix
 
 Do not add a second resident model by default. Reference/reproduction models remain non-resident candidates until the existing Native quality, resource, state and promotion gates pass. Do not claim that a causal TinyCharGRU or current HNetLite already implements HMDLM.
 
+## Cache and state-reuse constraints
+
+HMDLM is bidirectional masked denoising, not causal autoregressive decoding. A token's visible context can change when another position is unmasked or remasked, so causal prefix K/V or recurrent state cannot be reused wholesale.
+
+- Recompute the denoiser state whenever the input token/hierarchy state or mask pattern changes, unless an exact invariance proof supports partial reuse.
+- Cache only immutable conditioning or proven unchanged regions. A cache key must bind model/checkpoint revision, tokenizer revision, hierarchy labeler/version, denoising timestep, token-mask identity, hierarchy-mask identity, conditioning identity, sequence/chunk layout and dtype/device contract.
+- Invalidate entries on any change to those identities. Approximate similarity is not a correctness key.
+- The existing `KVStateCache` is a bounded generic object cache; it is not a Transformer K/V cache layout or an HMDLM denoising-cache protocol. External Qwen llama.cpp state is unrelated.
+- Bidirectional Mamba state is not interchangeable with causal recurrent decode state. DiffuMamba-H and H-Net cache reuse must be proven under the exact denoising update order.
+- H-Net chunk-boundary reuse is permitted only if boundaries are frozen for the sample or the cache is keyed to the exact boundary version; refreshing boundaries invalidates dependent representations.
+
+Cache reuse is a later optimization after the fixed-step correctness baseline. It must be compared against full recomputation with identical output quality and measured end-to-end cost.
+
 ## Implementation sequence
 
 ### H0 — paper and equation lock
