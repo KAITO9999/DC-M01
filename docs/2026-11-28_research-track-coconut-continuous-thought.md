@@ -1,9 +1,11 @@
+> **2026-12-09 alignment:** HMDLM replaces the former NCM generation plan. Coconut remains an independent latent-thought candidate; it does not replace or implement HMDLM.
+
 # 独立研究予定表：Coconut型 Continuous Latent Thought
 
 - 作成日: 2026-11-28
 - 状態: **PLAN ONLY / candidate track**
 - 対象: DC-M Native TinyCharGRU
-- 位置づけ: P1共通データ・再現性ゲートの後に進める独立研究。P1-NCMの代替・再定義ではない。
+- 位置づけ: P1共通データ・再現性ゲートの後に進める独立研究。HMDLMとは独立したlatent-thought研究である。
 - 今回の範囲: 調査・設計・予定化のみ。コード変更、学習、checkpoint生成・昇格は未実施。
 
 ## 1. 研究の要点とDC-Mへの適用仮説
@@ -31,7 +33,7 @@ Coconutは、通常の自然言語Chain-of-Thoughtを連続潜在状態へ置き
 
 ### C0 — 基線と接続仕様の確定
 - TinyCharGRUのembedding_dim / hidden_dim、GRU state shape、dtype、device、cached生成、checkpoint schemaを記録する。
-- 同一入力に対する通常生成・既存NCM-inspired refinement・通常CoT SFTの基線を保存する。
+- 同一入力に対する通常生成・既存IterativeRefinementPlanner・通常CoT SFTの基線を保存する。
 - attention_io_modeの有無、batch、padding、可変thought数、停止条件、勾配伝播の制約を表にする。
 - Coconut論文・公式コードの該当箇所をDC-Mの単一GRU制約へ写像し、未対応機構を明示する。
 
@@ -66,7 +68,7 @@ Coconutは、通常の自然言語Chain-of-Thoughtを連続潜在状態へ置き
 - 通常の可視CoT
 - Coconut型latent feedback
 - C1の各feedback ablation
-- 現在のNCMInferencePath（これは別のheuristic refinement baseline）
+- 現在のIterativeRefinementPlanner（これは別のheuristic refinement baseline）
 
 評価対象は算術だけに限定せず、複数段の論理、制約充足、途中で方針修正が必要な問題、言語横断課題を含める。正答率、校正、latent step数、token数、p50/p95 latency、peak memory、計算量、seed間分散を記録する。
 
@@ -79,7 +81,7 @@ Coconutは、通常の自然言語Chain-of-Thoughtを連続潜在状態へ置き
 
 ## 4. 非目標・禁止する短絡
 
-- P1-NCMのResidual-VQ codec / hierarchical code generator / discrete corruptionをCoconutで置き換えない。
+- HMDLMのjoint token/hierarchy corruption・hierarchy-first reverse denoisingをCoconut latent feedbackで置き換えない。両者は異なる目的関数として独立評価する。
 - hidden stateの継続をCoconut実装済みと表現しない。
 - 既存Byte/BPE tokenizer IDやactive checkpointを直接変更しない。
 - latent thoughtを実行権限・メモリ書込権限として扱わない。
@@ -100,6 +102,6 @@ P1共通ゲート（provenance/license、family-heldout、manifest/hash、独立
 - Paper: https://arxiv.org/abs/2412.06769
 - Official implementation: https://github.com/facebookresearch/coconut
 - 公式実装はJSON形式のquestion/answer/steps、stagewise training、CoT/no-thoughts対照を用意している。実験環境は複数GPUを想定するため、DC-Mへスクリプトをそのまま移植しない。
-- DC-M側の現行NCM境界: **docs/2026-11-15_ncm-semantic-tokenizer-integration.md** および **docs/2026-11-11_shared-model-duplex-ncm-inference.md**。
+- DC-M側の現行hierarchical-generation boundary: **docs/2026-12-09_hmdlm-integration.md**。既存refinement utility: **src/ai/duplex_inference.py:IterativeRefinementPlanner**。
 
 **状態:** 予定のみ。実装・学習・評価は未実施。
