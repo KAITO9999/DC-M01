@@ -337,7 +337,7 @@ P3〜P5の実装と並行して、docs/2026-11-13_p6-learning-method-review.md�
 
 The detailed candidate architecture is in `docs/2026-11-29_integrated-runtime-reasoning-architecture.md`. Its integration order is constrained by the existing P0–P7 phases:
 
-- **P1 / P1-HMDLM:** compare the NCM codec/generator and RQ-MoE quantizer variants after the P1 data, provenance, holdout and reproducibility gate; the paper-faithful Transformer generator is an isolated external reproduction baseline, not another resident Native model. H-Net + Mamba-3 can receive source/architecture audit and a standalone baseline. Formal H-Net Byte/BPE training/interoperability and H-Net→NCM composition remain under the P4 parallel research gate. Preserve the current single-GRU Native baseline.
+- **P1 / P1-HMDLM:** reproduce the HMDLM joint token/hierarchy masking and two-stage reverse denoising objective after the P1 data, provenance, holdout and reproducibility gate. Start with a small bidirectional Transformer reference, then compare bidirectional Mamba / DiffuMamba-H denoisers under the same objective. H-Net structural chunking remains an independent P4 ablation. Preserve current active checkpoints and keep candidates non-resident until promotion gates pass.
 - **P3 → P4:** low-resolution labelled cache and snapshot similarity recall are designable early, but persistent state reuse waits for full snapshot identity, restore and rollback. Similarity produces a candidate, not automatic restoration.
 - **P4 / P0 trace:** LRT latent refinement, DiffuPlan selective plan revision and CID phase-1 asynchronous read-only tool access are staged separately before composition. Compare LRT against the existing Coconut / LaRA / Latent ECoT latent-reasoning branch as alternatives rather than stacking every refiner. Tool intents remain typed proposals through TaskTree/Host/VerifiedToolTraceStore; no permission bypass.
 - **P0/P0.5/P6:** safe calculation/read-only compute may use approved adapters and workers. Arbitrary code execution requires the P6 OS-enforced isolation and blind-code gates. Delegation/fallback evidence uses the existing verified learning path only under its eligibility rules.
@@ -567,16 +567,16 @@ On the same 30/15 Stage-A subset, one epoch, batch 4 and seed, extended CharToke
 | 全体実行順・依存・採用ゲート | 本書 | 競合時の唯一の全体優先順 |
 | 現在の実行経路・実装状態 | `docs/ACTIVE_PATH.md` とソース/config/test | 説明文は実コード・実設定に追従し、未確認能力をActiveと書かない |
 | 次の短期作業 | `docs/EXECUTION_QUEUE.md` | 日付付きで更新。完了・置換済み項目は履歴へ移し、全体順を複製しない |
-| 研究/機能の詳細設計 | 各track plan。NCMは `docs/2026-11-15_ncm-semantic-tokenizer-integration.md` | 代表仕様を一箇所に置き、他文書はリンクと要約に留める |
+| 研究/機能の詳細設計 | 各track plan。HMDLMは `docs/2026-12-09_hmdlm-integration.md` | 代表仕様を一箇所に置き、他文書はリンクと要約に留める |
 | 実装契約・再利用可能な挙動 | Git管理のsource、schema、test、versioned config | 実行可能な仕様を文章だけに閉じ込めない。public contractとmigration testを同時に保持 |
 | 入力データと由来 | 原本/取得元を保持し、curated train/valid/testとmanifestを分離 | license、source/version、hash、変換処理、family split、隠し評価ラベルを記録 |
 | 学習済み重み・codebook・optimizer/進捗状態 | run単位のcheckpoint/artifact store | Gitへ巨大binaryを混在させず、immutable run IDとmanifest/hashでsource/config/dataに結び付ける。重要candidateは同一端末外のbackupを別途確保 |
 | 中間状態・policy trace・評価結果 | run単位のexperiment trace/artifact | 再生に必要なseed、状態参照、operation、判断、evaluator、resource costを残す。大きなtensorは重複保存せずcontent-addressed referenceを使う |
 | キャッシュ・一時tensor・再生成可能なindex | local cache/temp | 正本にしない。消えてもsource/config/manifestから再生成できるようにする |
 
-### 18.2 NCMに固有の永続化契約
+### 18.2 HMDLMに固有の永続化契約
 
-NCMでは少なくともbase tokenizer identity、multiscale encoder/decoder、各level codebookとlevel定義、generator/GRU/heads、corruption・scale policy、resolved experiment config、dataset split fingerprints、code revision、optimizer/RNG/sampler state、checkpoint lineageを一つのmanifestで結び付ける。codebookだけ、GRU weightsだけ、noise seedだけを単独の有効モデルとして扱わない。
+HMDLMではbase tokenizer identity、denoiser/backbone、hierarchy head、token head、task-specific labeler/version、per-position label contract、joint corruption/reveal schedule、resolved experiment config、dataset split fingerprints、code revision、optimizer/RNG/sampler state、checkpoint lineageを一つのmanifestで結び付ける。tokenizer・labeler・schedule・backboneのいずれかが異なる状態を同一checkpointとして扱わない。
 
 operation traceは、initial state/seed、corruption type・distribution・strength、affected scope/unit size、level transition、iteration、intermediate-state reference、stop/continue/rollback reason、host evaluator outcome、resource costを分けて保持する。予測・観測・評価者だけが持つ正解は混在させない。全iterationの巨大tensorを無条件保存せず、deterministic replayに必要な情報と、評価上意味のある中間checkpointを選択保存する。
 
@@ -587,7 +587,7 @@ operation traceは、initial state/seed、corruption type・distribution・stren
 - 旧データやcheckpointを消す前に、参照元、rollback用途、再生成可能性、backup/hashを調べる。置換判断を文書に残す。
 - 文章の重複は正本へ集約し、他文書はリンクへ縮退する。意味・根拠・未解決点を移さずに短縮しない。
 
-この節の追加は保存契約の定義であり、backup system・NCM artifact store・新しいsource moduleを実装したという意味ではない。
+この節は保存契約の定義であり、backup system・HMDLM artifact store・新しいsource moduleを実装したという意味ではない。
 
 ## 19. モデル主導の同一モデルslot拡張・占有経済 (2026-11-21)
 
@@ -694,7 +694,7 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
 | [Latent ECoT](2026-11-28_research-track-latent-ecot-efficiency.md) | explicit reasoningから段階的latentizationへの移行とaction-oriented効率の再現調査 | upstream license/reproducibility audit、Coconut/LaRA baseline。独立moduleを最初から作らない |
 | [PEARL](2026-11-28_research-track-pearl-predictive-embedding.md) | 検証済み視覚tool trajectoryの予測表現へのinternalization | P2 visual quality、画像tool trajectory corpus、P0/P1 provenance/evaluator |
 | [FlowAgent](2026-11-28_research-track-flowagent-tool-planning.md) | 長期tool taskのstate-conditioned plan prior、引数grounding、replan/stop | P0 protocol/trace、P1 provenance・family split。flow prior前にnon-flow baseline |
-| [NCM selective state reuse](2026-11-15_ncm-semantic-tokenizer-integration.md) §Selective state reuse | dLLM-Cache由来の領域別再利用候補管理とSPA-Cache由来の低次元proxy・選択的部分更新を、単一共有GRU/NCM階層状態へ適応 | P1-NCM codec/generator・fixed corruption baseline。永続cache/restoreはP3 full state bridge後 |
+| [HMDLM denoising-state reuse](2026-11-15_ncm-semantic-tokenizer-integration.md) §Selective state reuse | dLLM-Cache由来のregion reuse候補管理とSPA-Cache由来の低次元proxy・選択的部分更新を、HMDLMのbidirectional denoising stateへ適応 | P1-HMDLM fixed-schedule baseline後。denoising step・mask pattern・model/tokenizer/labeler revision identityを必須化し、永続cache/restoreはP3 full state bridge後 |
 | **ProSeCo — Progressive Self-Correction** | Masked Diffusion Modelにunmaskingと既生成tokenのcorrector学習を追加し、系列全体の反復修正・推論時compute scalingを検証する独立研究候補 | P1共通data/provenance/holdout gate後。通常MDLM・NCMとのmatched comparison。AR backboneやcanonical NCMを置換しない |
 
 ### 21.3 重複を避ける統合判断
@@ -703,10 +703,10 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
 2. **Coconut / LaRA / Latent ECoTは同じlatent-reasoning系の比較群とする。** まずCoconutの最小feedback基線を定義し、LaRAの反復更新をaction proposal課題で比較する。Latent ECoTは段階的latentization・VQ action representationの差分があるかを後から検証する。3方式を同時に積み重ねず、共通adapter・同一GRU・同一holdout・matched computeでablationする。独立した改善が確認できなければ個別moduleは採用しない。
 3. **PEARLはlatent thought生成とは別目的。** 既知・閉世界の画像処理だけを対象にし、tool resultの教師はhost/evaluatorが検証したtrajectoryに限定する。最新Web情報・外部DB・曖昧/低信頼/分布外の処理はinternalizeせず、既存tool経路へfallbackする。
 4. **FlowAgentはplan priorであり実行権限ではない。** latent planをtool APIへ直結しない。既存Action Gateway、typed proposal、allowlist、host approval、trace、verificationを必ず通す。peer slotで並列subtaskを扱う場合のみP0.5のslot/inbox gateを追加依存とする。初期single-slot評価はP0.5の完了を待つ必要はない。
-5. **P1-NCMの正本仕様を維持する。** canonicalなP1-NCMはByte/BPE baseline → multiscale codec candidate → codec freeze → single-shared-GRU hierarchical generator → fixed discrete corruption baseline → model-controlled noise/scale policyの順で評価する。直近に実装したBLT-D/NCM/H-Net diffusion経路は別candidateとして隔離し、このcanonical routeと品質・表現・計算量・checkpoint互換性を比較する。BLT-Dの実装をもってResidual-VQ codec/generator計画やP1-NCM全体を完了扱いしない。
-6. **H-Netの用途を分離する。** BLT-D内のlearned segmentation、P4のByte/BPE segmentation、NCM hierarchyとのinteroperabilityを同一機能とみなさない。独立baseline後にのみcomposition/replacementを比較し、情報損失・downstream quality・compute costの改善が確認できた組合せだけを採用する。
+5. **P1-HMDLMの正本仕様を維持する。** canonical routeはByte/BPE baseline → task-specific priority labeler → joint token/hierarchy corruption → hierarchy-first/token-second reverse sampler → bidirectional denoiser comparisonの順で評価する。BLT-D等の独立byte/diffusion経路は別candidateとして隔離し、HMDLM objectiveと同一視しない。
+6. **H-Netの用途を分離する。** BLT-D内のlearned segmentation、P4のByte/BPE segmentation、HMDLMのposition-priority hierarchyを同一機能とみなさない。独立baseline後にのみcomposition/replacementを比較し、情報損失・downstream quality・compute costの改善が確認できた組合せだけを採用する。
 7. **ライセンス未確定の外部実装はreference-only。** 特にLatent ECoTとFlowAgentは予定書に記載されたroot licenseの不明/未設定を解消するまでコード・重み・データを取り込まない。PEARL/LaRAのMIT/Apache-2.0表記も、上流vendor・dataset・checkpoint・依存素材を個別確認する。
-9. **ProSeCoは独立した修正学習候補として扱う。** ProSeCoはMasked Diffusion Modelのunmasking/correctionを共同学習する方式であり、Medusa型AR speculative decodingやNCM Residual-VQ階層生成と同一視しない。P1共通data/holdout gate後に、canonical NCM・通常MDLMと同一task/compute条件で比較する。初期段階は論文・公式実装の再現監査と独立candidate評価に限定し、Native AR/NCMへの統合・checkpoint昇格は別途matched ablationを通過した場合のみ。
+9. **ProSeCoは独立した修正学習候補として扱う。** ProSeCoはMasked Diffusion Modelのunmasking/correctionを共同学習する方式であり、Medusa型AR speculative decodingやHMDLMのposition-priority masked denoisingと同一視しない。P1共通data/holdout gate後に、HMDLM・通常MDLMと同一task/compute条件で比較する。初期段階は論文・公式実装の再現監査と独立candidate評価に限定し、Native AR/HMDLMへの統合・checkpoint昇格は別途matched ablationを通過した場合のみ。
 8. **Resource Budget Autonomyは既存制御層の統合trackとする。** ResourceGovernor/ResourceAwareExecutionController/ResourceFeedbackController/Learning Signal IR/ComputeAllowance/VOC/Peer-slot/PlacementLedger/ResidentMemoryStoreを再利用し、第二のGovernor・reward ledger・placement DBを作らない。ComputeAllowance（task/session total allowance）とResourceBudgetVector（各物理domainの同時利用可能量）を分離する。system-wide pressureとmodel-attributable occupancyを区別し、通常occupancy costはREWARD_DECAYへ局所接続する。model-facing single-backend selectionは目標契約から外すが、低レイヤーのdevice capability/kernel compatibilityは保持する。
 
 ### 21.4 更新後の全体クリティカルパス
@@ -726,11 +726,11 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
 3. **P1共通gate — data/reproducibility foundationを確定する。**
    - source/license/provenance、problem/template/source-family split、independent holdout、manifest/hash、deterministic run identity、interruption/resume equivalence、candidate restore/rollback、resource preflight。
    - 既存dataset/checkpointを上書きせず、候補はrun単位で隔離する。
-4. **P1 Code / P1-NCM — 比較可能な基線を作る。**
+4. **P1 Code / P1-HMDLM — 比較可能な基線を作る。**
    - Code Stage A baselineとblind generalizationを先に確立し、合格後にB→C→Dへ進む。
-   - NCMはcanonical codec→freeze→generator→fixed corruption→policyの順で段階評価する。
-   - BLT-D/NCM/H-Net diffusion candidateはcanonical P1-NCMとmatched data/computeで比較し、採用/保留/棄却を記録する。いずれもactive checkpointへ自動昇格しない。
-   - **NCM selective state reuse（dLLM-Cache × SPA-Cacheの適応研究）**は、上記generatorとfixed-corruption baselineの成立後に開始する。dLLM-Cache由来のconditioning/generated region分離で「何を再利用候補にするか」を管理し、SPA-Cache由来の低次元proxy・level/layer別予算で「どこを更新するか」を決める。Transformer KV cacheをGRU stateへそのまま移植せず、NCMのhierarchical code・共有GRU stateに合わせて再定義する。既存のstate/cache実装を先に監査し、同じbuffer/cache managerを新設しない。
+   - HMDLMはlabeler→joint corruption→hierarchy head→token head→fixed reverse scheduleの順で段階評価する。
+   - BLT-D/H-Net diffusion candidateはcanonical P1-HMDLMとmatched data/computeで比較し、採用/保留/棄却を記録する。いずれもactive checkpointへ自動昇格しない。
+   - **NCM selective state reuse（dLLM-Cache × SPA-Cacheの適応研究）**は、上記generatorとfixed-corruption baselineの成立後に開始する。dLLM-Cache由来のconditioning/generated region分離で「何を再利用候補にするか」を管理し、SPA-Cache由来の低次元proxy・level/layer別予算で「どこを更新するか」を決める。Transformer KV cacheをGRU stateへそのまま移植せず、HMDLMのbidirectional masked stateとdenoising-step identityに合わせて再定義する。既存のstate/cache実装を先に監査し、同じbuffer/cache managerを新設しない。
    - 初期段階はrequest/run内のephemeral reuseに限定し、state fingerprint・input/conditioning identity・generation/version・invalidation・full-refresh fallbackを必須にする。永続化・cross-session restoreはP3 full state bridge/restore gateを通過してから。
    - 頻度・recency・意味的重要度は保持/配置優先度に使い、reuse validityとは別スコアにする。proxy判定の計算費用も含め、no-cache/full-refresh/region-cache/proxy-selective-refreshをmatched computeで比較する。
 5. **P2 — visual structured learningのmeaningful holdoutを成立させる。**
@@ -787,7 +787,7 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
 2. **P0.5 buildをP0の契約に接続する。** DuplexTaskManagerをpeer-slotと誤認せず、slot identity/lifecycle・minimum idle 2・typed inbox・occupancy・Notebook/Timer/snapshotの不足を実装単位へ分ける。
 3. **SI-0を低負荷で並行実施する。** 0:0表示の実consumer、reward/progress/efficiency/resource cost/budgetの所有者を追跡し、式や台帳を先に変更しない。
 4. **P1共通gateを整える。** 現行の数値文字列80/20 task familyからCode/NCMへ飛ばず、source/license/family split/holdout/manifest/resume/restore/resource preflightを先に確立する。
-5. **P1-NCM比較の正本を確定する。** canonical Residual-VQ codec→freeze→shared-GRU generator→fixed corruptionを基準にする。ローカルで作成したBLT-D/NCM/H-Net diffusion候補はGitHub mainに対応ファイルがまだ見つからないため、同期・差分・architecture compatibilityを確認するまではlocal experimental扱いとする。
+5. **P1-HMDLM比較の正本を確定する。** joint token/hierarchy corruptionとhierarchy-first reverse updateを基準にする。ローカルで作成したBLT-D/H-Net diffusion候補はGitHub mainの対応ファイル・architecture compatibilityを確認するまではlocal experimental扱いとする。
 6. **研究trackはauditから開始する。** Coconut/LaRA/Latent ECoT/PEARL/FlowAgentはlicense・task・baseline auditまでを先行可能とし、データ生成・学習・runtime接続は各依存gate後に行う。
 7. **P6 task-runtime research（PLAN ONLY）:** StarPU 1.5.0 DARTSのAPI/version/build/licensing/Android portabilityを確認し、DC-M task graph・data locality・ResidentMemoryStore/PlacementLedgerとの統合候補を文書化する。DARTSはdata-aware task ordering/eviction候補であり、ResourceBudgetVectorやmodel autonomyを置き換えない。P5後のv1.0 gate前はdefault-path変更・長時間benchmark・runtime切替を行わない。
 8. **Burn段階移行（PLAN ONLY）:** BurnをRust Native MLの長期候補として、既存PyTorch/NumPy/wgpu経路を一括置換せず段階比較する。順序は (a) model/checkpoint/GRU state/数値parity契約の確立、(b) CPU推論の独立prototype、(c) 学習/autodiff/QATの比較、(d) 既存wgpu device/queue共有を含むVulkan経路、(e) attention/MoE/visual等の拡張。各段階で同一weights/data/seedによる品質・再現性・メモリ・速度比較とfallbackを通過した部分だけ昇格する。PyTorchは学習/正解参照として保持し、Burnをdefaultにする前に全対象componentのcheckpoint変換・restore・holdout parityを検証する。
@@ -810,7 +810,7 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
 | Verified trace | VerifiedToolTraceStoreはaccepted + executed + PASS + evidenceを学習適格条件にするが、ACTIVE_PATHではlive model/tool loop未接続・実trace corpus未収集と記録 | 基盤あり、運用未完了 |
 | P0.5 peer-slot | DuplexTaskManagerは同一モデルを使うbounded ThreadPoolExecutor。slot identity/state、baseline pool 2 + minimum idle 2、typed inbox、occupancy/KV制御は確認できない | 未完了 |
 | P1 data | ACTIVE_PATHの現行active datasetは数値文字列の単一task family（80/20）。外部コードcorpusの採用・独立holdout・本格SFTは未完了 | 共通gate未達 |
-| P1-NCM | NCMInferencePathはcoarse/structure/detail/verificationのprompt refinement。Residual-VQ codec、learned hierarchical generator、discrete corruption controllerはmainに存在しない。HNetLiteは別のbyte-sequence実験 | 未完了 |
+| P1-NCM | IterativeRefinementPlannerはgeneric prompt refinement heuristic。HMDLM hierarchy/token heads、joint corruption、reverse samplerはmainに存在しない。HNetLiteは別のbyte-sequence実験 | 未完了 |
 | P2 visual | 小規模synthetic smoke/evaluatorは存在するが、meaningful-scale・広いholdout・cycle consistencyは未達 | 未完了 |
 | P3 state bridge | CPU cached-generation observerとbridge snapshot primitiveは存在するが、全componentのproduction codecとend-to-end full restore/restartは未完了 | 部分実装 |
 | P4 semantic/demo | semantic/evidence/demo primitivesは存在するが、external corpus・SFT・blind holdoutによる性能実証は未完了 | 部分実装 |
@@ -821,7 +821,7 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
 **解釈上の注意:**
 - 404はGitHub mainの指定pathにファイルが存在しないことを示す。別branch・別path・Termuxローカル作業ツリーまで不存在と断定しない。
 - DuplexTaskManagerのworker数制限やCPUThreadBudget slotはpeer-slot identity/lifecycle/inboxを意味しない。
-- NCMInferencePathの存在をlearned NCM codec/generatorの存在と混同しない。
+- IterativeRefinementPlannerの存在をHMDLM model implementationの存在と混同しない。
 - この照合は実装・学習の完了を示すものではなく、以後の優先順を誤らないための状態基準である。
 
 **現在の判定:** 6 trackの統合と全体順序の再決定、およびGitHub mainの主要gate状態照合を完了。P0〜P7や各研究trackの実装・学習・昇格を完了したという意味ではない。
@@ -834,9 +834,9 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
 The detailed track is `docs/2026-11-28_embedding-representation-and-cuvs-track.md`.
 
 - **FIRST-CANDIDATE GROUP:** investigate CCE (Clustered Compositional Embeddings) and FBTT-Embedding as distinct embedding-table compression/training candidates. Neither replaces the current dense embedding layer before DC-M-specific quality and resource tests.
-- **HIGH PRIORITY / INDEPENDENT TRACK:** investigate NVIDIA cuVS as an optional vector quantization/indexing adapter for compatible NVIDIA CUDA hosts. Its purpose is to provide a model-neutral vector lookup surface across separately versioned representation adapters; it is not an H-Net/NCM inference engine and does not make unrelated latent spaces directly comparable.
+- **HIGH PRIORITY / INDEPENDENT TRACK:** investigate NVIDIA cuVS as an optional vector quantization/indexing adapter for compatible NVIDIA CUDA hosts. Its purpose is to provide a model-neutral vector lookup surface across separately versioned representation adapters; it is not an H-Net/HMDLM inference engine and does not make unrelated latent spaces directly comparable.
 - **CROSS-CUTTING:** investigate early-capability retention during width expansion, the 2026 Subspace Trap result, low-dimensional readout formation through easy-to-hard curricula, and Nested Dropout / bottleneck methods. Reuse the existing P1-NCM Nested Dropout investigation rather than creating a duplicate.
-- These additions are research/scheduling only. Active checkpoints, provider selection, Native model code, H-Net/NCM codec paths, and training defaults remain unchanged until their existing promotion gates and the new ablation gates pass.
+- These additions are research/scheduling only. Active checkpoints, provider selection, Native model code, H-Net structural path / HMDLM denoising path, and training defaults remain unchanged until their existing promotion gates and the new ablation gates pass.
 
 ---
 
@@ -844,7 +844,7 @@ The detailed track is `docs/2026-11-28_embedding-representation-and-cuvs-track.m
 
 **Status: SCHEDULE / RESEARCH PLAN ONLY.** This update adds validation gates to the existing P1-NCM, P1 common learning gate, P4 H-Net interoperability and model-quality evaluation. It does not change active code, runtime/provider selection, tokenizer, checkpoint, training defaults or phase dependencies. Detailed NCM criteria are in `docs/2026-11-15_ncm-semantic-tokenizer-integration.md` §2026-11-28 addendum.
 
-### 21.8.1 P1-NCM — add a mandatory pre-freeze codec integrity gate
+### 21.8.1 (SUPERSEDED) former NCM pre-freeze codec integrity gate
 
 Insert the following gate **between multiscale Residual-VQ codec training and codec freeze**. Codec freeze must not occur until this gate passes.
 
@@ -858,7 +858,7 @@ Insert the following gate **between multiscale Residual-VQ codec training and co
 
 This is a gate addition to the canonical route; it does not replace the existing Byte/BPE baseline → codec → freeze → shared-GRU generator → fixed corruption → policy order.
 
-### 21.8.2 P1-NCM / P4 — distinguish adjacent collapse modes
+### 21.8.2 (SUPERSEDED) former NCM / P4 — distinguish adjacent collapse modes
 
 Add separate diagnostics; do not collapse them into one “codebook utilization” metric:
 
@@ -922,9 +922,9 @@ Keep provider/runtime state restoration separate from semantic knowledge retenti
 This addendum is complete as a **schedule/documentation update only** when committed. It does not mean the collapse metrics, training gates, quantization comparisons, retrieval coverage tests or full state-restore tests have been implemented or passed. The current Native dense `nn.Embedding` baseline does not itself have a VQ codebook; the new codebook gate applies to the planned Residual-VQ NCM codec and any later codebook-based representation. Existing NCMInferencePath and HNetLite remain separate from a trained NCM codec/generator.
 
 
-## 22. Unified H-Net × NCM / Burn × StarPU-DARTS execution plan (2026-11-29)
+## 22. Unified H-Net × HMDLM / Burn × StarPU-DARTS execution plan (updated 2026-12-09)
 
-Detailed architecture and stepwise acceptance procedure: `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md`. This section is the current authoritative clarification for these two cross-cutting integrations; it does not alter the P0–P7 dependency chain.
+Historical H-Net/NCM execution notes: `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md` (superseded for hierarchy generation). Current HMDLM architecture and acceptance: `docs/2026-12-09_hmdlm-integration.md`. Burn/StarPU order remains in its independent execution plan.
 
 ### 22.1 H-Net × HMDLM
 
@@ -1115,36 +1115,33 @@ This is a schedule/design update only. It does not mean any gate, model, runtime
 
 **Status:** research/implementation planning only. No model architecture, active runtime, checkpoint, weights, training data, permission, or backend was changed.
 
-### 23.15 DiffuMamba-H as an HDLM denoiser-backbone candidate (2026-12-09)
+### 23.15 DiffuMamba-H as an HMDLM denoiser-backbone candidate (2026-12-09)
 
-**Status: RESEARCH PLAN ONLY.** Register DiffuMamba-H as a sequence-denoiser/backbone candidate for the discrete-diffusion hierarchy track. It is not a new hierarchy, an automatic NCM replacement, or an active runtime/backend change.
+**Status: RESEARCH PLAN ONLY.** Register DiffuMamba-H as a sequence-denoiser/backbone candidate for HMDLM. It is not a new hierarchy or an active runtime/backend change.
 
 - Paper: *DiffuMamba: High-Throughput Diffusion LMs with Mamba Backbone*, ICML 2026 / PMLR 306: https://proceedings.mlr.press/v306/singh26d.html ; arXiv: https://arxiv.org/abs/2511.15927.
 - DiffuMamba-H interleaves bidirectional Mamba and attention layers in a masked-diffusion denoiser. The paper reports up to 4.3× long-sequence inference throughput versus its Transformer diffusion baseline; 8.2× is the separate pure DiffuMamba result. Neither number is a DC-M result.
-- First target is **HDLM + DiffuMamba-H**: preserve HDLM's semantic ancestor mapping, hierarchy-conditioned forward corruption, reverse prediction and training objective while changing only the denoiser backbone. Compare against HDLM + Transformer and HDLM + pure bidirectional Mamba.
-- Do not treat DiffuMamba-H as supplying semantic clusters or hierarchy semantics. Do not conflate it with canonical NCM: NCM's multiscale residual-VQ generator predicts progressively longer code levels and all positions within a level in parallel, whereas DiffuMamba-H is a masked-diffusion denoiser. An NCM-generator/Mamba adaptation is a separate experiment with an explicit same-level parallelism gate.
-- The hybrid attention layers retain attention-dependent sequence costs; pure Mamba's linear scaling must not be transferred to the hybrid variant. Record actual layer ratio, sequence lengths, block/cache behavior and memory traffic.
-- Acceptance: same HDLM hierarchy/tokenizer/data/parameter budget/schedule/denoising steps; compare semantic and token quality, wrong-cluster recovery, cross-position consistency, NFE, wall-clock latency/throughput, peak memory and training cost. Recheck official code availability, license, CUDA dependencies and target-platform operator coverage before importing or porting.
+- First target is **HMDLM + DiffuMamba-H**: preserve HMDLM's task-specific per-position priority labels, joint token/hierarchy corruption, hierarchy-first reverse update, token-conditioned prediction and loss while changing only the denoiser backbone. Compare against HMDLM + bidirectional Transformer and HMDLM + pure bidirectional Mamba.
+- DiffuMamba-H supplies the bidirectional denoising backbone; it does not supply the hierarchy labeler or the two prediction heads. Do not assume causal KV reuse or Android/Adreno portability.
+- The hybrid attention layers retain attention-dependent sequence costs; record layer ratio, sequence lengths, cache behavior and memory traffic.
+- Acceptance: same HMDLM labeler/tokenizer/data/parameter budget/corruption/reveal schedule/denoising steps; compare task quality, per-level calibration, token quality, NFE, wall-clock latency/throughput, peak memory and training cost. Recheck official code availability, license, CUDA dependencies and target-platform operator coverage before importing or porting.
 - Current evidence: upstream paper/proceedings only; official implementation repository not confirmed in this audit. No Android/Adreno feasibility or DC-M speedup is established.
 
-**No implementation, training, checkpoint, active runtime, model weights, tokenizer, data source, or permission was changed.**
+### 23.16 HMDLM-first MoE routing and data-mixture candidates (2026-12-09)
 
-### 23.16 HDLM-first MoE routing and data-mixture candidates (2026-12-09)
+**Status: RESEARCH PLAN ONLY.** HMDLM is the planned position-priority masked-diffusion model; MoE routing and corpus selection are evaluated as separate layers.
 
-**Status: RESEARCH PLAN ONLY.** HDLM is the planned semantic hierarchy candidate; MoE routing and corpus selection are evaluated as separate layers.
-
-- Preserve current LatentExpertPool (softmax Top-K + auxiliary load loss) as the native baseline. It is an opt-in TinyCharGRU SFT extension, not the active Qwen dense model and not an HDLM implementation.
-- Add OT-Route (capacity-constrained Sinkhorn assignment), Memory-Aware Routing / MAR (expert-local preference memory), STAR (GHA structure-aware routing subspace), and CoRM (EMA-reference contrastive routing) as independent HDLM MoE-gate alternatives. Compare them separately before combinations; track specialization and load balance independently.
+- Preserve current LatentExpertPool (softmax Top-K + auxiliary load loss) as the native baseline. It is an opt-in TinyCharGRU SFT extension, not the active Qwen dense model and not an HMDLM implementation.
+- Add OT-Route (capacity-constrained Sinkhorn assignment), Memory-Aware Routing / MAR (expert-local preference memory), STAR (GHA structure-aware routing subspace), and CoRM (EMA-reference contrastive routing) as independent HMDLM denoiser-MoE gate alternatives. Compare them separately before combinations; track specialization and load balance independently.
 - ELDR remains decode-worker/request placement for multi-worker prefill/decode disaggregation, not token-to-expert routing and not a single-device handset optimization.
 - DataXman is an offline bilingual data-quality/domain-mixture manager candidate, not a model inference router. Validate its criteria for Japanese/code DC-M data and verify actual artifact releases/terms before use.
 - Multi-View MoE remains unresolved because the name is non-unique; do not silently substitute task-specific MVLGeo or another vision MoE paper.
-- HDLM + bidirectional Mamba / DiffuMamba-H is the first architecture path. Do not assume the generic KVStateCache is a Transformer KV cache: it stores arbitrary state objects; Qwen's opaque K/V/recurrent state belongs to llama.cpp. HDLM's changing bidirectional masked states need a separate cache-validity protocol. Mamba/H-Net compatibility is a sequence-mixer interface hypothesis, not a proven cache compatibility result.
-- Source references and the unresolved dataset URL are recorded in configs/learning_data_sources.json; details in docs/2026-12-09_sequence-memory-inference-candidates.md.
+- HMDLM + bidirectional Mamba / DiffuMamba-H is the first architecture path. The generic KVStateCache is not a Transformer K/V cache; HMDLM's changing bidirectional masked states need a separate cache-validity protocol. Mamba/H-Net compatibility is a sequence-mixer interface hypothesis, not proven cache compatibility.
+- Source references and unresolved dataset URL are recorded in configs/learning_data_sources.json; details in docs/2026-12-09_sequence-memory-inference-candidates.md.
 
 **No runtime, code, model, checkpoint, data split, acquisition permission or active training route was changed.**
 
-- MobileMoE (arXiv:2605.27358) is a reference for mobile MoE expert granularity/shared experts and smartphone profiling, not a direct HDLM router. Branch-Train-MiX / BTX (arXiv:2403.07816) is a specialist-expert training/assembly method, not an inference router. Both remain reference-only.
-
+- MobileMoE (arXiv:2605.27358) is a reference for mobile MoE expert granularity/shared experts and smartphone profiling, not a direct HMDLM router. Branch-Train-MiX / BTX (arXiv:2403.07816) is a specialist-expert training/assembly method, not an inference router. Both remain reference-only.
 
 ### 23.17 Direct mechanism replacement and OLMo corpus candidates (2026-12-09)
 
