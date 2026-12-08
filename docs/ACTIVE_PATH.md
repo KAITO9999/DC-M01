@@ -3,7 +3,7 @@
 # DC-M01 Active Path / Experimental Boundary
 
 
-> **Latest roadmap alignment (2026-12-08):** current candidate route and supersession decisions are in `docs/2026-11-13_master-implementation-plan.md` §23 and `docs/2026-12-02_unified-learning-and-runtime-roadmap.md`. This operational inventory does not imply those candidates are active: BSQ/LGQ/LFQ, model-controlled r (default 16), NCM/HDLM/HC-DLM/H-CDLM hierarchy comparison, terminal/sufficiency reuse audit, Fast BLT / fixed BLT-S k=16, GraphPlan + LLMCompiler + P-ReAct and the post-reasoning write barrier remain scheduled/research-only. The 20M → 350M → 1B ceiling and unified multimodal target are plans, not current model state. Current active provider/checkpoint and P0/P0.5/P1 status below are not changed by that roadmap.
+> **Latest roadmap alignment (2026-12-09):** current candidate route and supersession decisions are in `docs/2026-11-13_master-implementation-plan.md` §23 and `docs/2026-12-02_unified-learning-and-runtime-roadmap.md`. This operational inventory does not imply those candidates are active: model-controlled r (default 16), HMDLM reproduction and backbone/labeler ablations, terminal/sufficiency reuse audit, Fast BLT / fixed BLT-S k=16, GraphPlan + LLMCompiler + P-ReAct and the post-reasoning write barrier remain scheduled/research-only. The 20M → 350M → 1B ceiling and unified multimodal target are plans, not current model state. Current active provider/checkpoint and P0/P0.5/P1 status below are not changed by that roadmap.
 
 **Identity:** DC-M is the formal AI/system name; DC-M01 is this project/repository identifier. `TinyCharGRU` names the current small GRU implementation and its checkpoint lineage only. Do not present it as the formal DC-M name or as the completed final architecture.
 
@@ -172,13 +172,13 @@ This Qwen state-port sequence is not the current native-model mainline. The 2026
 
 > **終盤目標・未実装境界:** [TERMINAL_GOALS_memory-world-checklist-hyai.md](TERMINAL_GOALS_memory-world-checklist-hyai.md) を参照。チェックリストのモデル内部統合、実効ニューロン仮説、Qwen内部認知state接続は目標であり、現在の外部memory/tool loopが達成済みという意味ではない。
 
-## 2026-11-11 shared-model duplex and NCM inference path
+## 2026-11-11 shared-model duplex and generic iterative-refinement path
 
 - The Qwen profile now configures `parallel_slots=2` and `duplex.enabled=true`. `LlamaServerRunner` starts one model process with two inference slots and uses `--kv-unified-per-slot` to preserve the configured context allowance per slot. This is shared weights with independent request/KV sequences, not two model instances.
 - `DCM01MemoryRuntime` exposes the bounded `reasoning.defer(task,context)` and `reasoning.status(task_id)` tools. A background task uses the same `chat` callable, returns without blocking the foreground tool loop, and can be injected as reference context into a later related turn.
-- `NCMInferencePath` chooses a complexity-bounded coarse / structure / detail / verification route and controls retrieval count/context budget. It is an NCM-inspired inference-time route; it does not claim to reproduce NCM's learned multiscale residual-VQ codebooks.
-- Native `TinyCharGRU` can encode a separate routing-context stream with its existing embedding/GRU weights and condition the existing `LatentExpertPool` router. `generate_cached` now executes the expert path, and `generate_ncm` supplies the multiscale route. No new model weights are introduced.
-- The configured Qwen3.5-0.8B has dense feed-forward layers and immutable `moe_routing_eligible=false`; its metadata was not changed. Duplex/NCM are active in the Qwen host runtime, while dynamic MoE routing is implemented on the native MoE-capable TinyCharGRU path.
+- `IterativeRefinementPlanner` chooses a complexity-bounded coarse / structure / detail / verification route and controls retrieval count/context budget. It is an deterministic heuristic prompt-refinement route; it does not claim to reproduce NCM's learned multiscale residual-VQ codebooks.
+- Native `TinyCharGRU` can encode a separate routing-context stream with its existing embedding/GRU weights and condition the existing `LatentExpertPool` router. `generate_cached` now executes the expert path, and `generate_refined` supplies the multiscale route. No new model weights are introduced.
+- The configured Qwen3.5-0.8B has dense feed-forward layers and immutable `moe_routing_eligible=false`; its metadata was not changed. Duplex and generic iterative refinement are available in the Qwen host runtime, while dynamic MoE routing is implemented on the native MoE-capable TinyCharGRU path.
 - Detailed design, config, tests and runtime caveats: `docs/2026-11-11_shared-model-duplex-ncm-inference.md`. The Qwen mmproj path is currently missing, so full live server startup was not re-tested; the server command and runtime behavior are covered by mocks/integration tests.
 
 - Validation after this addition: `python -m compileall -q src tests` passed; Ruff passed on all changed Python source/tests; the full suite passed 1017 tests with 7 skipped. Existing Android linker and Python 3.14 fork warnings were non-fatal.
@@ -351,7 +351,7 @@ The selected research-to-implementation path, paper comparison, architecture bou
 - Approved manual token candidates are now integrated into BPE and Unigram construction as longest-match additions / forced unigram candidates, only when present in the training split. The existing candidate approval store remains authoritative.
 - Added Stage-A BPE and Unigram comparison configs at 512 vocabulary entries. They are candidate configurations only; no model training was launched and no active checkpoint or training split was changed.
 - Added semantic-learning candidate generation with three separate tasks: whole-text meaning prediction from a strict prefix, observed-semantic extraction with exact source spans, and prediction revision after the full source arrives. Records remain `candidate_only`; no automatic ingestion into active SFT occurs.
-- The current semantic generator is a data-contract primitive, not a trained dual-head model. The current NCM inference path remains prompt-refinement-based; learned multiscale residual-VQ and variable-depth hierarchy integration remain future gates.
+- The current semantic generator is a data-contract primitive, not a trained dual-head model. The current NCM inference path remains prompt-refinement-based; HMDLM's hierarchy head, token head, joint corruption and reverse sampler are not implemented.
 - Validation at this implementation slice: `python -m compileall` passed; `python -m unittest discover -s tests -q` passed 1,474 tests with 7 skipped. Termux Ruff is unavailable. No trainer process was active; no model training was launched, and active checkpoints retained their prior timestamps.
 
 - Pre-training audit: `docs/2026-11-15_training-pipeline-audit.md` (training gaps, verification and approval gates).
@@ -401,11 +401,11 @@ H-Net's learned hierarchical chunking is a sequence representation/computation m
 
 The preferred cross-system contract is therefore: canonical typed internal state -> bounded task-specific projection -> optional learned hierarchical sequence encoding at the model boundary. Keep the human/dashboard view as a projection of the same canonical state, not as a separate source of truth. This contract is a design boundary; broader migration is still gated on paired tests and per-hub impact review.
 
-## 2026-11-21 NCM implementation boundary and P1 integration plan
+## 2026-12-09 HMDLM replacement boundary
 
-- The current native inference adapter is `NCMInferencePath` in `src/ai/duplex_inference.py`; `src/ai/native/model.py:TinyCharGRU.generate_ncm()` invokes it. It selects coarse / structure / detail / verification prompt-refinement stages. It is not the learned multiscale residual-VQ tokenizer/generator.
-- `src/ai/native/semantic_learning.py` creates candidate records for whole-text prediction, observed semantics and prediction revision. This does not connect an NCM training objective to the active `train_sft.py` loss.
-- `src/ai/native/hnet_lite.py` with `scripts/train_hnet_lite.py` is a separate H-Net-inspired byte-sequence experiment; it is not the NCM codec or generator.
-- The inspected source tree contains no NCM residual codebook/codec, learned hierarchical generator, discrete corruption-policy controller or model-selected initial corrupted-state path. No NCM training run is recorded by this update.
-- The master plan now places initial NCM codec/generator learning in the P1-NCM candidate branch. H-Net Byte/BPE interoperability remains a later P4 parallel research item after separate baselines.
-- Existing tokenizers, active checkpoints, source datasets and provider selection are unchanged. Detailed design and proposed future source boundaries: `docs/2026-11-15_ncm-semantic-tokenizer-integration.md`; run artifact contract: `learning/README.md`.
+- The active hierarchical-generation plan is P1-HMDLM, specified in docs/2026-12-09_hmdlm-integration.md. It replaces the former NCM Residual-VQ codec/generator and the HDLM-family comparison sweep.
+- IterativeRefinementPlanner in src/ai/duplex_inference.py is only a deterministic prompt-refinement heuristic. It is not an HMDLM denoiser.
+- src/ai/native/semantic_learning.py still creates candidate records for whole-text prediction, observed semantics and prediction revision; these records are not an HMDLM training objective.
+- src/ai/native/hnet_lite.py with scripts/train_hnet_lite.py remains a separate H-Net-inspired dynamic-chunking experiment. H-Net structural depth is not HMDLM's per-position priority label.
+- The inspected source tree contains no HMDLM hierarchy head, token head, joint corruption, two-stage reverse sampler, trainer or checkpoint. No HMDLM training run is recorded.
+- Existing tokenizers, active checkpoints, source datasets and provider selection are unchanged. HMDLM implementation gates: docs/2026-12-09_hmdlm-integration.md.
