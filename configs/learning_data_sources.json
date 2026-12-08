@@ -193,7 +193,6 @@
       "dc_m_fit": "Best rights-traceable Japanese literary raw-text candidate in this review. Broadens sentence rhythm, dialogue, narration and literary vocabulary; it is not a modern light-novel corpus.",
       "adapter_required": "TEI-aware extraction with ruby/gaiji handling, metadata and rights propagation; raw-text streaming/chunking for pretraining, plus separate narrative task generation.",
       "hnet_fit": "High: long text sequences, paragraph/sentence boundaries, dialogue/narration transitions and hierarchical compression/reconstruction.",
-      "ncm_fit": "High: predict missing narrative concepts, entities, events, causal links and coarse-to-fine passage continuations; do not treat one tokenization as canonical.",
       "risk_notes": [
         "The corpus contains mostly public-domain works but also CC BY works; filter and preserve attribution per work.",
         "Transcription/encoding may contain errors; compare against source editions for evaluation-grade examples.",
@@ -222,7 +221,6 @@
       "dc_m_fit": "Japanese mathematical language and worked-example coverage complementary to English GSM8K.",
       "adapter_required": "Read Arrow records, normalize question/solution fields, independently recompute final answers and retain provenance.",
       "hnet_fit": "High: mathematical statement parsing, multi-sentence solution hierarchy and proof-step chunking.",
-      "ncm_fit": "High: missing-step and next-concept prediction, equation transformation and solution completion.",
       "risk_notes": [
         "Teacher-generated reasoning is not fully human verified.",
         "The card reports source corpora including FineWeb-2 Edu Japanese and LLM-jp Corpus v4; verify their underlying terms before ingestion.",
@@ -251,7 +249,6 @@
       "dc_m_fit": "Useful for abstraction, rule inference, visual symbol manipulation and minimal-example generalization.",
       "adapter_required": "Encode grids as typed 2D symbol arrays and target exact output arrays; evaluate exact grid equality and pixel accuracy separately.",
       "hnet_fit": "High: grid rows/regions and repeated structures provide hierarchical segmentation and compression targets.",
-      "ncm_fit": "High: infer latent transformation concepts and generate missing output cells/regions in coarse-to-fine stages.",
       "risk_notes": [
         "Benchmark memorization invalidates the intended generalization test; hold out task families and keep the official evaluation untouched.",
         "This is symbolic grid data, not natural-image or 3D visual training."
@@ -279,7 +276,6 @@
       "dc_m_fit": "Strong low-resolution 2D starter with explicit captions, transparency and repeated object categories.",
       "adapter_required": "Image decoder and vision encoder are required; preserve RGBA/alpha and native pixel grid. Do not flatten images into text-only SFT.",
       "hnet_fit": "High after a vision frontend exists: local patch/chunk boundaries, repeated pixel motifs and reconstruction.",
-      "ncm_fit": "High after a vision frontend exists: multi-scale shape/color concept completion and masked-patch generation.",
       "risk_notes": [
         "Images are synthetic AI-generated outputs; the publisher's CC0 applies only to rights it can waive and does not grant Krea model rights.",
         "Captions are approximate prompts and were not systematically verified against images.",
@@ -308,7 +304,6 @@
       "dc_m_fit": "Low-cost symbolic foundation for object attributes, counting, comparison, spatial relations and compositional logic before image processing.",
       "adapter_required": "Parse scene graphs and functional programs into typed symbolic state; this candidate does not provide image pixels.",
       "hnet_fit": "High: hierarchical scene/object/relation structures and program sequences.",
-      "ncm_fit": "High: missing relation/object prediction and compositional program completion.",
       "risk_notes": [
         "No-images package cannot teach pixel-level vision or appearance recognition.",
         "Keep question templates and generated variants grouped to avoid template leakage."
@@ -336,7 +331,6 @@
       "dc_m_fit": "High-value bridge between 2D images and 3D state: object position, orientation, velocity, camera pose and occlusion across time.",
       "adapter_required": "Decode selected video shards and align RGB/depth/masks/pose by frame; measure actual shard size before choosing a subset.",
       "hnet_fit": "High: temporal chunking, motion boundaries and persistent object identity across frame sequences.",
-      "ncm_fit": "High: next-state concept prediction, occlusion completion and multi-scale temporal generation.",
       "risk_notes": [
         "Exact data license and per-asset rights must be verified before acquisition.",
         "Do not assume the entire corpus fits a small storage budget; no reliable total size was confirmed.",
@@ -365,7 +359,6 @@
       "dc_m_fit": "Useful for 3D shape priors and generating paired 2D/2.5D/photorealistic views with known camera and geometry state.",
       "adapter_required": "Filter object-level license metadata before download; mesh validation, normalization and controlled multi-view rendering required.",
       "hnet_fit": "High: geometry hierarchy, mesh patches, view sequences and compression/reconstruction.",
-      "ncm_fit": "High: coarse-to-fine shape concept completion and next-view/next-part prediction.",
       "risk_notes": [
         "Do not download the full collection; it is multi-terabyte.",
         "Do not treat collection-level ODC-By as a blanket CC0 license; retain each object's individual license and attribution.",
@@ -394,7 +387,6 @@
       "dc_m_fit": "Broad real-world visual grounding and object/scene relationships; complementary to synthetic pixel art and controlled 3D renders.",
       "adapter_required": "Vision encoder, image downloader and annotation adapter required. Filter every image's license before use; annotations and pixels have separate rights.",
       "hnet_fit": "High after vision integration: object regions, relation sequences and localized narrative chunking.",
-      "ncm_fit": "High after vision integration: missing-object/relation prediction and multi-scale visual completion.",
       "risk_notes": [
         "The official page explicitly says image rights are not warranted and should be verified per image.",
         "The full dataset is far too large for an initial small-model curriculum; use a small, carefully filtered subset.",
@@ -423,7 +415,6 @@
       "dc_m_fit": "Potential later Japanese audio capability, but not a current text-only training source.",
       "adapter_required": "Audio frontend, waveform/feature pipeline and ASR alignment adapter required; keep audio and transcript objectives distinct.",
       "hnet_fit": "Potentially high for temporal audio chunking and phoneme/word boundary hierarchies after audio frontend integration.",
-      "ncm_fit": "Potentially high for masked acoustic concept prediction and speech continuation after audio frontend integration.",
       "risk_notes": [
         "License is mixed by component; do not treat the repository as having one blanket license.",
         "Some text derives from Wikipedia and TANAKA Corpus; preserve each component's attribution/share-alike conditions.",
@@ -452,7 +443,6 @@
       "dc_m_fit": "Very efficient controlled visual foundation for disentangling shape, scale, rotation and position before more complex pixel art.",
       "adapter_required": "Image encoder plus typed latent-factor targets; preserve grayscale values and original latent labels.",
       "hnet_fit": "High after vision integration: local image patches and factor-aligned hierarchical compression/reconstruction.",
-      "ncm_fit": "High after vision integration: predict missing latent factors and generate factor-controlled image concepts.",
       "risk_notes": [
         "The dataset contains only simple white square/ellipse/heart sprites and is not a natural-image or artistic-style corpus.",
         "The TFDS catalog page does not expose a clear license statement; do not acquire or train until upstream terms are verified."
@@ -485,7 +475,6 @@
       "dc_m_fit": "Useful for evidence-grounded long-context retrieval, multi-document synthesis and citation discipline, once DC-M has a stable context/memory input contract.",
       "adapter_required": "Inspect Drive/Hugging Face layouts and source schemas; build a dataset-specific loader for documents, questions, answers and citations. Do not assume compatibility with the current prompt/completion JSONL importer.",
       "hnet_fit": "High after long-sequence interfaces are connected: chunk/segment structure, document boundaries and reconstruction/alignment targets.",
-      "ncm_fit": "Potentially high for multi-document concept integration and missing-evidence prediction, but use as a downstream task objective rather than raw next-token pretraining.",
       "risk_notes": [
         "Official repository distinguishes synthesized training directories from LongBench/multi-hop evaluation folders; do not train on evaluation sets.",
         "The README's MIT statement is not proof that all distributed dataset files, underlying source documents or model-generated artifacts share that license.",
@@ -520,7 +509,6 @@
       "dc_m_fit": "Directly relevant to an independently trained verifier that distinguishes faithful from unfaithful reasoning traces. Initially use as verifier training/evaluation material, not as a source of gold reasoning traces for the generator.",
       "adapter_required": "Read CSV/Parquet fields and construct verifier examples using only information available at verification time. Exclude judge_label_reasoning from Extended verifier inputs to prevent target/rationale leakage; retain it only for separate evaluator audit.",
       "hnet_fit": "Potential later use for hierarchical segmentation of CoT/span evidence, after the verifier task and span contract are defined.",
-      "ncm_fit": "Potential later use for predicting missing/contradicted reasoning steps and epistemic labels, but not as proof that generated latent reasoning is faithful.",
       "risk_notes": [
         "Faithfulness labels are task- and construction-dependent; do not assume they measure all forms of reasoning correctness.",
         "The Extended set's judge_label_reasoning is generated by LLM judges and can leak the target label or judging rationale if exposed as an input feature.",
@@ -557,7 +545,6 @@
       "dc_m_fit": "A compact visual classification baseline for checking image input, patch encoding and visual-to-label supervision. It does not measure natural-image understanding or multimodal reasoning.",
       "adapter_required": "Parse IDX gzip records and labels. Current native visual input expects RGB tensors, so explicitly adapt grayscale to the current input contract or add a grayscale-specific adapter. The current reconstruction head is not a classifier; add a task-specific label readout or a controlled label-token objective in a separate experiment.",
       "hnet_fit": "Useful for controlled patch/chunk boundary and image reconstruction tests once the visual pipeline is connected.",
-      "ncm_fit": "Useful for simple class/attribute concept prediction and masked-patch experiments after a visual tokenizer/encoder is available.",
       "risk_notes": [
         "Small grayscale clothing images are a benchmark, not a substitute for richer visual grounding datasets.",
         "Current DC-M visual path is a patch reconstruction experiment and is not yet evidence of semantic image understanding.",
@@ -594,7 +581,6 @@
       "dc_m_fit": "Deferred advanced candidate for teaching explicit structural plans (PLAN/RETR/INFR/EVAL/SUMM/BTRK/RFLX/BRCH) from answer-rich examples, only after DC-M can independently evaluate evidence, detect rationalization and compare predicted vs observed outcomes.",
       "adapter_required": "Use a dedicated loader for conversations, structural_skeleton and functional_tags. Keep response-conditioned skeleton generation separate from trace reconstruction conditioned on (Q,A,skeleton); do not flatten fields into ordinary prompt/completion SFT.",
       "hnet_fit": "Potential later use for hierarchical planning/trace chunking and structure-to-detail reconstruction after self-formation and trace evaluation are mature.",
-      "ncm_fit": "Potential later use for coarse-to-fine structural concept prediction, but only with independent evidence-aware checks.",
       "risk_notes": [
         "Reverse CoT is generated after the final answer is already available; it is not a record of the teacher model's original causal reasoning.",
         "The dataset card itself warns that examples are synthetic and do not directly evidence true internal reasoning; SSR mitigates but does not eliminate post-hoc rationalization.",
@@ -707,7 +693,7 @@
       "Do not concatenate entire corpora into one undifferentiated stream. Sample by task_family and modality in bounded batches.",
       "Keep a replay mixture from earlier mastered stages while introducing one harder family at a time; measure forgetting on held-out source families.",
       "Separate raw next-token/pretraining, denoising/reconstruction, concept prediction, instruction SFT, and executable task objectives; do not force all sources into prompt/completion SFT.",
-      "For H-Net, prioritize sequence/chunk boundary discovery, hierarchical compression, and reconstruction targets. For NCM, prioritize masked/missing-concept prediction, multi-level concept completion, and coarse-to-fine generation targets.",
+      "For HMDLM, prioritize task-specific per-position priority labels, joint token/hierarchy masking and hierarchy-first reverse denoising for eligible text/code/structured sequences. Keep H-Net chunk-boundary/reconstruction objectives separate.",
       "Do not train a modality until its encoder/decoder and adapter are actually connected. Text-only TinyCharGRU cannot consume image, video, 3D or audio payloads."
     ],
     "phases": [
