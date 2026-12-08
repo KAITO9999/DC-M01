@@ -1,5 +1,14 @@
 # DC-M01 execution queue
 
+## 2026-12-09 HMDLM replacement decision (CURRENT)
+
+- HMDLM is the sole planned hierarchical masked-diffusion implementation. It directly replaces the former P1-NCM Residual-VQ codec/generator and retires the former HDLM / HC-DLM / H-CDLM comparison sweep.
+- Current implementation specification: docs/2026-12-09_hmdlm-integration.md. Current global phase order remains in docs/2026-11-13_master-implementation-plan.md.
+- H-Net remains a separate structural chunking candidate; H-Net/HMDLM composition is gated behind a stable plain-HMDLM baseline. GraphPlan owns hard dependencies; HMDLM only supplies soft token-position reveal priorities.
+- The historical P1-NCM and HDLM-family entries below are retained as dated records, not executable/current tasks. Do not run their Residual-VQ, codebook, codec-freeze, or competing hierarchy experiments.
+- NCMInferencePath has been renamed IterativeRefinementPlanner because it was only a deterministic prompt-refinement heuristic, not an NCM model. This utility is separate from HMDLM.
+
+
 ## 2026-11-29 Burn-first execution order (PLAN ONLY; supersedes earlier Burn/StarPU ordering)
 
 **Decision:** construct the Burn execution path first; no Burn-vs-StarPU comparison is scheduled. Burn is the planned Rust tensor/kernel executor. StarPU/DARTS is deferred as an optional coarse task/data scheduler and is not a prerequisite.
@@ -21,11 +30,11 @@ Detailed sequence: `docs/2026-11-29_burn-first-native-execution-plan.md`. This i
 **Current next action:** complete the P0 protocol-capable candidate/trace gate. Current checkpoints remain unchanged; create a separate candidate lineage with the required structured-output vocabulary, strict schema validation, fail-closed tests and pending approval trace. Autonomous execution stays disabled. After P0 acceptance, proceed to P0.5 peer-slot foundation, then P1 common data/reproducibility gate.
 
 **Do not advance these candidates ahead of their gates:**
-- H-Net × NCM unified codec/generator and residual-safe composition: P1-NCM independent baselines first; formal H-Net Byte/BPE interoperability and composition remain P4.
+- H-Net × HMDLM structural integration: plain HMDLM baseline first; H-Net Byte/BPE and chunk-boundary integration remain a later independent ablation.
 - Burn: follow B0-B6 in `docs/2026-11-29_burn-first-native-execution-plan.md`; B0-B2 are allowed before P5→v1.0 because they build an isolated CPU path without switching defaults. GRU stateful integration and device/default-path promotion remain dependency-gated.
 - StarPU/DARTS: deferred optional scheduler/data layer. No Burn-vs-StarPU comparison is planned; do not block Burn on StarPU. Consider it only if a later measured coarse scheduling/data-locality bottleneck justifies it.
 
-Detailed design and acceptance steps: `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md`.
+HMDLM implementation and acceptance steps: `docs/2026-12-09_hmdlm-integration.md`; older H-Net/NCM execution notes are historical.
 This queue pointer is documentation only; it does not authorize code, training, checkpoint promotion, runtime switching or arbitrary code execution.
 
 ## Active (integrated 2026-11-28)
@@ -35,8 +44,8 @@ This queue pointer is documentation only; it does not authorize code, training, 
 3. **P1 common data gate (not complete):** current active data is a single numeric-string task family (80/20); establish source/license/provenance, family-disjoint train/valid/test, independent holdout, manifest/hash, deterministic run identity, resume equivalence, candidate restore/rollback and resource preflight before long training.
 4. **SI-0 source-of-truth audit (parallel, low-load):** identify the actual reward:penalty 0:0 consumer and ownership of reward, progress, efficiency, resource cost and compute allowance. Reuse existing ledgers/controllers; do not change formulas before reproducing the path.
 5. **SI-1/SI-2 foundations:** after SI-0, define host-owned VOC/ComputeAllowance separately from reward and add failure taxonomy to existing verified traces. Do not create another trace store or task lifecycle.
-6. **P1 Code + hierarchical-generation baselines:** after the common gate, establish Code Stage-A and compare canonical NCM Residual-VQ/Native shared-GRU against small MDLM, HC-DLM and HDLM candidates; include H-CDLM when reproducible assets are available. The BLT-D/NCM/H-Net diffusion files from the recent local work were not found at their expected paths on GitHub main; keep them local-experimental until synced and audited. No candidate is automatically active.
-   - **ProSeCo (PLAN ONLY):** after P1 common data/provenance/holdout gates, reproduce it as a separate masked-DLM self-correction candidate. Compare standard MDLM vs ProSeCo first; compare against NCM on matched tasks/compute without conflating NCM's coarse-to-fine residual-code generation with ProSeCo's token correction. No AR/NCM integration, checkpoint promotion or active-path change is authorized.
+6. **P1 Code + HMDLM baseline:** after the common gate, establish Code Stage-A and reproduce HMDLM with joint token/hierarchy corruption, hierarchy-first then token prediction, and a paper-aligned bidirectional denoiser. Compare against ordinary MDLM and Byte/BPE token-level SFT under matched budgets. No candidate is automatically active.
+   - **ProSeCo (PLAN ONLY):** after P1 common data/provenance/holdout gates, reproduce it as a separate masked-DLM self-correction candidate. Compare standard MDLM vs ProSeCo first; compare with HMDLM only as a separate denoising/correction ablation after the HMDLM baseline is stable. No checkpoint promotion or active-path change is authorized.
 7. **P2 visual holdout + research audits:** complete meaningful SceneGraph/structure-render evaluation. PEA0/LE0/FA0 and Coconut/LaRA contract audits may run in parallel, but corpus creation and training remain dependency-gated.
 8. **Cross-track experiments:** Coconut basic latent feedback → LaRA action-oriented iterative feedback comparison → Latent ECoT staged curriculum only if it adds measurable value; PEARL after verified visual tool trajectories; FlowAgent flow prior only after non-flow tool-planning baselines.
 9. **P3 → P4 → P5:** close Native state bridge/full restore, then semantic/evidence/demo learning, then Dense/Effective Neuron/MoE matched ablations.
@@ -59,12 +68,13 @@ The cross-cutting design is recorded in `docs/2026-11-29_integrated-runtime-reas
 - Reuse the current owner contracts: Effective Neuron logical state, ResourceBudget/ResourceGovernor, PlacementLedger/ResidentMemoryStore, TaskTree, MemoryWorkbench and VerifiedToolTraceStore.
 - Confirm upstream version, implementation, license, target devices and state/API compatibility before porting. No duplicate cache manager, scheduler, governor, workflow lifecycle or evidence store.
 
-### INT-1 — H-Net / Mamba-3 / NCM / RQ-MoE comparisons
-- Preserve the paper-faithful NCM Transformer generator and current Native single-shared-GRU candidate as distinct baselines.
-- Compare the NCM codec/generator and RQ-MoE quantizer variants after the P1 common data gate; keep paper-faithful Transformer NCM as an isolated external/non-resident reference only. H-Net + Mamba-3 source/architecture audit and standalone reference comparison may proceed separately, while full H-Net Byte/BPE training, NCM interoperability and H-Net→NCM composition remain under the master P4 gate.
-- Compare a separate Mamba-3 NCM-generator adaptation by staged ablation without labelling it paper-faithful NCM.
-- Preserve NCM level-wise coarse-to-fine generation and same-level parallel positions; a recurrent Mamba path is not "NCM-equivalent" unless its parallel semantics and matched-quality benefit are verified.
-- Training waits for P1 common provenance, holdout, deterministic replay and resource gates.
+### INT-1 — H-Net / Mamba-3 / HMDLM comparisons
+
+- HMDLM is the sole planned hierarchical masked-diffusion objective; no Residual-VQ codec or competing HDLM-family hierarchy is part of the current route.
+- Reproduce a small bidirectional Transformer HMDLM reference first. Compare bidirectional Mamba / DiffuMamba-H as denoiser replacements under the same hierarchy labels, loss and reveal schedule.
+- H-Net remains an independent structural chunking mechanism. Test H-Net/HMDLM composition only after the plain HMDLM baseline; preserve separate Structural Level and Priority Level semantics.
+- GraphPlan owns hard task dependencies and execution readiness. HMDLM reveal scheduling is probabilistic and cannot authorize execution.
+- Training waits for P1 common provenance, holdout, deterministic replay and resource gates. See docs/2026-12-09_hmdlm-integration.md.
 
 ### INT-2 — low-resolution cache / labelled snapshot similarity
 - Add only a derived low-resolution candidate index over labelled snapshots. Keep canonical snapshots and typed evidence separate.
