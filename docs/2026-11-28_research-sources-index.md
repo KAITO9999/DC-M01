@@ -444,3 +444,13 @@ The detailed current integration and next-step procedure is `docs/2026-11-29_uni
 - Role: 7.38 GB pre-tokenized .npy token-ID corpus; card reports 4.7B total tokens / 3.689B training tokens and tokenizer allenai/gpt-neox-olmo-dolma-v1_5.
 - Declared license: Apache-2.0 Hub metadata tag; no separate LICENSE file was visible in the repository file listing. Card traces data to AI2 Dolma 1 / C4 and specifically a Wikipedia subset from allenai/OLMoE-mix-0924, whose card declares ODC-By and upstream source terms.
 - DC-M use: candidate-only small-scale token-loader/reproduction source. Apache tag is not treated as overriding upstream data rights. Resolve source-scope discrepancy, source/document mapping, immutable commit, shard hashes and tokenizer revision before acquisition.
+
+### S52 — HMDLM (Hierarchical Masked Diffusion Language Models)
+
+- Paper: Parul Gupta et al., *Hierarchical Masked Diffusion Language Models*, arXiv:2610.29255 (2026-10-21). https://arxiv.org/abs/2610.29255
+- Mechanism: jointly corrupt token identities and per-position hierarchy labels; reverse denoising first predicts/updates hierarchy labels, then predicts tokens conditioned on the updated hierarchy. Level-specific reveal schedules provide soft position priorities.
+- Hierarchy meaning: task-dependent priority labels attached to sequence positions. Not a semantic-cluster vocabulary, Residual-VQ code depth, H-Net chunk depth or hard dependency DAG.
+- DC-M decision (2026-12-09): sole planned hierarchical masked-diffusion implementation, replacing the former P1-NCM Residual-VQ plan and retiring the former HDLM / HC-DLM / H-CDLM comparison sweep.
+- Limitations: task-specific hierarchy construction; soft reveal priority does not guarantee prerequisites; two-stage reverse update adds compute; no multi-billion-scale or universal adaptive-stop result established by the paper.
+- Implementation status: no verifiable official HMDLM code repository was identified in the project research pass. Treat DC-M work as paper-based reproduction until code availability is independently verified.
+- Integration specification: `docs/2026-12-09_hmdlm-integration.md`.
