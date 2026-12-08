@@ -429,3 +429,18 @@ The detailed current integration and next-step procedure is `docs/2026-11-29_uni
 
 - Existing candidate: Expert-Locality-Aware Decode Routing for PD-Disaggregated MoE Serving, https://doi.org/10.1145/3828523.3857077
 - Reaffirmed boundary: routes requests among decode workers based on expert locality; it does not choose token experts. Keep out of single-device router comparisons.
+
+
+### S50 — OLMo 2 Mix (November 2024)
+
+- Dataset: https://huggingface.co/datasets/allenai/olmo-mix-1124
+- Role: large-scale raw-text English pretraining mixture; card reports approximately 3.90T tokens / 7.48 TB repository.
+- Declared license: ODC-By 1.0 for the collection/database; component table lists DCLM-Baseline as CC-BY-4.0 and other components as ODC-By; Common Crawl Terms of Use also apply.
+- DC-M use: candidate-only streaming/subset source. Preserve component and source-level attribution/terms; ODC-By does not license individual contents wholesale. Pin revision and hashes before acquisition.
+
+### S51 — Tokenized OLMoE Mix (community-hosted)
+
+- Dataset: https://huggingface.co/datasets/iliasslasri/tokenized-OLMoE-mix
+- Role: 7.38 GB pre-tokenized .npy token-ID corpus; card reports 4.7B total tokens / 3.689B training tokens and tokenizer allenai/gpt-neox-olmo-dolma-v1_5.
+- Declared license: Apache-2.0 Hub metadata tag; no separate LICENSE file was visible in the repository file listing. Card traces data to AI2 Dolma 1 / C4 and specifically a Wikipedia subset from allenai/OLMoE-mix-0924, whose card declares ODC-By and upstream source terms.
+- DC-M use: candidate-only small-scale token-loader/reproduction source. Apache tag is not treated as overriding upstream data rights. Resolve source-scope discrepancy, source/document mapping, immutable commit, shard hashes and tokenizer revision before acquisition.
