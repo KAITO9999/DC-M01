@@ -641,6 +641,64 @@
       "activation": "candidate_only",
       "modality": "text",
       "difficulty": "foundational_to_intermediate"
+    },
+    {
+      "id": "allenai_olmo_mix_1124",
+      "priority": "P1",
+      "role": "large_scale_english_base_language_pretraining",
+      "language": [
+        "en"
+      ],
+      "dataset_url": "https://huggingface.co/datasets/allenai/olmo-mix-1124",
+      "revision": "main",
+      "revision_pinned": false,
+      "license": "ODC-By 1.0 for the database as declared by the dataset card; DCLM-Baseline component is separately listed as CC-BY-4.0; individual content rights and Common Crawl Terms of Use remain applicable",
+      "attribution": "Allen Institute for AI (AI2), OLMo 2 Mix (November 2024); preserve ODC-By 1.0 URI, component-level licenses/notices, Common Crawl terms and immutable source revision",
+      "format": "Hugging Face dataset; compressed JSONL/GZIP shards across DCLM, arXiv, peS2o, StarCoder, Algebraic Stack, OpenWebMath and Wikipedia subsets",
+      "reported_scale": "Approximately 3.90T tokens; 22.4 TB uncompressed; 7.48 TB repository",
+      "objective": "causal_language_model_pretraining",
+      "split_policy": "Published as a training mix, not an independent evaluation suite. Pin immutable revision and shard hashes; deduplicate against existing corpora; split by document/source family; use independently sourced evaluation corpora.",
+      "dc_m_fit": "Large-scale English language pretraining and broad domain coverage. Treat as a staged streaming source and select bounded source/domain subsets before acquisition; it is not instruction-following or verified-reasoning data.",
+      "adapter_required": "Streaming multi-config/shard reader for JSONL/GZIP with per-record source/license/provenance retention, document-level deduplication and source-family split. Current completion-only JSONL SFT importer is incompatible.",
+      "risk_notes": [
+        "The Hub card declares ODC-By 1.0 for the collection, but ODC-By governs database rights and does not itself license every individual work/content item.",
+        "The component table identifies DCLM-Baseline (3.70T tokens) as CC-BY-4.0 and the other listed components as ODC-By; preserve per-component attribution and do not flatten these into one blanket license.",
+        "The card explicitly says Common Crawl Terms of Use also apply. Review those terms and underlying content rights before acquisition, redistribution or public release.",
+        "Repository size is about 7.48 TB; full download is not a practical default. Use streaming or a documented subset only after resource and rights review.",
+        "No immutable revision or file hashes are pinned yet; do not acquire from main."
+      ],
+      "activation": "candidate_only",
+      "modality": "text",
+      "difficulty": "foundational_to_advanced"
+    },
+    {
+      "id": "iliasslasri_tokenized_olmoe_mix",
+      "priority": "P1",
+      "role": "pretokenized_english_lm_pretraining_and_olmoe_reproduction",
+      "language": [
+        "en"
+      ],
+      "dataset_url": "https://huggingface.co/datasets/iliasslasri/tokenized-OLMoE-mix",
+      "revision": "main",
+      "revision_pinned": false,
+      "license": "Apache-2.0 is shown as the Hugging Face dataset metadata tag only; underlying tokenized contents derive from allenai/OLMoE-mix-0924 (ODC-By 1.0 database license plus source-specific content terms). The Apache tag is not treated as overriding upstream data rights.",
+      "attribution": "iliasslasri/tokenized-OLMoE-mix; cite Muennighoff et al., OLMoE (arXiv:2409.02060); retain AI2 OLMoE-mix/Dolma provenance, tokenizer identity and upstream source terms",
+      "format": "Pre-tokenized NumPy .npy flat token-ID arrays; three Xet files; tokenizer allenai/gpt-neox-olmo-dolma-v1_5",
+      "reported_scale": "7.38 GB repository; card reports approximately 4.7B total tokens and 3.689B training tokens",
+      "objective": "causal_language_model_pretraining_and_olmoe_data_pipeline_reproduction",
+      "split_policy": "The card does not expose a complete immutable train/validation/test manifest. Treat the 3.689B-token training subset as training-only; do not infer an evaluation split from the repository label. Pin revision and hashes, reconstruct source/document grouping if possible, and create independent source-family holdouts before use.",
+      "dc_m_fit": "Lower-friction small-scale pre-tokenized baseline for testing the OLMoE token-ID training path and data-loader throughput. It is much smaller than olmo-mix-1124 but is English-only and does not provide raw text or complete provenance per token.",
+      "adapter_required": "NumPy .npy memory-mapped/streaming token-block loader; verify dtype, shape, token ID range, EOS/pad conventions, tokenizer files/revision and shard boundaries. Existing SFT JSONL importer is incompatible.",
+      "risk_notes": [
+        "The Hub card displays an Apache-2.0 metadata tag, but the visible repository listing exposes README.md, .gitattributes and .npy shards without a separately visible LICENSE file. The exact scope of the Apache grant is unverified.",
+        "The card says the data is primarily sourced from AI2 Dolma 1 and C4, while its detailed composition section identifies a 3.689B-token Wikipedia subset from allenai/OLMoE-mix-0924. Reconcile this scope/quantity discrepancy before treating the whole 4.7B tokens as characterized.",
+        "The upstream OLMoE-mix-0924 card declares ODC-By 1.0 and binds users to underlying datasets' licenses and terms. The tokenized derivative does not erase those obligations.",
+        "The dataset is pre-tokenized, so source-level filtering, document-level deduplication, attribution propagation and source-family splitting may be difficult or impossible without the original mapping. Do not use it as a provenance-complete corpus until this is resolved.",
+        "Pin the exact repository commit, all three file hashes and tokenizer revision before any acquisition; main is not immutable."
+      ],
+      "activation": "candidate_only",
+      "modality": "token_ids",
+      "difficulty": "foundational_to_intermediate"
     }
   ],
   "recommended_curriculum": {
@@ -823,28 +881,6 @@
         "Independent expert branches increase training/storage cost and require compatible seed architecture and parameter shapes.",
         "This is a training/assembly method, not a runtime routing algorithm."
       ]
-    }
-  ],
-  "unresolved_sources": [
-    {
-      "id": "allenai_tokenized_olmo_mix_unresolved",
-      "requested_url": "https://huggingface.co/datasets/allenai/tokenized-olmo-mix",
-      "status": "identity_not_verified",
-      "reason": "The exact repository path could not be verified. Search results surfaced distinct datasets with different owners and names; do not substitute them silently.",
-      "possible_matches": [
-        {
-          "url": "https://huggingface.co/datasets/iliasslasri/tokenized-OLMoE-mix",
-          "identity_confirmed": false,
-          "details": "Community-hosted 7.38 GB pre-tokenized OLMoE mix; card declares Apache-2.0 and describes approximately 3.689B training tokens sourced primarily from AI2 Dolma 1 and C4. Not an allenai-owned repository."
-        },
-        {
-          "url": "https://huggingface.co/datasets/allenai/olmo-mix-1124",
-          "identity_confirmed": false,
-          "details": "Official allenai dataset with a different name; card declares ODC-By and lists a 7.48 TB repository. It is not verified as the requested pre-tokenized dataset."
-        }
-      ],
-      "activation": "blocked_pending_user_confirmation",
-      "acquisition_allowed": false
     }
   ]
 }
