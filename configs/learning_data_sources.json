@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "catalogue_date": "2026-12-07",
+  "catalogue_date": "2026-12-08",
   "purpose": "Curated, staged HTTP source catalogue for DC-M language, reasoning, code and multimodal capability acquisition",
   "status": "reference_only",
   "important_boundaries": [
@@ -604,6 +604,43 @@
       "activation": "candidate_only",
       "modality": "text",
       "difficulty": "advanced_deferred"
+    },
+    {
+      "id": "squad_v2",
+      "priority": "P1",
+      "role": "contextual_qa_answerability_and_abstention_evaluation",
+      "language": [
+        "en"
+      ],
+      "dataset_url": "https://huggingface.co/datasets/rajpurkar/squad_v2",
+      "revision": "main; latest visible dataset-card commit short SHA 3ffb306; resolve full immutable commit before acquisition",
+      "revision_pinned": false,
+      "license": "CC-BY-SA-4.0 (as declared by Hugging Face dataset card)",
+      "attribution": "Rajpurkar et al., SQuAD 2.0 / Know What You Don't Know: Unanswerable Questions for SQuAD (2018); cite arXiv:1806.03822 and retain CC BY-SA 4.0 attribution/share-alike obligations",
+      "format": "Parquet; squad_v2 config",
+      "reported_scale": "130,319 train rows + 11,873 validation rows; 17.7 MB repository; generated dataset approximately 128.4 MB",
+      "objective": "contextual_question_answerability_detection_and_abstention",
+      "source_fields": [
+        "id",
+        "title",
+        "context",
+        "question",
+        "answers.text",
+        "answers.answer_start"
+      ],
+      "split_policy": "Preserve official train and validation split. Train split is candidate-only and may be used only after source-family/near-duplicate overlap audit; validation remains evaluation-only. Do not create a random row split that mixes related contexts/questions.",
+      "dc_m_fit": "Directly tests whether a question is answerable from a supplied paragraph, including adversarially phrased unanswerable questions. Useful for refusal calibration, over-refusal measurement and contextual QA. It does not by itself test open-domain retrieval, internal-vs-retrieved four-quadrant DTA behavior, or Japanese competence.",
+      "adapter_required": "Convert context plus question into the input prompt; map non-empty answers.text to answerable spans and empty answers.text to no-answer targets. Preserve answer_start for exact span checks. Evaluate SQuAD v2 exact match/F1 together with no-answer threshold, answerable coverage, unanswerable false-answer rate and over-refusal.",
+      "risk_notes": [
+        "The Hugging Face dataset card declares CC BY-SA 4.0; preserve attribution and review share-alike obligations for adapted/redistributed datasets.",
+        "English-only extractive/contextual QA; do not treat it as general truthfulness, open-domain QA, multi-hop reasoning or Japanese capability evidence.",
+        "The supplied context is always present, so this dataset does not independently create the four DTA quadrants for internal knowledge versus retrieval sufficiency.",
+        "The dataset card reports train 130,319 and validation 11,873; validation must remain evaluation-only.",
+        "Pin the full immutable repository commit and verify Parquet file hashes before acquisition."
+      ],
+      "activation": "candidate_only",
+      "modality": "text",
+      "difficulty": "foundational_to_intermediate"
     }
   ],
   "recommended_curriculum": {
