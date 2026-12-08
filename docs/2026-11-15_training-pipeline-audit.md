@@ -1,5 +1,8 @@
 # DC-M01 Training Pipeline Audit (2026-11-15)
 
+> **SUPERSEDED (2026-12-09):** This file is retained as historical design/audit evidence only. The active hierarchical-generation plan is HMDLM in `docs/2026-12-09_hmdlm-integration.md`. Do not execute the former NCM Residual-VQ / codec-freeze / generator / corruption-policy steps or the former HDLM-family comparison route. Current decisions in the master plan and HMDLM document override this snapshot.
+
+
 ## Scope and execution safety
 
 Reviewed the Native TinyCharGRU SFT route, tokenizer construction, semantic candidate records, NCM-inspired inference, learning-job lifecycle, checkpoint content, Stage-A data manifests, and related tests. No model training was launched. The full test suite ran in isolated test fixtures only.
