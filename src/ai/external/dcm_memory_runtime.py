@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from src.ai.duplex_inference import DuplexTaskManager, NCMInferencePath
+from src.ai.duplex_inference import DuplexTaskManager, IterativeRefinementPlanner
 from src.context_compression import lexical_terms, query_overlap
 from src.foundations.execution.python_help import read_python_help
 from src.foundations.learning.economy import LearningRewardLedger
@@ -271,7 +271,7 @@ class DCM01MemoryRuntime:
             raise ValueError("runtime.duplex.max_pending must be an integer in [1, 16]")
         if self.duplex_enabled and parallel_slots < 2:
             raise ValueError("runtime.duplex.enabled requires at least two shared-model slots")
-        self.ncm_path = NCMInferencePath()
+        self.refinement_planner = IterativeRefinementPlanner()
         self.duplex = DuplexTaskManager(
             self.chat, max_workers=parallel_slots - 1, max_pending=duplex_max_pending,
             generation=self.generation, reasoning=self.reasoning_mode,
@@ -975,11 +975,11 @@ class DCM01MemoryRuntime:
             })
 
         core = self.reasoning_core
-        ncm_plan = self.ncm_path.plan(
+        refinement_plan = self.refinement_planner.plan(
             prompt, context_count=len(candidates), background_count=len(background_injected),
         )
         selected = core.rank_contexts(
-            prompt, candidates, limit=min(ncm_plan["context_limit"], len(candidates)),
+            prompt, candidates, limit=min(refinement_plan["context_limit"], len(candidates)),
         )
         # The full task tree is retained by DC-M01, but not injected into every
         # generation: simple recall prompts otherwise invite the model to echo it.
@@ -1004,7 +1004,7 @@ class DCM01MemoryRuntime:
             structured_bytes = 0
         context_budget = max(0, min(
             self.max_context_bytes,
-            ncm_plan["context_budget_bytes"],
+            refinement_plan["context_budget_bytes"],
             15 * 1024 - len(prompt.encode("utf-8")) - structured_bytes,
         ))
 
@@ -1037,7 +1037,7 @@ class DCM01MemoryRuntime:
             "DC-M01 manages conversation memory internally. Do not discuss internal memory structures "
             "or invent claims about cached state; answer the user's current request directly."
         )
-        system_policy += "\n\n" + self.ncm_path.instruction(ncm_plan)
+        system_policy += "\n\n" + self.refinement_planner.instruction(refinement_plan)
         base_system_policy = system_policy
         if self.duplex is not None and self.tool_calls_enabled:
             system_policy += (
@@ -1167,7 +1167,7 @@ class DCM01MemoryRuntime:
 
         # Execute the selected route, not merely describe it in the system prompt.
         # Every stage shares the same bounded tool interface; only the final draft is committed.
-        stage_names = list(ncm_plan["stages"])
+        stage_names = list(refinement_plan["stages"])
         if not stage_names:
             raise RuntimeError("inference planner returned no executable stages")
         tool_policy = system_policy[len(base_system_policy):]
@@ -1182,7 +1182,7 @@ class DCM01MemoryRuntime:
             final_stage = stage_index == len(stage_names) - 1
             stage_policy = (
                 base_system_policy + "\n\n"
-                + self.ncm_path.stage_instruction(stage, final=final_stage)
+                + self.refinement_planner.stage_instruction(stage, final=final_stage)
                 + tool_policy
             )
             draft_context = ""
@@ -1289,8 +1289,8 @@ class DCM01MemoryRuntime:
             generation = stage_generation
             messages = stage_messages
 
-        ncm_plan["executed_stages"] = executed_stages
-        ncm_plan["generation_passes"] = len(executed_stages)
+        refinement_plan["executed_stages"] = executed_stages
+        refinement_plan["generation_passes"] = len(executed_stages)
         assert generation is not None and messages is not None
         for _ in range(max(0, self.max_tool_calls - tool_calls_used) if self.tool_calls_enabled else 0):
             draft = generation.get("text")
@@ -1454,7 +1454,7 @@ class DCM01MemoryRuntime:
             "answer_overridden_by_dc_m01": answer_overridden,
             "model_draft": model_draft if isinstance(model_draft, str) else None,
             "workbench_update": workbench_update,
-            "inference_path": ncm_plan,
+            "inference_path": refinement_plan,
             "background_results_injected": len(background_injected),
             "background_task_ids_injected": list(background_injected),
             "duplex": self.duplex.inspect() if self.duplex is not None else {"enabled": False, "shared_model": True, "model_instances": 1},
@@ -1503,7 +1503,7 @@ class DCM01MemoryRuntime:
                           if core.task_tree_root_id is not None else None),
             "memory_trace": core.inspect()["trace"],
             "generation": last_generation,
-            "inference_path": ncm_plan,
+            "inference_path": refinement_plan,
             "background_results_injected": len(background_injected),
             "background_task_ids_injected": list(background_injected),
             "duplex": self.duplex.inspect() if self.duplex is not None else {"enabled": False, "shared_model": True, "model_instances": 1},
@@ -1595,7 +1595,7 @@ class DCM01MemoryRuntime:
             "tool_calls_enabled": self.tool_calls_enabled,
             "max_tool_calls": self.max_tool_calls,
             "duplex": self.duplex.inspect() if self.duplex is not None else {"enabled": False, "shared_model": True, "model_instances": 1},
-            "inference_path": NCMInferencePath.VERSION,
+            "inference_path": IterativeRefinementPlanner.VERSION,
             "memory_first": True,
             "workbench": self.reasoning_core.workbench.summary(),
             "workbench_task_id": self.reasoning_core.workbench_task_id,
