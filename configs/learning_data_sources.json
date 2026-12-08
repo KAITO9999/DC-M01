@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "catalogue_date": "2026-12-08",
+  "catalogue_date": "2026-12-09",
   "purpose": "Curated, staged HTTP source catalogue for DC-M language, reasoning, code and multimodal capability acquisition",
   "status": "reference_only",
   "important_boundaries": [
@@ -773,5 +773,78 @@
         "notes": "Do not begin during the initial self-formation build. This stage is eligible only after order 8 has established a repeatable baseline→prediction→independent evaluator→error taxonomy→correction→regression/rollback loop, and the verifier can distinguish evidence-grounded reasoning from plausible post-hoc rationalization. Reverse-CoT traces are synthetic traces constructed after a known answer; they are not authentic records of the teacher's original internal reasoning. Keep skeleton generation from (Q,A) distinct from trace reconstruction from (Q,A,skeleton)."
       }
     ]
-  }
+  },
+  "research_references": [
+    {
+      "id": "dataxman_2026",
+      "title": "DataXman: Selecting and Mixing Pretraining Data via Bilingual Mixture-of-Experts Data Manager",
+      "url": "https://www.sciengine.com/SCIS/doi/10.1360/s11432-025-4980-9",
+      "doi": "10.1360/s11432-025-4980-9",
+      "year": 2026,
+      "kind": "research_method_reference",
+      "role": "offline_pretraining_data_quality_and_domain_mixture",
+      "activation": "reference_only",
+      "license": "Paper page identifies Open Access; no separate license for promised code/models/data release verified",
+      "dc_m_fit": "Offline corpus scoring and domain-mixture planning; not an inference-time model router",
+      "risk_notes": [
+        "Bilingual English-Chinese method; validate criteria for Japanese, code and multimodal corpora before transfer.",
+        "LLM-derived criteria and Super-LLM labels are not independent ground truth.",
+        "Paper says code, models and data will be released; actual artifacts, revisions and licenses were not verified."
+      ]
+    },
+    {
+      "id": "mobilemoe_2026",
+      "title": "MobileMoE: Scaling On-Device Mixture of Experts",
+      "url": "https://arxiv.org/abs/2605.27358",
+      "arxiv": "2605.27358",
+      "year": 2026,
+      "kind": "research_method_reference",
+      "role": "on_device_moe_architecture_and_inference",
+      "activation": "reference_only",
+      "license": "Paper license shown on arXiv; review the exact license before reproducing code or weights",
+      "dc_m_fit": "Mobile MoE expert granularity, shared experts, active/total parameter trade-offs and smartphone profiling",
+      "risk_notes": [
+        "Upstream smartphone results do not establish DC-M or Galaxy S26+ performance.",
+        "Paper reports 0.3-0.9B active and 1.3-5.3B total parameter model families; total resident weight memory and expert dispatch must be measured separately."
+      ]
+    },
+    {
+      "id": "branch_train_mix_2024",
+      "title": "Branch-Train-MiX: Mixing Expert LLMs into a Mixture-of-Experts LLM",
+      "url": "https://arxiv.org/abs/2403.07816",
+      "arxiv": "2403.07816",
+      "year": 2024,
+      "kind": "research_method_reference",
+      "role": "specialist_expert_training_and_moe_assembly",
+      "activation": "reference_only",
+      "license": "Paper license shown on arXiv; review code/model/data licenses independently",
+      "dc_m_fit": "Parallel specialist training, feed-forward expert assembly and subsequent token-level routing fine-tuning",
+      "risk_notes": [
+        "Independent expert branches increase training/storage cost and require compatible seed architecture and parameter shapes.",
+        "This is a training/assembly method, not a runtime routing algorithm."
+      ]
+    }
+  ],
+  "unresolved_sources": [
+    {
+      "id": "allenai_tokenized_olmo_mix_unresolved",
+      "requested_url": "https://huggingface.co/datasets/allenai/tokenized-olmo-mix",
+      "status": "identity_not_verified",
+      "reason": "The exact repository path could not be verified. Search results surfaced distinct datasets with different owners and names; do not substitute them silently.",
+      "possible_matches": [
+        {
+          "url": "https://huggingface.co/datasets/iliasslasri/tokenized-OLMoE-mix",
+          "identity_confirmed": false,
+          "details": "Community-hosted 7.38 GB pre-tokenized OLMoE mix; card declares Apache-2.0 and describes approximately 3.689B training tokens sourced primarily from AI2 Dolma 1 and C4. Not an allenai-owned repository."
+        },
+        {
+          "url": "https://huggingface.co/datasets/allenai/olmo-mix-1124",
+          "identity_confirmed": false,
+          "details": "Official allenai dataset with a different name; card declares ODC-By and lists a 7.48 TB repository. It is not verified as the requested pre-tokenized dataset."
+        }
+      ],
+      "activation": "blocked_pending_user_confirmation",
+      "acquisition_allowed": false
+    }
+  ]
 }
