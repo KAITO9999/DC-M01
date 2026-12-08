@@ -246,6 +246,7 @@ Demo learning / process snapshot:
 5. 取得数だけに報酬を与えない。検証済み品質改善をR_qualityとし、予算超過snapshotに R_k = R_quality * exp(-lambda * max(0, k - k_target)) - beta * redundancy - gamma * storage_cost の減衰/費用を適用。実際のlambda/beta/gammaはablationで決め、snapshotがholdoutの改善またはrollback安全性を示した場合だけ正の報酬を与える。
 6. 初回snapshotの自発取得はmodel proposalとhost approvalの組で評価し、過剰取得・重複・低情報snapshot・holdout劣化を負の事例として学習する。
 7. low-resolution cacheとlabelled snapshot indexによる類似状態の候補探索を比較する。importance axesと条件付き用途を保持し、低頻度だけで削除・統合しない。近似indexはsnapshot/evidenceの正本を上書きしない。
+8. **CHSR (Conversation History Snapshot Retrieval)** を会話履歴専用の別サブトラックとして追加する。KVとは別の観測可能な会話/判断/ツールイベントツリーを対象に、既存MarkdownHistoryCache・共有Retriever・SQLite FTS5を拡張し、必要ならRustで候補ツリー比較を加速する。検索は内容/構造/意味の近似一致で行い、snapshot/tree IDは候補参照専用とする。文字数・UTF-8 bytes・実トークナイザー版付きtoken countを別々に保持する。隠れたchain-of-thoughtは保存/取得できると仮定せず、明示された構造化フレーム・tool trace・根拠のみを記録する。候補はread-onlyヒントで提示し、ツール再実行・権限再利用は行わない。詳細・評価ゲート: `docs/2026-12-08_conversation-history-snapshot-retrieval.md`。
 
 現状: demo snapshot retention/utility reward、自然言語能力、web evidence truth/suspicion benchmarkは計画段階。P3のNative state bridgeとP0 traceが揃った後に実装する。
 
