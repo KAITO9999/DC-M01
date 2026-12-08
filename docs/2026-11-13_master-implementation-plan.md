@@ -964,13 +964,14 @@ This is a schedule/design update only. It does not mean any gate, model, runtime
 - r選択はNCM hierarchy depth/level countとは独立した制御軸とする。rはencode開始前または明示segment境界で選択し、途中変更はrepresentation metadataとstate transitionが定義された場合のみ許す。
 - selectorが無い・不確実・unsupported・OODの場合はr=16へfallbackする。学習はverified quality/resource outcomesに基づき、token reductionだけを成功報酬にしない。
 
-### 23.3 NCM hierarchy固定と終端予測の再利用
+### 23.3 階層型DLM候補選定と終端予測の再利用
 
-- NCM hierarchyの候補をmatched quality/costで比較し、最適値を選択後にconfigurationをfreezeする。初期runtimeではhierarchy depth/level countをrequestごとに可変にしない。
-- NCMの固定hierarchyとr selectorは別軸であり、混同しない。
+- Residual-VQ型NCMだけを最終候補と決めず、HDLM / HC-DLM / H-CDLMを含む階層型DLM候補をmatched quality/costで比較する。Residual-VQ codecは比較基準として保持し、採用方式はP1の独立holdout結果で決める。
+- 採用後はhierarchy/latent contractをversion固定し、初期runtimeで階層数・latent構造をrequestごとに自由変更しない。必要な可変性は学習・検証済みの範囲に限定する。
+- Residual-VQのlevel数、HDLMのsemantic ancestor depth、HC-DLMのcontinuous latent/token feedback、H-CDLMの複数semantic granularityは別の機構であり、同一の「階層数」として扱わない。
 - NCM公式説明のcoarse-to-fine生成は各levelにつきforward evaluationを行うもので、一般的なinput-dependent early-exit controllerが標準搭載されているとは確認できない。
 - プロジェクト内の既存終端/十分性予測経路をsource auditし、EOS予測・推論終了予測・追加refinement不要判定のどれかを特定する。EOS headをそのままhierarchy sufficiency predictorとして流用しない。
-- 互換性があればenvironment fallbackと接続し、uncertain/OOD/quality failure時は固定depthへfallbackする。full-depth oracleに対するfalse early-exit、missed improvement、compute saved、tail latencyを測る。
+- 互換性があればenvironment fallbackと接続し、uncertain/OOD/quality failure時は採用済み固定構造へfallbackする。full-step/full-level oracleに対するfalse early-exit、missed improvement、compute saved、tail latencyを測る。
 
 ### 23.4 Fast BLT / BLT-S
 
@@ -1014,11 +1015,36 @@ This is a schedule/design update only. It does not mean any gate, model, runtime
 ### 23.8 統合手順
 
 1. P0 action boundary/write barrier → P0.5 peer-slot → P1 common data/provenance/holdout/resume/restore gateを維持する。
-2. P1でcanonical NCM residual-VQ baselineとBSQ/LGQ/LFQ text transferを比較し、複数rを学習する。
-3. NCM hierarchyをmatched evaluationで選択しfreezeする。
-4. frozen codec/hierarchy上でshared-GRU generatorとr selectorを学習・評価し、終端/十分性予測はsource audit後に別ablationで接続する。
+2. P1でByte/BPE/AR baselineとcanonical NCM residual-VQを確立し、BSQ/LGQ/LFQはResidual-VQ系に限ったquantizer ablationとして比較する。複数rを学習する。
+3. HDLM / HC-DLM / H-CDLMを階層型DLM候補として独立比較し、NCM Residual-VQを含む候補群から採用方式を決める。未検証候補を重ねて一つの巨大構成にしない。
+4. 採用した固定representation/generator構造とr selectorを学習・評価し、終端/十分性予測はsource audit後に別ablationで接続する。
 5. Fast BLT / BLT-S k=16を凍結条件で比較する。H-Net/BLT/NCMの合成は独立ablationとする。
 6. GraphPlan + LLMCompiler executor + P-ReAct + revision tree + post-reasoning write phaseを、既存TaskTree/VerifiedToolTraceStore/ResourceBudget/Host Gatewayへ統合する。
 7. P2–P7は既存のmaster dependency gatesに従い、品質・resource・restore・rollbackを通過した部品だけを昇格する。
 
 **Status:** 正本・予定表の更新のみ。quantizer、r-selector、NCM hierarchy、BLT-S、GraphPlan executor、P-ReAct、モデル重み、checkpoint、active runtime、学習処理は変更・有効化していない。
+
+
+### 23.9 単一モデルの統合目標と段階的parameter budget（2026-12-08）
+
+**目的:** text/code、自然文理解、小説等の感情・文体表現、画像/動画生成、3Dモデリングを、独立した複数の完成モデルを後段接続する方式ではなく、共通のNative backbone・共有状態・共通latent/representation contractを持つ一つのモデルとして成立させる。モデル間で知識・状態・描画能力が分断される不具合を、後処理で隠すのではなく学習と表現設計の段階で減らす。
+
+- 「単一モデル」は全payloadを一種類のtoken列に押し込む意味ではない。共通backbone/stateを中心に、型付きmodality adapter・decoder/headを同一モデル内に持たせる。adapterは独立した別モデル群として運用せず、共有表現との往復・勾配・checkpoint lineageを検証する。
+- **20M初期構築:** text/codeを先行し、コード生成・コード理解・一般文章理解・長文/小説の感情/文体表現の基礎を学習する。まず小規模で学習・再現・評価の成立を確認する段階であり、全機能完成の目標ではない。
+- **350M主要到達目標:** 共通backboneの能力を拡張し、2D視覚表現の多様なstyle/domain、リアル調3D、アニメ調3D、幾何/scene/modeling、動画の時間・動き表現を段階的に統合する。各領域は個別品質gateを持つが、同一backboneの相互転移・cross-modal groundingを必須評価に含める。
+- **1B上限:** 端末で安定動作することを前提とした総parameter ceiling。1B到達を必須化せず、350M以下で目標を満たすなら拡大しない。上限判定はweightsだけでなくactivation/KV-or-recurrent-state/temporary buffers/modality payload/thermal sustained loadを含む実機peak memory・latency・throughputで行う。training-only modulesとinference-resident modulesのparameter数は別記する。
+- 2D/3D/videoの順序は固定せず、データ・codec・decoderの準備状況と共有backboneへの転移利益で決める。ただし2D表現（多様な表現形式）、realistic 3D、anime 3Dを別々の評価familyとして保持し、単一のvisual scoreへ潰さない。
+- 色表現をRGB16等の固定3-channel bit depthへ限定しない。linear/nonlinear color encoding、gamut、HDR/range、alpha、色差/輝度、材質/照明の意味を区別し、source fidelityと生成品質を満たす型付き・可変精度表現を比較する。latent widthとpixel/color bit depthは別の設計軸とする。
+- 動画は静止画品質の延長として扱わず、時間軸・motion consistency・frame rate/temporal sampling・長時間状態を独立に評価する。3Dはgeometry/topology/material/pose/camera等を混同せず、必要な表現とdecoderを比較する。
+- 目標は高速化・軽量化で得た余力を表現/推論品質へ再投資すること。単なるparameter増加ではなく、同一品質時のFLOPs/latency/memoryと同一compute時のqualityを両方測る。
+
+### 23.10 表現幅・潜在次元とモダリティ容量の最適化
+
+- embedding/hidden/latent widthの最適値は他モデルのdimensionをそのままコピーせず、20M/中間規模/350M候補でwidth-depth-head ratioを段階的にsweepし、parameter-matchedとcompute-matchedの両条件で決める。公開モデルの次元数は探索範囲の根拠として参照し、DC-Mの最適値の証拠とはしない。
+- nominal dimensionだけで評価せず、effective rank、participation ratio、covariance spectrum、activation/gradient/update per dimension、dimension utilization、cross-modal alignment、old-task retention、新規task gainを記録する。
+- 同じ幅でtext/code/2D/3D/video各familyが使う有効部分空間がどう異なるか、共有部分とmodality-specific subspaceの干渉・重複を測る。幅を増やしても新次元が学習されないSubspace Trapと、旧能力が損なわれるcheckpoint-transfer failureを別々に検出する。
+- width expansionはfunction-preserving mappingとold-task regression suiteを先に通し、その後に追加次元の学習可能性を検証する。新次元の利用率が低い場合はoptimizer geometry、curriculum、Nested Dropout、readout bottleneck/gradual unfreezingを既存のembedding track内で比較する。
+- 受入条件は単一の「最適dimension」ではなく、モデル規模・modality mix・compute budgetごとのPareto領域とする。性能改善が飽和し、memory/latency増加に見合わない幅は採用しない。
+- Detailed track: `docs/2026-11-28_embedding-representation-and-cuvs-track.md` §4–5。
+
+**Status:** 2026-12-08時点では設計目標・研究予定のみ。20M/350M/1Bのモデル構築、modality adapter統合、色/動画/3D codec、dimension sweep、checkpoint変更、学習runは本追記では開始していない。
