@@ -1,10 +1,12 @@
-# DC-M01: Shared-Model Duplex + NCM-Inspired Inference Path
+> **Naming update (2026-12-09):** The former NCM-inspired heuristic is now named `IterativeRefinementPlanner`. It is not the learned HMDLM model. See `docs/2026-12-09_hmdlm-integration.md` for the active hierarchy-generation plan.
+
+# DC-M01: Shared-Model Duplex + Generic Iterative-Refinement Path
 
 Date: 2026-11-11
 
 ## Goal
 
-Record the Shizuku-Duplex-style asynchronous interaction and the initial NCM-inspired inference-path experiment without loading a second language model. The `NCMInferencePath` described here is a heuristic runtime refinement adapter, not the complete learned NCM architecture. The later P1-NCM codec/generator learning route is specified separately in `docs/2026-11-15_ncm-semantic-tokenizer-integration.md`.
+Record the Shizuku-Duplex-style asynchronous interaction and the initial generic iterative-refinement experiment without loading a second language model. The `IterativeRefinementPlanner` described here is a heuristic runtime refinement adapter, not the complete learned NCM architecture. The later HMDLM implementation route is specified in `docs/2026-12-09_hmdlm-integration.md`.
 
 ## Runtime architecture — historical fixed-role implementation snapshot
 
@@ -40,7 +42,7 @@ The native `TinyCharGRU` path can now accept a separate `routing_context_ids` st
 - Existing checkpoints retain their parameter layout.
 - `generate_cached` uses incremental GRU updates and retains mixed historical states for causal attention. The attention+MoE path no longer falls back to full-prefix recomputation; the expert pool is applied per prefix/token in evaluation mode.
 - The cached-prefix key includes both conditioning and routing contexts.
-- `generate_ncm` executes the selected coarse-to-fine stages as separate cached calls to the same GRU. Each stage receives the original prompt, its stage instruction, the structural/detail context, and the previous draft. Its result metadata records planned and actually executed stages.
+- `generate_refined` executes the selected coarse-to-fine stages as separate cached calls to the same GRU. Each stage receives the original prompt, its stage instruction, the structural/detail context, and the previous draft. Its result metadata records planned and actually executed stages.
 
 ## Important model-identity constraint
 
