@@ -116,14 +116,14 @@ Reference: RobustiQ, ACM ICMR 2019, DOI 10.1145/3323873.3325018, https://users.m
 - A ratio change must not silently reinterpret old codes. Decode with the exact codec configuration used to encode.
 - Keep (r) policy independent from NCM hierarchy depth/level count.
 
-## 3. NCM hierarchy freeze and terminal prediction
+## 3. Hierarchical representation selection and terminal prediction
 
-### 3.1 Hierarchy configuration
+### 3.1 Candidate hierarchy configuration
 
-- Compare candidate hierarchy configurations using the canonical NCM codec/generator path and the same text holdouts.
-- Select the best fixed hierarchy based on downstream quality, inference cost, reconstruction and level contribution.
-- Freeze hierarchy depth/level configuration after acceptance. Do not expose it as a free per-request model control in the initial runtime.
-- Quantizer selection and (r)-selection remain separate axes; do not conflate a compression ratio change with changing the number of NCM residual levels.
+- Compare architecture families (canonical NCM Residual-VQ, HDLM, HC-DLM and H-CDLM when reproducible) under the same text/code holdouts; compare configurations within each family only after its basic path is established.
+- Select the lowest total training + inference cost candidate that passes reconstruction, semantic/detail retention, downstream quality, stability and resource gates.
+- Freeze the selected hierarchy/latent contract after acceptance. Do not expose hierarchy depth/level count as a free per-request model control in the initial runtime.
+- Quantizer selection and (r)-selection remain separate axes. BSQ/LGQ/LFQ apply to Residual-VQ codec ablations; they are not generic quantizers for HDLM/HC-DLM/H-CDLM.
 
 ### 3.2 Reusing terminal/sufficiency prediction
 
