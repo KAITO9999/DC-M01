@@ -182,3 +182,19 @@ Searches did not identify a unique paper or implementation matching the exact ac
 7. Android/Termux feasibility is a separate gate. Server GPU results, CUDA kernels, vLLM/PD-disaggregation, SSD ISP and multi-GPU cache systems are not assumed portable to the handset.
 
 **Status:** Planning/reference updates only. No code, training data, model weights, checkpoints, runtime, network permission, or active execution path was changed.
+
+
+## 8. Diffusion denoiser backbone candidate
+
+### DiffuMamba-H — hybrid bidirectional Mamba / attention denoiser
+
+- **Status:** [CANDIDATE] [MECHANISM-ONLY] [REFERENCE-ONLY] [PLATFORM-LIMITED]
+- Paper: *DiffuMamba: High-Throughput Diffusion LMs with Mamba Backbone*, ICML 2026 / PMLR 306. https://proceedings.mlr.press/v306/singh26d.html ; arXiv: https://arxiv.org/abs/2511.15927
+- Architecture: masked diffusion denoiser using bidirectional Mamba blocks, with DiffuMamba-H interleaving attention layers to retain some global attention capacity. In the reported hybrid configuration, attention is inserted periodically (one attention layer per five Mamba layers in the paper's described setup).
+- Reported results: up to 4.3× inference throughput over the Transformer diffusion baseline for DiffuMamba-H on long sequences, across experiments up to 1.3B parameters. The 8.2× figure belongs to the pure DiffuMamba variant, not DiffuMamba-H. These are upstream results, not DC-M estimates.
+- **DC-M use:** first evaluate as a denoiser-backbone ablation under HDLM's hierarchical discrete diffusion objective. Keep HDLM's ancestor mapping, hierarchy transition process, time conditioning, reverse transition and ELBO/loss contract separate from the Mamba-H backbone. The denoiser must still produce the required token/cluster-conditioned distributions.
+- **Not a hierarchy replacement:** DiffuMamba-H supplies a sequence-mixing/denoising backbone; it does not supply HDLM's semantic hierarchy or NCM's residual-VQ codec.
+- **NCM boundary:** do not label a DiffuMamba-H masked-diffusion model as paper-faithful NCM. NCM predicts a sequence of progressively longer residual-code levels, with positions within each level in parallel; DiffuMamba-H is designed for bidirectional masked denoising. An NCM + Mamba generator would be a separate adaptation and must preserve/test same-level parallel prediction.
+- **Complexity caveat:** the hybrid attention layers retain attention-related sequence-length costs; do not attribute pure Mamba's linear-time sequence scaling to DiffuMamba-H as a whole. Measure the actual attention/Mamba ratio and block/cache strategy.
+- **Required comparison:** HDLM Transformer baseline vs HDLM + bidirectional Mamba vs HDLM + DiffuMamba-H, under identical hierarchy, tokenizer/cluster map, data, parameter budget, diffusion schedule, denoising steps and held-out sets. Measure quality, cluster correction, position consistency, NFE, wall-clock throughput, peak memory, attention fraction, and training cost.
+- **Availability/portability:** PMLR proceedings and paper are verified. A clearly attributable official DiffuMamba-H implementation repository was not confirmed in this audit; do not import similarly named unrelated repositories. Upstream results are CUDA/server-scale evidence and do not establish Android/Adreno/Termux support.
