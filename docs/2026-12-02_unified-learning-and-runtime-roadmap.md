@@ -162,6 +162,18 @@ The project goal is not to preserve the NCM name or Residual-VQ mechanism at all
 
 **Orthogonal DLM inference optimizations:** after a base DLM is selected, evaluate inference-only schedules/edit refinements separately from architecture selection. DUS reports up to 5.8× over token-by-token MDLM decoding under its evaluated setup (https://proceedings.mlr.press/v306/luxembourg26a.html); RPD reports up to 6.06× throughput on LLaDA-8B MBPP under its benchmark (https://arxiv.org/abs/2609.36452); ME-DLM reports quality gains using one-eighth diffusion steps on its evaluated LLaDA setup (https://proceedings.mlr.press/v306/ren26t.html). These are not universal multipliers and their compatibility with HC-DLM's uniform token kernel or H-CDLM must be tested, not assumed.
 
+### 3.4 ProSeCo — Progressive Self-Correction (independent masked-DLM research candidate)
+
+**Status: RESEARCH PLAN ONLY.** ProSeCo is an independent masked diffusion language model training/sampling method, not an AR speculative-decoding head and not an NCM hierarchy replacement.
+
+- Paper: *Learn from Your Mistakes: Self-Correcting Masked Diffusion Models* (2026), https://arxiv.org/abs/2602.11590
+- Official implementation/checkpoints: https://github.com/kuleshov-group/proseco ; project page: https://yair-schiff.github.io/proseco/
+- Core mechanism: reuse denoiser outputs to train both unmasking and correction; at inference interleave ordinary unmasking with corrective loops that can overwrite already-decoded tokens. Corrector frequency and correction-step budget are explicit compute controls.
+- Reported results include LLaDA-Base 8B SFT and OpenWebText from-scratch generation. The project page reports ProSeCo SFT + Max sampling at HumanEval 72.56, MBPP 69.31, GSM8K 92.19 and MATH 55.06; these are paper-specific 8B setup results, not small-DC-M predictions. The paper reports a 2–4× sampling-speed range against standard MDM baselines in its fast regime, while extra correction compute can improve quality. Verify the exact speed/quality operating point rather than treating both maxima as simultaneous.
+- Keep ProSeCo separate from Medusa (AR multi-head speculative verification), Diffusion in Diffusion (block-diffusion draft + global revision), and NCM (multiscale residual-VQ coarse-to-fine generation).
+- First reproduce the official baseline and audit license/data/checkpoint provenance. Then compare standard MDLM vs ProSeCo with identical backbone, data, tokenizer, seed and inference budget. Measure correction gain, damage to initially correct tokens, calibration, diversity, OOD/long-sequence retention, NFE, wall-clock throughput, peak memory and training cost.
+- Treat adaptation to the Native shared-GRU/NCM path as a later hypothesis, not a direct transplant: the current paper method is an MDM denoising/corrector training path. No Native AR/NCM weights, codec, runtime or active checkpoint are changed by this research item.
+
 ## 4. Fast BLT / BLT-S
 
 ### 4.1 Scheduled candidate
