@@ -143,3 +143,14 @@ The HTTP source links and suitability metadata are indexed in **`configs/learnin
 - The existing Native training entry `src/ai/native/train_sft.py` reads `prompt`/`completion` JSONL and uses completion-only loss. Raw text pretraining, messages conversion and code/math adapters are separate prerequisites.
 - Current external HTTP acquisition remains frozen and has no approved transport. `configs/acquisition_sources.json` therefore remains the executable allowlist (currently empty); do not put reference-only, oversized, or schema-incompatible datasets into that allowlist.
 - No source in this catalogue has been downloaded, approved, promoted or added to active `train`/`valid`/`test` splits. Each remains candidate/reference-only until revision pinning, license/provenance review, deduplication, source-family split, independent verification and a matched baseline experiment pass.
+
+
+### Additional abstention / contextual QA candidate: `rajpurkar/squad_v2` (2026-12-08)
+
+- Dataset: https://huggingface.co/datasets/rajpurkar/squad_v2
+- The Hugging Face card identifies SQuAD 2.0, English extractive/contextual QA, Parquet format, with 130,319 train rows and 11,873 validation rows. It includes adversarially written unanswerable questions that resemble answerable ones.
+- The dataset card declares CC BY-SA 4.0. Preserve attribution and review share-alike obligations for adapted/redistributed datasets.
+- Intended use: contextual answerability, refusal calibration, over-refusal and false-answer evaluation. Train split is candidate-only; validation remains evaluation-only.
+- It is not an open-domain retrieval corpus and does not itself provide DTA's four internal-knowledge × retrieved-evidence quadrants. It is English-only and does not establish Japanese or general reasoning competence.
+- Catalogue entry: `configs/learning_data_sources.json` → `squad_v2`. The repository revision is not yet pinned to a full immutable commit; pin and verify Parquet hashes before acquisition.
+- This is a reference-catalogue addition only. `configs/acquisition_sources.json` remains empty and `web.http` remains frozen; no data was downloaded or imported.
