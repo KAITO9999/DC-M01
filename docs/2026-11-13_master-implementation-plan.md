@@ -1142,3 +1142,16 @@ This is a schedule/design update only. It does not mean any gate, model, runtime
 **No runtime, code, model, checkpoint, data split, acquisition permission or active training route was changed.**
 
 - MobileMoE (arXiv:2605.27358) is a reference for mobile MoE expert granularity/shared experts and smartphone profiling, not a direct HDLM router. Branch-Train-MiX / BTX (arXiv:2403.07816) is a specialist-expert training/assembly method, not an inference router. Both remain reference-only.
+
+
+### 23.17 Direct mechanism replacement and OLMo corpus candidates (2026-12-09)
+
+**Status: RESEARCH / ADOPTION PLAN ONLY.** Direct replacement is explicitly permitted and should be considered before additive composition when a better existing mechanism owns the same responsibility.
+
+- Compare same-role mechanisms under matched data, seed, compute and quality/resource constraints. If a candidate passes predeclared quality, latency, memory, stability and portability gates, replace the owning mechanism at its narrow interface; retain the old path only as an isolated comparison/rollback baseline during migration. Do not preserve duplicate active paths or compatibility shims without real callers.
+- For HDLM MoE, evaluate CoRM as a direct linear-gate alternative, OT-Route as an assignment/load-balancing replacement, STAR as an alternative structure-aware gate, and MAR as expert-local persistent preference state. Keep them as separate ablations; no composite is assumed superior.
+- Register both allenai/olmo-mix-1124 and iliasslasri/tokenized-OLMoE-mix as candidate-only data sources. Their roles, exact declared terms, upstream dependencies, resource requirements and unresolved rights/provenance gates are recorded in configs/learning_data_sources.json and docs/2026-12-09_sequence-memory-inference-candidates.md.
+- OLMo-mix-1124 declares ODC-By 1.0 for the collection, lists DCLM-Baseline separately as CC-BY-4.0, and also references Common Crawl Terms of Use. Tokenized-OLMoE-mix shows an Apache-2.0 Hub metadata tag but its card traces contents to upstream OLMoE/Dolma/C4; do not treat that tag as overriding source-specific content rights. Both require immutable revision/hash and attribution/provenance gates before acquisition.
+- The 7.48 TB OLMo 2 corpus is a streaming/subset candidate, not a default full download. The 7.38 GB tokenized OLMoE derivative is a small loader/reproduction candidate but has incomplete document-level provenance and a dataset-card scope discrepancy.
+
+**No download, split creation, training, runtime/code integration or acquisition permission was enabled.**
