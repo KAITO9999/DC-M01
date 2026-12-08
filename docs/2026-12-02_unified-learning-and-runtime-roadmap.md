@@ -14,6 +14,7 @@ This revision consolidates current decisions and supersedes conflicting older qu
 - Planning/runtime: **GraphPlan + LLMCompiler-style task fetching and asynchronous DAG execution**. GraphPlan is the unified plan representation; LLMCompiler contributes scheduling/execution mechanics. Rollback/revision history is represented as versioned tree lineage attached to graph nodes.
 - Diffusion-aware action dispatch: **P-ReAct** is the selected early-dispatch pattern. Remove standalone ReAct from the planned implementation route; retain it only as a baseline if needed for controlled measurement.
 - During internal reasoning, only read-only/query/calculation/inspection tools may run. Write/mutation tools are blocked until the reasoning/plan has reached its commit boundary; then validated writes are executed as a separate post-reasoning phase.
+- Add **Conversation History Snapshot Retrieval (CHSR)** as a KV-independent, tree-aware approximate recall path over observable conversation/decision/tool traces. Extend the existing shared Retriever / MarkdownHistoryCache and SQLite FTS5 path; use Rust only for measured bounded descriptor/tree-comparison work. IDs are references, not search keys. Hidden chain-of-thought capture is not assumed. Design: [2026-12-08 CHSR](2026-12-08_conversation-history-snapshot-retrieval.md).
 - Training sources listed in §8 are registered as candidates, not automatically approved training inputs. Provenance, row-level licensing, duplication, contamination and task-family splits remain mandatory.
 
 ## 1. Quantizer research: BSQ / LGQ / LFQ
@@ -253,6 +254,15 @@ Separate read/query operations from writes:
 - Read-only result freshness must be rechecked before a deferred write if the target may have changed.
 
 This is a model/host protocol rule, not a prompt-only instruction. Host enforcement is required.
+
+### 5.5 Conversation-history snapshot retrieval (CHSR; PLAN ONLY)
+
+- Keep CHSR independent of model KV/recurrent cache and distinct from INT-2 low-resolution **model-state** snapshot discovery. Its searchable objects are immutable conversation/decision/tool-event trees, not model checkpoints.
+- Reuse MarkdownHistoryCache, FTS5/BM25, MMR and the shared Retriever contract; do not introduce a parallel history store or memory manager. SQLite holds queryable metadata and rebuildable indexes; canonical transcript/trace remains authoritative.
+- Match by lexical, semantic/adapter-exposed representation, typed tree structure, intent/constraints and verified outcome. Store byte/character counts and tokenizer-fingerprinted exact token counts as separate features. Stable IDs only resolve returned candidates.
+- Record observable structured frames and tool/evidence traces; do not claim hidden CoT access. Provide a concise read-only candidate hint at a supported prefill/next-decision boundary; never auto-replay prior tools or permissions.
+- Rust is optional and limited initially to measured descriptor/tree comparison/reranking hot paths behind the existing native fallback boundary. Python remains the reference; add a Rust SQLite driver only if end-to-end benchmarks justify it.
+- Implementation depends on typed trace/provenance, tokenizer/model fingerprints, retrieval evaluation corpus, and host read/write barriers. Full design and acceptance gates: [CHSR design](2026-12-08_conversation-history-snapshot-retrieval.md).
 
 ## 6. Ordered route and dependency gates
 
