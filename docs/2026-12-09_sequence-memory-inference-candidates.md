@@ -36,6 +36,22 @@ Prediction-streak-based KV reuse with periodic recomputation, invalidation after
 
 **Comparison contract:** PURL changes learned revision behavior; ASRD changes anchor-guided inference; Rider reduces recomputation while retaining rollback. Evaluate separately first, then PURL+ASRD, PURL+Rider and all-three only if their cache/state contracts are compatible. Track quality, correction precision/recall, damage to correct tokens, NFEs, rollback count, recomputed positions, KV bytes, latency and peak memory.
 
+
+### Gram2Token — selected grammar-constrained decoding optimization
+Paper: *Gram2Token: Enabling Run-time GPU-Native Grammar-Constrained Decoding for LLMs* https://proceedings.mlr.press/v306/hua26b.html
+
+Compiles grammar/tokenizer transitions into GPU-native token validity masks and transition tables, reducing CPU↔GPU parser synchronization during structured generation. It accelerates enforcement of a grammar; it does not establish semantic correctness. Evaluate only where a supported GPU backend and repeated grammar use justify preprocessing.
+
+### Lookahead-then-Verify (LAVE) — selected diffusion constrained-decoding candidate
+Paper: *Lookahead-Then-Verify: Reliable Constrained Decoding for Diffusion LLMs under Context-Free Grammars* https://arxiv.org/abs/2602.00612
+
+Uses sampled lookahead completions to test whether proposed tokens can extend to a valid CFG string while other positions remain masked; includes a recovery path for repeated rejection. It addresses the non-prefix intermediate states of diffusion generation, unlike ordinary autoregressive prefix parsing.
+
+### SASFT — selected multilingual output-control training candidate
+Paper: *SASFT: Sparse Autoencoder-guided Supervised Finetuning to Mitigate Unexpected Code-Switching in LLMs* https://proceedings.iclr.cc/paper_files/paper/2026/hash/17826a22eb8b58494dfdfca61e772c39-Abstract-Conference.html
+
+Uses SAE-derived language features to guide SFT against unintended code-switching. Treat as a controllable language-consistency objective, not a universal ban on mixed-language output; explicitly requested code-switching must remain possible. Measure language adherence, intended switching, multilingual competence and regression separately.
+
 ## 3. RAG and KV-cache / agent-state systems
 
 ### SR-RAG — already selected; primary source router
