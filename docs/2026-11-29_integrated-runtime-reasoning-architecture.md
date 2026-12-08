@@ -1,13 +1,13 @@
 # 2026-11-29 — 統合動的実行・推論・記憶再利用アーキテクチャ
 
-> **Status: PLAN ONLY / research and interface alignment.** 本書はBurn × StarPU/DARTS、Effective Neuron、H-Net × Mamba-3 × NCM/RQ-MoE、LRT/DiffuPlan/CID、低解像度キャッシュ・snapshot検索、計算/コード作業委託を一つの責務分離で整理する。実装・学習・checkpoint昇格・provider切替・任意コード実行を許可するものではない。
+> **Status: PLAN ONLY / research and interface alignment.** 本書はBurn × StarPU/DARTS、Effective Neuron、H-Net × Mamba-3 × HMDLM、LRT/DiffuPlan/CID、低解像度キャッシュ・snapshot検索、計算/コード作業委託を一つの責務分離で整理する。実装・学習・checkpoint昇格・provider切替・任意コード実行を許可するものではない。
 >
 > **Schedule authority:** 全体順序と完了ゲートは `docs/2026-11-13_master-implementation-plan.md`。短期キューは `docs/EXECUTION_QUEUE.md`。詳細研究は各trackと本書に置く。
 
 ## 0. 今回の統合で維持する意図・固定条件
 
 1. Native DC-Mの単一共有GRU方針、現行checkpoint/tokenizer契約、Dense baselineを無断で置き換えない。
-2. H-Net、NCM、RQ-MoE、Mamba-3は同一機能ではない。個別baselineを測定してから接続する。
+2. H-Net structural chunking、HMDLM position-priority denoising、Mamba-3 sequence mixingは別の責務である。plain HMDLM baseline後に個別比較する。
 3. LRT、DiffuPlan、CIDは推論の異なる層を扱う。最初から全機構を常時重ねない。
 4. Effective Neuronのlogical ID/state/topologyと、物理device buffer/workerは分離する。Burnは計算実行候補、StarPU/DARTSはtask/data scheduling候補であり、いずれもEffective Neuronの正本を所有しない。
 5. 低解像度キャッシュは探索用の近似表現、snapshotは復元用の不変状態、evidenceは事実の根拠であり、互いに代替させない。
@@ -19,50 +19,47 @@
 
 | 層 | 主な候補 | 担当すること | 担当しないこと |
 |---|---|---|---|
-| 表現・系列処理 | H-Net + Mamba-3 | 動的chunking、階層系列処理、長系列の計算量削減候補 | NCMのResidual-VQや意味コードを自動的に代替しない |
-| 潜在表現・粗→細生成 | NCM + RQ-MoE | multiscale residual code、level-wise generation、入力条件に応じた量子化候補 | H-Netのchunk boundary決定やtool workflow管理を代替しない |
+| 表現・系列処理 | H-Net + Mamba-3 | 動的chunking、階層系列処理、長系列の計算量削減候補 | HMDLMのposition-priority labelsを代替しない |
+| 潜在表現・粗→細生成 | HMDLM | per-position hierarchy labels、joint token/hierarchy masking、hierarchy-first then token denoising | H-Netのstructural chunkingやGraphPlanのhard dependencyを代替しない |
 | 推論制御 | LRT + DiffuPlan + CID phase 1 | latent refinement、変更箇所選択、思考中の非同期情報要求 | Evidenceの正本、Host permission、実行結果検証を所有しない |
 | 記憶再利用 | low-resolution cache + labelled snapshots | 類似状態の候補探索、必要な過去状態の再利用提案 | 近似一致だけで完全状態を復元したり事実認定しない |
 | 動的活性・実行 | Effective Neuron + Burn + StarPU/DARTS | active logical subset、計算配置、task unlock、data locality、transfer overlap | 論理Neuron ID、canonical state、Hard budgetを外部schedulerへ移譲しない |
 | 作業委託 | TaskTree / peer-slot / approved executor | 計算・検証・sandbox内コード作業の分割、割当、回収 | TaskTreeと競合する別workflowや無制限の常駐agentを作らない |
 | 統治・検証 | Host / ResourceBudget / Evidence / VerifiedToolTraceStore | hard limit、permission、source provenance、verification、rollback | モデルの自己評価だけでPASSや実行許可を発行しない |
 
-## 2. H-Net × Mamba-3 × NCM × RQ-MoE
+## 2. H-Net × Mamba-3 × HMDLM
 
-### 2.1 役割を分けた構成仮説
+### 2.1 責務境界
 
-- **H-Net:** 内容・文脈依存のdynamic chunkingと階層Encoder/Main Network/Decoderを提供する。Byteとbyte-level BPEの基準比較を維持する。
-- **Mamba-3:** H-Netの系列処理部またはNCM generatorのsequence mixerを置き換える候補。最初はH-NetのMamba-2 encoder/decoder側を個別に置換し、main networkは原構成のまま比較する。Mamba-3 generatorへの置換は別ablationとする。
-- **NCM:** multiscale residual VQ-VAEで系列を粗→細の離散code hierarchyにし、levelを順に生成する。各level内のcode位置は並列予測する。
-- **RQ-MoE:** residual quantizationのcodebookを入力依存にする候補。NCMの各residual levelへそのまま適用可能と仮定せず、同じstage・同じ情報境界で交換できるadapterを評価する。
-  Code importanceはstage/Expert条件付きで評価し、uniqueness・task contribution・merge後のreconstruction loss・conditional utilityを分離する。global low-frequencyだけでdead-code merge/reclaimを決めず、rare specialist codeは必要なら保護/DORMANT保持する。Merge / Split / Share / ReallocateはRQ-MoE routingとは別のablationとして扱う。
-
-これらは直列に全て重ねることが初期目標ではない。H-Netの動的分割とNCMのmultiscale quantizationが同じ情報を二重に圧縮していないか、RQ-MoEがNCMのlevel別残差分布と両立するかを測る。
+- **HMDLM:** per-position task-priority hierarchyをtoken stateと同時にmaskし、reverse stepごとにhierarchyを先に更新してからtokenを予測する。これは現行の唯一の予定hierarchical masked-diffusion objective。
+- **H-Net:** 内容依存dynamic chunkingとhierarchical Encoder/Main/Decoderを担う独立したStructural Level。HMDLM priority labelとは別の情報軸。
+- **Mamba-3 / DiffuMamba-H:** HMDLM denoiserまたはH-Net sequence mixerのbackbone候補。HMDLMのloss、labeler、reveal scheduleを固定したまま置換比較する。
+- **GraphPlan:** dependency DAG、readiness、hard prerequisites、execution stateを所有する。HMDLMの確率的reveal scheduleは実行可能性を保証しない。
+- Residual-VQ、RQ-MoE residual codebooks、frozen codec、NCM coarse-to-fine generatorは現行計画から除外する。
 
 ### 2.2 再現順序
 
-1. **Paper-faithful external reference:** reproduce the original NCM multiscale residual-VQ tokenizer + Transformer generator objective as an isolated, non-resident research baseline, including coarse-to-fine level ordering and parallel prediction of positions within each level. This is a comparison/reproduction reference, not a second Native DC-M main model.
-2. **H-Net reference:** 公式H-NetのByte/BPE baseline、dynamic chunking、reconstruction、boundary分布を個別に測る。H-Net Byte/BPE segmentationとNCM interoperabilityの正式な統合評価はmaster plan P4のparallel research trackに属する。P1-NCMではsource/architecture auditや非学習のreference comparisonを先行できるが、P1 data/holdout gateとP4 interop gateを飛び越えない。
-3. **H-Net + Mamba-3 encoder/decoder:** H-NetのMamba-2 sequence modulesをMamba-3へ置き換える候補。chunk boundary entropy、chunk length、ratio loss、reconstruction、長系列品質を再校正する。
-4. **NCM + Mamba-3 generator:** NCMのTransformer generatorをMamba-3系へ置換する派生候補。これは論文忠実なNCM再現ではなく、NCM objectiveを保ったbackbone adaptationとして別名・別checkpoint lineageで管理する。
-5. **NCM + RQ-MoE quantizer:** vanilla residual codebookと同じ入力・residual stage・decoder条件で比較する。Expert routing、code utilization、per-level reconstruction、decode costを記録する。
-6. **Composition:** H-Net outputをNCM codecへ渡す構成は、P4のH-Net Byte/BPE segmentation・NCM interoperability baseline後に限り、H-Net-only / NCM-only / compositionを同一データ・計算・品質条件で比較する。H-NetとNCMの二重hierarchyが有用性を示さなければ採用しない。
-7. **Native compatibility:** 上記のMamba-3/Transformerを含む実験branchは、現在の単一共有GRU Native mainlineとは別のreference/accelerated trackとして扱う。GRU方針を変える判断は、品質・速度・メモリ・学習費用・実機対応を比較した別decision recordが必要。
+1. **Plain HMDLM reference:** arXiv:2610.29255のjoint token/hierarchy corruption、hierarchy prediction、hierarchy-conditioned token prediction、per-level reveal scheduleをpaper-to-code traceability付きで再現する。公式実装の存在は未確認なので、paper-based reproductionとして扱う。
+2. **Backbone replacement:** 同一HMDLM objective/labeler/scheduleでbidirectional Transformer referenceとbidirectional Mamba / DiffuMamba-Hを比較する。causal Mamba/GRUをmasked denoisingと等価と仮定しない。
+3. **H-Net structural path:** plain HMDLMが安定した後に限り、H-Net chunk/dechunkを追加する。chunk boundaryをsampleごとにfreezeするかdenoising stepごとに更新するかを分けて評価する。
+4. **GraphPlan labels:** GraphPlanが明示的に持つdependency/readiness情報からpriority labelを作るadapterを評価する。labeler provenanceを保持し、hard dependency自体はGraphPlanに残す。
+5. **Native promotion:** reference/backbone candidateは非residentのまま独立評価し、既存P1/P3/P5の品質・state・resource・promotion gateを通過した構成だけを昇格候補にする。
 
-### 2.3 NCMのparallelismを壊さない条件
+### 2.3 H-NetとHMDLMの合成条件
 
-NCMの要点はlevel順の粗→細生成と、同一level内の全position予測を並列に行うこと。一般的なcausal Mamba-3 blockを同一levelのpositionsへそのまま適用すると、position間に逐次依存が入り、NCMのlevel内parallel semanticsが変わる可能性がある。
-
-そのためMamba-3は、(a) level全体のconditioning representationを作る経路、(b) position間の依存を持たないparallel readout、(c)独立block/segment単位の処理、などを分けて検証する。並列性を失った構成を「NCM同等」と扱わない。訓練時のparallel scan可能性と、推論時の全position同時出力は別々に確認する。
+- H-Net structural depthとHMDLM priority levelを同一視しない。浅いchunkでも優先度が低い場合があり、深い位置でも先に復元すべき場合がある。
+- H-Net boundaryはdenoising step間で変化するとhidden state/cacheの無効化を起こし得る。freeze / refresh / noise-conditioned boundaryを独立ablationにする。
+- H-Netのtarget/future residualをfree-generation decoderへ漏らさない。生成時に利用できるのは観測済みconditioningと生成済み状態のみ。
+- 変動長batch、padding、chunk imbalance、step間state invalidation、再構成品質、NFE、throughput、p50/p95、peak memoryを測る。
+- Compositionがplain HMDLMより品質/資源Paretoで優位でなければ、H-NetとHMDLMを独立に保つ。
 
 ### 2.4 必須評価
 
-- Byte / byte-level BPE、H-Net-only、NCM-only、H-Net→NCM、Mamba-3置換、RQ-MoE置換を明確に識別する。
-- per-level assignment histogram、active-code fraction、dead-code、perplexity、effective rank、residual energy、quantization/reconstruction error。
-- chunk boundary rate/entropy、chunk-length distribution、sequence compression ratio、UTF-8/Unicode・日本語・コードの保持。
-- generation correctness、semantic/detail retention、parallel positions per level、forward count、FLOPs、throughput、p50/p95 latency、peak memory。
-- tokenizer/codec/generator/checkpoint hash、license、dataset provenance、training token/step budget、resume/restore parity。
-- PC/GPU系のupstream実績をAndroid/Adrenoへ外挿しない。Mamba-3のbuild・device・kernel supportはtargetごとにprobeする。
+- hierarchy labeler別の分布・per-level accuracy・calibration・unknown/invalid率。
+- token denoising loss、task exact accuracy、PPL/generation PPL、sequence validity、OOD/long-sequence retention。
+- reverse step数、per-step compute、NFE、wall-clock、throughput、peak memory、resume/replay/restore parity。
+- labeler, tokenizer, denoiser, head, schedule, data split, code revisionのfingerprint。
+- upstream benchmark値をDC-MやAndroid/Adrenoの結果として扱わない。
 
 ## 3. 推論制御：LRT → DiffuPlan → CID phase 1
 
@@ -105,7 +102,7 @@ NCMの要点はlevel順の粗→細生成と、同一level内の全position予�
 各snapshotは少なくとも以下を持つ。labelは検索の絞り込み・説明・保護に使い、単一scoreに早期圧縮しない。
 
 - kind / modality / task family / subtask / context scope
-- representation level / H-Net chunk or NCM residual level / Effective Neuron topology fingerprint
+- denoising step / mask pattern / HMDLM labeler / H-Net chunk / Effective Neuron topology fingerprint
 - model、checkpoint、tokenizer、schema、conditioning、source/evidence fingerprint
 - intent、preconditions、postconditions、state delta、success/failure/unknown
 - confidence、verification status、source lineage、time/revision
@@ -255,17 +252,15 @@ Fallback条件にはworker unavailable、queue/deadline超過、resource budget�
 All results above are upstream reference claims until independently reproduced under DC-M's data, hardware, state contract and matched compute budget.
 
 
-## 8. Unified H-Net × NCM composition and residual-safe generation (2026-11-29)
+## 8. Unified H-Net × HMDLM structural integration
 
-The detailed, stepwise schedule is in `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md`.
+The former H-Net × NCM residual-code composition is retired. The current architecture and acceptance sequence are defined by `docs/2026-12-09_hmdlm-integration.md`.
 
-- H-Net Encoder/Main/Decoder are functional stages of one architecture, not three separately deployed resident models. NCM is integrated as the central multiscale latent codec/generator through a shared representation contract.
-- Target graph: H-Net Encoder + dynamic boundaries → latent/boundary adapter → NCM multiscale residual-VQ → coarse-to-fine generator → H-Net Decoder/dechunker.
-- H-Net chunk hierarchy and NCM residual-code hierarchy remain distinct. Compare independent, aligned and nested mappings; do not double-compress by default.
-- The H-Net residual path is a useful complement only when generation-safe. Observed input residual may be used for conditioning; target/future residual must not reach the decoder. Convert useful target residual information into generated NCM residual codes or a decoder correction predicted only from generated codes and valid conditioning.
-- Separate codec reconstruction, conditional continuation and free generation. Add explicit leakage tests and train/inference mask parity.
-- P1-NCM baseline and shared-GRU generator remain as currently scheduled. Formal H-Net Byte/BPE training and H-Net→NCM composition remain P4-gated. Paper-faithful Transformer NCM is an isolated external reference; no second resident Native model is added.
-- Mamba-3 H-Net replacement, Mamba-3 NCM generator and RQ-MoE quantizer remain independent ablations.
+- H-Net Encoder/Main/Decoder provide optional dynamic structural chunking.
+- HMDLM provides token-position priority labels and hierarchy-first masked denoising; it has no Residual-VQ codec or codebook.
+- H-Net structural depth and HMDLM priority are independent axes. Composition is evaluated only after plain HMDLM is stable.
+- GraphPlan retains hard dependency/readiness enforcement; HMDLM reveal schedules remain soft probabilistic preferences.
+- No target/future H-Net residual may leak into free-generation denoising.
 
 ## 9. Burn × StarPU/DARTS replacement clarification (2026-11-29)
 
