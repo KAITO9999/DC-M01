@@ -258,7 +258,7 @@ The required minimum is two **unassigned idle slots**, in addition to any active
 
 ## 2026-12-02 latest integrated route (supersedes prior tool-execution note)
 
-- **Current route detail:** `docs/2026-12-02_unified-learning-and-runtime-roadmap.md`; global phase authority: `docs/2026-11-13_master-implementation-plan.md` (updated 2026-12-02).
+- **Current route detail:** `docs/2026-12-02_unified-learning-and-runtime-roadmap.md`; global phase authority: `docs/2026-11-13_master-implementation-plan.md` (updated 2026-12-08).
 - **Quantizers:** add BSQ / LGQ / LFQ as text-latent candidates alongside canonical NCM residual-VQ. Image-domain results are not text-transfer proof; compare quantizer transplant, light adaptation, strong retraining and from-scratch under matched text holdouts.
 - **Compression ratio:** model may choose among supported r values; default r=16. Train across multiple r values. This is independent from NCM hierarchy.
 - **NCM:** select the best fixed hierarchy and freeze it. Audit actual source before reusing any terminal/sufficiency predictor; official NCM does not document adaptive level early-exit. Fixed-depth fallback remains.
