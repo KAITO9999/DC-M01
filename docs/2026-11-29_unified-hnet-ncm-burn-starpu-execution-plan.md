@@ -1,5 +1,8 @@
 # 2026-11-29 — Unified H-Net × NCM / Burn × StarPU-DARTS integration and execution plan
 
+> **SUPERSEDED (2026-12-09):** This file is retained as historical design/audit evidence only. The active hierarchical-generation plan is HMDLM in `docs/2026-12-09_hmdlm-integration.md`. Do not execute the former NCM Residual-VQ / codec-freeze / generator / corruption-policy steps or the former HDLM-family comparison route. Current decisions in the master plan and HMDLM document override this snapshot.
+
+
 > **Status: PLAN ONLY / schedule clarification.** This document unifies the current H-Net/NCM composition proposal, H-Net residual-path handling, and Burn × StarPU/DARTS runtime migration order. It does not implement code, start training, change checkpoints, select a new runtime, or authorize arbitrary execution.
 >
 > **Authority:** Project-wide order remains in `docs/2026-11-13_master-implementation-plan.md`. This document specifies the integration design and the next actionable work. The queue is `docs/EXECUTION_QUEUE.md`.
