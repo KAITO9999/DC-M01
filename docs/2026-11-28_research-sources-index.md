@@ -368,3 +368,12 @@
 ## 10. Unified integration schedule pointer (2026-11-29)
 
 The detailed current integration and next-step procedure is `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md`. This is a schedule/design reference only; upstream research results remain separate from DC-M reproduced evidence.
+
+### S40 — DiffuMamba / DiffuMamba-H
+
+- Status: **[CANDIDATE] [MECHANISM-ONLY] [REFERENCE-ONLY] [PLATFORM-LIMITED]**
+- Paper: *DiffuMamba: High-Throughput Diffusion LMs with Mamba Backbone*, ICML 2026, PMLR 306:113484–113504. https://proceedings.mlr.press/v306/singh26d.html ; arXiv: https://arxiv.org/abs/2511.15927
+- Architecture: bidirectional Mamba masked-diffusion denoiser; DiffuMamba-H interleaves attention layers with Mamba blocks.
+- DC-M use: test DiffuMamba-H as an alternative HDLM denoiser backbone while keeping HDLM's hierarchy, corruption, reverse process and loss unchanged. Compare Transformer, pure bidirectional Mamba and hybrid Mamba-H.
+- Evidence: paper reports up to 4.3× long-sequence inference throughput for DiffuMamba-H and up to 8.2× for pure DiffuMamba; do not interchange the figures. Hybrid attention retains attention-related sequence costs.
+- Limitation: not a semantic hierarchy, not an NCM residual-VQ tokenizer/generator, and not a drop-in NCM replacement. Official code repository was not confirmed in this audit; no Android/Adreno portability or DC-M reproduction is established.
