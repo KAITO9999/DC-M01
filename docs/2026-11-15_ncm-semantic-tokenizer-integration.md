@@ -1,5 +1,8 @@
 # NCM / Semantic Learning / Tokenizer Integration Plan (2026-11-15)
 
+> **SUPERSEDED (2026-12-09):** This file is retained as historical design/audit evidence only. The active hierarchical-generation plan is HMDLM in `docs/2026-12-09_hmdlm-integration.md`. Do not execute the former NCM Residual-VQ / codec-freeze / generator / corruption-policy steps or the former HDLM-family comparison route. Current decisions in the master plan and HMDLM document override this snapshot.
+
+
 ## Objective
 
 Build a learned coarse-to-fine text path for DC-M01 while preserving the existing
