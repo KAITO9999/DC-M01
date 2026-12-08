@@ -1,3 +1,5 @@
+> **2026-12-09 hierarchy decision:** HMDLM replaces the former NCM learned codec/generator plan. The old NCM-specific variable-resolution/corruption wording below is superseded by `docs/2026-12-09_hmdlm-integration.md` where it conflicts.
+
 # DC-M01 中核設計思想 — メモリ内に作業世界を持つAI
 
 - 文書種別: 最上位の設計方針・長期目標
@@ -465,7 +467,7 @@ DC-Mの自律性は、与えられた固定pipelineの中で次のtokenを選ぶ
 1. **Representation resolution:** base token、latent/code、局所chunk、macro/global level等の解像度。
 2. **Epistemic state:** observed / inferred / predicted / unknown / contradicted。解像度とは独立。
 3. **Execution depth:** 何段階を使い、skip/subdivide/revisitするか。
-4. **Initial corruption/noise state:** seed、mask/replacement位置、分布、強度。NCMの離散code corruptionを主候補とし、連続latent perturbationは別実験にする。
+4. **Initial corruption/noise state:** seed、mask/replacement位置、分布、強度。HMDLMのtoken/hierarchy joint maskingとper-level reveal scheduleを主候補とし、連続latent perturbationは別実験にする。
 5. **Operation scope/granularity:** 対象region・token span・latent group・unit size。ノイズ強度と同義にしない。
 6. **Temporal/resource policy:** schedule、iteration、stop/continue/resume/rollback、slot count/occupancy、context/KV budget、minimum idle capacity。
 
@@ -478,10 +480,10 @@ DC-Mの自律性は、与えられた固定pipelineの中で次のtokenを選ぶ
 ### 17.4 Native core・安全境界との整合
 
 - これは表現解像度・操作規模・反復方針の適応であり、実行中にGRUのhidden width/weight shapeをresizeすることではない。Adaptive Widthの変更は既存§7.5の通りjob/checkpoint boundaryで行う。
-- NCMの学習codec/generatorを追加する場合も、Native main coreは単一共有GRUとし、別の常駐Transformerを暗黙に主モデル化しない。並列level predictionとの両立は測定・設計上の未解決点として扱う。
+- HMDLMをNativeへ統合する場合も、denoiser backboneは独立したbidirectional referenceから検証する。causal shared-GRUをmasked denoisingと同等と仮定しない。resident化は品質・資源・state gate後に限る。
 - Model-adjustable valueとhost immutable boundaryの分類は、master plan §17に従う。認可・外部作用・評価器・quota・停止/復旧・integrityはhost-ownedのままにする。
 
-詳細な学習順・loss・checkpoint/trace契約は `docs/2026-11-15_ncm-semantic-tokenizer-integration.md`、全体の依存と実行順は `docs/2026-11-13_master-implementation-plan.md` を参照。
+詳細な学習順・loss・checkpoint/trace契約は `docs/2026-12-09_hmdlm-integration.md`、全体の依存と実行順は `docs/2026-11-13_master-implementation-plan.md` を参照。
 
 ## 18. 同一モデルslotの自己拡張・占有制御と内部参照primitive (2026-11-21)
 
@@ -495,7 +497,7 @@ DC-Mの自律性は、与えられた固定pipelineの中で次のtokenを選ぶ
 
 内部の予定表は、必ず実行順を持つschedulerではなく、任意メモを独立ON/OFFできるToggle Notebookへ変更する。OFFは非参照であって削除/完了ではない。TaskTreeが実作業の状態と依存の正本となる。Timerはmonotonic clockベースの経過時間/期限観測primitive、immutable snapshotは指定時点のread-only状態像であり、取得後のlive更新を反映せず、読み取りでlive stateを変更しない。restoreは別権限・別操作とする。
 
-学習はtask分割/統合・割当 → slot追加/縮退・占有率 → typed inbox情報投入/再利用 → resident costとfailure penalty → 統合policyの順。P1 code/NCMと並行できるのはoffline trace準備とslot数に依存しないtask分割/統合学習。slot追加policyのonline接続は実API/計測/host evaluator完成後。詳細はmaster plan §19–20。
+学習はtask分割/統合・割当 → slot追加/縮退・占有率 → typed inbox情報投入/再利用 → resident costとfailure penalty → 統合policyの順。P1 code/HMDLMと並行できるのはoffline trace準備とslot数に依存しないtask分割/統合学習。slot追加policyのonline接続は実API/計測/host evaluator完成後。詳細はmaster plan §19–20。
 
 ## 2026-11-21 clarification — minimum idle capacity
 「最低待機数2」はactive slotを含むpool総数2ではなく、task未割当で直ちに受け入れ可能なidle slotを最低2枠維持する意味とする。active slotが増えれば、最低idle 2枠を別に残すため総slot poolも増える。resource hard limitに達した場合はhost側が新規受入/拡張を制限し、安全にdrainする。
