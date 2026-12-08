@@ -226,6 +226,16 @@ Only after a stable vector record contract exists:
 - explicit versioning and index invalidation;
 - then H-Net/NCM cross-space alignment as a separate experiment.
 
+### R5 — Shared-backbone width and multimodal latent sweep
+
+- Evaluate width/depth/head combinations at the planned **20M seed**, intermediate scale and **350M main target**; treat **1B as a hard ceiling**, not a required scale. Report inference-resident parameters separately from training-only encoders/decoders.
+- Use both parameter-matched and compute-matched comparisons. Include the existing dense baseline, the planned width-expansion path, and at least one smaller-width model with additional depth or improved sequence efficiency where practical.
+- Measure nominal embedding/hidden/latent width separately. Track effective rank, participation ratio, covariance spectrum, per-dimension activation/gradient/update norm, dimension utilization, old-task retention, new-task gain and cross-modal alignment.
+- Keep distinct representation families for text/code, 2D image, realistic 3D, anime-style 3D and video. Test whether shared dimensions are genuinely reused across modalities or whether modality-specific subspaces are needed; measure negative transfer and representation interference.
+- Color/pixel precision is not latent width. Do not force RGB16 as the universal visual input/output contract. Evaluate color space, gamut, HDR/range, alpha and variable precision while preserving source metadata and round-trip fidelity.
+- 3D geometry/topology/material/pose/camera and video time/motion are typed structure, not merely extra image channels. Test their adapters against a shared latent contract without flattening away structural constraints.
+- Increase width only when new dimensions become active and provide measurable capability gains at acceptable latency/memory. If the old capability survives but new dimensions remain inactive, test optimizer geometry, curriculum, Nested Dropout and gradual readout unfreezing before widening further.
+
 ## 6. Adoption gates
 
 - No replacement of the active embedding layer based only on compression ratio.
