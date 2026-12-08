@@ -48,7 +48,7 @@ DC-Mの「メモリを単なる履歴置き場ではなく、状態・接続・�
 - **Effective Neuron Runtime**: まずはmemory-resident state graphのCPU参照実行器。GRU hidden stateそのもの、学習済み言語能力、モデル内部の自律思考と誤認しない。
 - **実行runtimeとの境界 (2026-11-29)**: Effective Neuronはlogical neuron ID / topology / activation / canonical stateの所有者であり、Burnはtensor/kernel実行候補、StarPU/DARTSはcoarse task DAG・worker・data locality・transfer scheduling候補とする。physical data handle/replicaはadapter側の一時mappingで、logical stateの正本をStarPUやBurnへ移さない。統合詳細は`docs/2026-11-29_integrated-runtime-reasoning-architecture.md` §5。
 - **次の統合点**: Native modelがtyped memory read/updateを呼べる境界を作る。prompt文字列へmemoryを混ぜるだけの現行経路と、モデル状態から直接memory操作する経路を別々に計測する。
-- **NCMInferencePath**: 現在は複雑度ヒューリスティックによるcontext/routing計画。学習済み多段推論や独立4回生成とは扱わない。
+- **IterativeRefinementPlanner**: 現在は複雑度ヒューリスティックによるcontext/routing計画。学習済み多段推論や独立4回生成とは扱わない。
 - **MoE**: `LatentExpertPool`はNative GRUのforward/generationへ実接続されている。削除せずoptional baselineとして維持し、学習・品質・速度のablation後に採否を決める。
 - **Burn / StarPU / DARTS**: Burnはkernel executor候補、StarPUはtask/data runtime、DARTSはdata-aware unlockとlocality/eviction policy候補。Effective Neuronのlogical activation ownerやDC-MのResourceGovernor / PlacementLedgerを置換しない。まずBurn CPU operationをStarPU CPU codeletから呼ぶ検証を行い、device buffer/queue interopは別gateとする。
 - **外部Qwen**: optional teacher/reference route。Native DC-Mの主モデル・Effective Neuron本体にしない。
@@ -144,7 +144,7 @@ DC-Mの「メモリを単なる履歴置き場ではなく、状態・接続・�
 
 ## 2026-11-29 — Burn × StarPU/DARTS ownership and replacement order
 
-**Status: PLAN ONLY.** See `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md`.
+**Status: PLAN ONLY.** See `docs/2026-12-09_hmdlm-integration.md (hierarchy generation)`.
 
 - Effective Neuron remains the canonical owner of logical neuron IDs, topology, activation proposals and logical state. It does not become a StarPU task graph or Burn tensor object.
 - Burn is a candidate executor for tensor/kernel operations; StarPU/DARTS is a candidate coarse task/data scheduler. They are complementary and must be evaluated separately before composition.
