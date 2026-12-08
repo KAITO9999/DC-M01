@@ -98,14 +98,14 @@ class AttentionIOTests(unittest.TestCase):
         self.assertEqual(sequence_lengths[:2], [routing_length, conditioned_prefix_length])
         self.assertEqual(sequence_lengths[2:], [1] * (len(sequence_lengths) - 2))
 
-    def test_ncm_conditioning_is_in_the_actual_gru_prefix(self):
-        from src.ai.duplex_inference import NCMInferencePath
+    def test_refinement_conditioning_is_in_the_actual_gru_prefix(self):
+        from src.ai.duplex_inference import IterativeRefinementPlanner
         from src.ai.native.model import CharTokenizer
 
         prompt = "Compare options and verify"
         structural = ["constraints and dependencies"]
         details = ["evidence and examples"]
-        planner = NCMInferencePath()
+        planner = IterativeRefinementPlanner()
         plan = planner.plan(prompt, context_count=len(structural), background_count=len(details))
         conditioning = planner.build_routing_context(
             prompt, structural_inputs=structural, detail_inputs=details, plan=plan,
@@ -117,7 +117,7 @@ class AttentionIOTests(unittest.TestCase):
             lambda _module, inputs, _output: observed.append(int(inputs[0].shape[1]))
         )
         try:
-            model.generate_ncm(
+            model.generate_refined(
                 prompt, tokenizer, structural_inputs=structural,
                 detail_inputs=details, max_new_tokens=2,
             )
@@ -131,7 +131,7 @@ class AttentionIOTests(unittest.TestCase):
         self.assertGreaterEqual(len(observed), 3)
         self.assertEqual(observed[0], expected_prefix)
 
-    def test_ncm_conditioning_reaches_non_moe_generation(self):
+    def test_refinement_conditioning_reaches_non_moe_generation(self):
         from unittest.mock import patch
 
         from src.ai.native.model import CharTokenizer
@@ -146,7 +146,7 @@ class AttentionIOTests(unittest.TestCase):
             return drafts[len(captured) - 1]
 
         with patch.object(model, "generate_cached", side_effect=fake_generate):
-            result = model.generate_ncm(
+            result = model.generate_refined(
                 "Compare options and verify", tokenizer,
                 structural_inputs=["constraints"], detail_inputs=["evidence"],
             )
