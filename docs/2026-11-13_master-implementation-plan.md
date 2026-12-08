@@ -945,7 +945,7 @@ This is a schedule/design update only. It does not mean any gate, model, runtime
 
 ---
 
-## 23. 2026-12-02 統合学習・表現・推論実行ロードマップ（最新正本更新）
+## 23. 2026-12-08 統合学習・表現・推論実行ロードマップ（最新正本更新）
 
 **詳細手順:** `docs/2026-12-02_unified-learning-and-runtime-roadmap.md`。本節は本書の唯一の全体順序・依存ゲートを維持したまま、2026-12-02時点の新しい採否判断を正本へ反映する。これ以前の予定表・個別研究文書に異なる候補や順序が残る場合は、本節と詳細ロードマップを優先し、古い記述は履歴/比較基準として扱う。
 
@@ -1022,7 +1022,7 @@ This is a schedule/design update only. It does not mean any gate, model, runtime
 6. GraphPlan + LLMCompiler executor + P-ReAct + revision tree + post-reasoning write phaseを、既存TaskTree/VerifiedToolTraceStore/ResourceBudget/Host Gatewayへ統合する。
 7. P2–P7は既存のmaster dependency gatesに従い、品質・resource・restore・rollbackを通過した部品だけを昇格する。
 
-**Status:** 正本・予定表の更新のみ。quantizer、r-selector、NCM hierarchy、BLT-S、GraphPlan executor、P-ReAct、モデル重み、checkpoint、active runtime、学習処理は変更・有効化していない。
+**Status (23.1–23.8):** 正本・予定表の更新のみ。quantizer、r-selector、hierarchy、BLT-S、GraphPlan executor、P-ReAct、モデル重み、checkpoint、active runtime、学習処理は変更・有効化していない。
 
 
 ### 23.9 単一モデルの統合目標と段階的parameter budget（2026-12-08）
