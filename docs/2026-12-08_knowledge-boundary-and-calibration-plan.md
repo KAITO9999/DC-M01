@@ -250,7 +250,9 @@ Paper: Mytsyk, Zhang & Krishnamurthy, *Mitigating LLM sycophancy with RL-based f
 
 Know Before You Fetch remains a comparison paper, not the default retrieval policy. Its own reported matched-accuracy cost model shows model-dependent latency: approximately +27% on Qwen3-8B and -8% on Qwen3-32B. Therefore, a calibrated gate does not guarantee end-to-end speedup.
 
-### 8.1 Primary candidate: Self-Routing RAG (SR-RAG)
+### 8.1 Selected for DC-M implementation planning: Self-Routing RAG (SR-RAG)
+
+**Status:** SELECTED / PLANNED; not implemented or enabled. Promote SR-RAG to the primary planned source-routing mechanism. The first integration design must reuse existing context retrieval and provenance/reliability components; it must not create a parallel retrieval store, source ledger, confidence ledger or resource governor. Initial source set: parametric model knowledge, H-Net/NCM memory, conversation/history evidence, and external retrieval. Preserve source identity, timestamp/freshness, reliability and correlation metadata through routing and answer generation. The policy may select one source or a justified combination; it must be able to abstain/ask for clarification when no source is sufficient. Keep existing HTTP/network permission frozen; routing over external retrieval is only a plan until the host permission boundary is explicitly changed.
 
 Paper: Wu et al., *Self-Routing RAG: Binding Selective Retrieval with Knowledge Verbalization*, Findings of IJCNLP-AACL 2026. https://aclanthology.org/2026.findings-aacl.28/
 
