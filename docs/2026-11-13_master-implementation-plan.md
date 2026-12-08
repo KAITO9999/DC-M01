@@ -690,6 +690,7 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
 | [PEARL](2026-11-28_research-track-pearl-predictive-embedding.md) | 検証済み視覚tool trajectoryの予測表現へのinternalization | P2 visual quality、画像tool trajectory corpus、P0/P1 provenance/evaluator |
 | [FlowAgent](2026-11-28_research-track-flowagent-tool-planning.md) | 長期tool taskのstate-conditioned plan prior、引数grounding、replan/stop | P0 protocol/trace、P1 provenance・family split。flow prior前にnon-flow baseline |
 | [NCM selective state reuse](2026-11-15_ncm-semantic-tokenizer-integration.md) §Selective state reuse | dLLM-Cache由来の領域別再利用候補管理とSPA-Cache由来の低次元proxy・選択的部分更新を、単一共有GRU/NCM階層状態へ適応 | P1-NCM codec/generator・fixed corruption baseline。永続cache/restoreはP3 full state bridge後 |
+| **ProSeCo — Progressive Self-Correction** | Masked Diffusion Modelにunmaskingと既生成tokenのcorrector学習を追加し、系列全体の反復修正・推論時compute scalingを検証する独立研究候補 | P1共通data/provenance/holdout gate後。通常MDLM・NCMとのmatched comparison。AR backboneやcanonical NCMを置換しない |
 
 ### 21.3 重複を避ける統合判断
 
@@ -700,6 +701,7 @@ P0.5完了前に動的slot拡張policyのonline学習は開始しない。共通
 5. **P1-NCMの正本仕様を維持する。** canonicalなP1-NCMはByte/BPE baseline → multiscale codec candidate → codec freeze → single-shared-GRU hierarchical generator → fixed discrete corruption baseline → model-controlled noise/scale policyの順で評価する。直近に実装したBLT-D/NCM/H-Net diffusion経路は別candidateとして隔離し、このcanonical routeと品質・表現・計算量・checkpoint互換性を比較する。BLT-Dの実装をもってResidual-VQ codec/generator計画やP1-NCM全体を完了扱いしない。
 6. **H-Netの用途を分離する。** BLT-D内のlearned segmentation、P4のByte/BPE segmentation、NCM hierarchyとのinteroperabilityを同一機能とみなさない。独立baseline後にのみcomposition/replacementを比較し、情報損失・downstream quality・compute costの改善が確認できた組合せだけを採用する。
 7. **ライセンス未確定の外部実装はreference-only。** 特にLatent ECoTとFlowAgentは予定書に記載されたroot licenseの不明/未設定を解消するまでコード・重み・データを取り込まない。PEARL/LaRAのMIT/Apache-2.0表記も、上流vendor・dataset・checkpoint・依存素材を個別確認する。
+9. **ProSeCoは独立した修正学習候補として扱う。** ProSeCoはMasked Diffusion Modelのunmasking/correctionを共同学習する方式であり、Medusa型AR speculative decodingやNCM Residual-VQ階層生成と同一視しない。P1共通data/holdout gate後に、canonical NCM・通常MDLMと同一task/compute条件で比較する。初期段階は論文・公式実装の再現監査と独立candidate評価に限定し、Native AR/NCMへの統合・checkpoint昇格は別途matched ablationを通過した場合のみ。
 8. **Resource Budget Autonomyは既存制御層の統合trackとする。** ResourceGovernor/ResourceAwareExecutionController/ResourceFeedbackController/Learning Signal IR/ComputeAllowance/VOC/Peer-slot/PlacementLedger/ResidentMemoryStoreを再利用し、第二のGovernor・reward ledger・placement DBを作らない。ComputeAllowance（task/session total allowance）とResourceBudgetVector（各物理domainの同時利用可能量）を分離する。system-wide pressureとmodel-attributable occupancyを区別し、通常occupancy costはREWARD_DECAYへ局所接続する。model-facing single-backend selectionは目標契約から外すが、低レイヤーのdevice capability/kernel compatibilityは保持する。
 
 ### 21.4 更新後の全体クリティカルパス
@@ -1048,3 +1050,16 @@ This is a schedule/design update only. It does not mean any gate, model, runtime
 - Detailed track: `docs/2026-11-28_embedding-representation-and-cuvs-track.md` §4–5。
 
 **Status:** 2026-12-08時点では設計目標・研究予定のみ。20M/350M/1Bのモデル構築、modality adapter統合、色/動画/3D codec、dimension sweep、checkpoint変更、学習runは本追記では開始していない。
+
+
+### 23.11 ProSeCo — Progressive Self-Correction candidate (2026-12-08)
+
+**Status: RESEARCH PLAN ONLY.** Add ProSeCo as a separate masked diffusion self-correction candidate. This is not an AR speculative-decoding head, not a replacement for canonical NCM, and not an approved Native runtime change.
+
+- Paper: *Learn from Your Mistakes: Self-Correcting Masked Diffusion Models* (2026): https://arxiv.org/abs/2602.11590
+- Official implementation and checkpoints: https://github.com/kuleshov-group/proseco ; project page: https://yair-schiff.github.io/proseco/
+- Reproduce the standard MDLM and ProSeCo paths under the P1 common provenance/data/holdout/resume/restore gate. Compare on identical backbone, tokenizer, data exposure, seeds, task families and inference compute.
+- Measure correction benefit and correction damage separately: initially correct tokens overwritten incorrectly, initially wrong tokens repaired, final task quality, calibration, diversity, OOD/long-sequence retention, NFE, wall-clock throughput, peak memory and training cost.
+- Compare with canonical NCM as a separate architecture family. NCM's residual-VQ levels and parallel coarse-to-fine generation are not ProSeCo-style retroactive token correction. Do not combine them until independent baselines show complementary gains.
+- Paper/project reports 8B LLaDA-based SFT results and 2–4× faster sampling regimes versus standard MDM baselines; these are not projections for DC-M's 20M–350M models. Audit upstream license, checkpoint and dataset provenance before importing assets.
+- No current model, Native AR path, NCM codec, tokenizer, checkpoint, active runtime or training configuration is changed by this plan.
