@@ -278,3 +278,40 @@ Searches did not identify a unique paper or implementation matching the exact ac
 - **MobileMoE (arXiv:2605.27358):** reference for on-device MoE architecture, fine-grained/shared experts, and active-versus-total parameter trade-offs. It is not a router replacement or an HDLM hierarchy. Use its smartphone profiling methodology as a reference; reproduce on the actual DC-M target before making performance claims.
 - **Branch-Train-MiX / BTX (arXiv:2403.07816):** reference for separately training specialist branches, assembling their feed-forward weights as MoE experts, and then fine-tuning token-level routing. This is an expert construction/training method, not an inference-time routing algorithm. Compare it with jointly trained LatentExpertPool only when matched seed architecture and sufficient training resources exist.
 - These paper references are indexed in configs/learning_data_sources.json under research_references; they are not downloadable training datasets and do not enable acquisition.
+
+
+## 10. Direct replacement is an explicit adoption path
+
+The project must not preserve a current mechanism merely because it already exists or because additive integration appears safer. When a mature upstream mechanism performs the same responsibility better, evaluate a direct replacement as a first-class option.
+
+- Compare same-role mechanisms first; do not stack alternatives by default. Require matched task/data/seed/compute and quality, latency, peak memory, stability, portability and maintenance measurements.
+- If a replacement passes the predeclared quality and resource gates, replace only the owning mechanism and retain the old implementation as an isolated benchmark/rollback baseline for the migration window. Do not keep duplicate active paths or compatibility shims without a real caller.
+- If the new method changes an interface or state contract, adapt at the narrow boundary; do not duplicate schedulers, memory stores, evidence ledgers or resource governors.
+- For the current MoE path, CoRM is a direct candidate for the linear token-to-expert gate; OT-Route is a direct candidate for the Top-K assignment/load-balancing stage; STAR is an alternative structure-aware gate/subspace mechanism; MAR adds persistent expert preference state and should be evaluated against existing balance/specialization logic. These are separate replacement dimensions, not a prescribed composite.
+- This is an adoption policy and evaluation plan, not a claim that any upstream method has already beaten DC-M or has been integrated.
+
+## 11. OLMo corpus candidates and license boundaries
+
+### allenai/olmo-mix-1124 — large raw-text mix
+
+- Source: https://huggingface.co/datasets/allenai/olmo-mix-1124
+- Role: large-scale English causal-language pretraining corpus; approximately 3.90T tokens, 22.4 TB uncompressed and 7.48 TB repository according to the dataset card.
+- Declared terms: ODC-By 1.0 for the collection/database. The component table separately identifies DCLM-Baseline (3.70T tokens) as CC-BY-4.0 and the other listed components as ODC-By. The card also binds use to Common Crawl Terms of Use.
+- DC-M status: candidate-only. Prefer streaming or a small, provenance-preserving subset; full acquisition is not the default because of its multi-terabyte size.
+- Rights gate: ODC-By covers database rights, not all individual works in the database. Preserve component-level notices, underlying content terms, Common Crawl terms and attribution. Do not treat the top-level ODC-By tag as blanket clearance for every text item.
+- Data gate: pin immutable revision and shard hashes, stream source metadata, deduplicate against existing corpora, split by source/document family and evaluate on independent holdouts. This is raw-text pretraining data, not verified instruction/reasoning supervision.
+
+### iliasslasri/tokenized-OLMoE-mix — pre-tokenized OLMoE subset
+
+- Source: https://huggingface.co/datasets/iliasslasri/tokenized-OLMoE-mix
+- Role: small-scale pre-tokenized token-ID baseline and OLMoE data-pipeline reproduction; 7.38 GB across three .npy files, using allenai/gpt-neox-olmo-dolma-v1_5 tokenizer. Card reports about 4.7B total tokens and 3.689B training tokens.
+- Declared terms: Hugging Face metadata says Apache-2.0, but the visible repository listing has no separate LICENSE file. The card traces the data to AI2 Dolma 1 / C4 and specifically to a Wikipedia subset from allenai/OLMoE-mix-0924. The upstream OLMoE mix is ODC-By 1.0 and binds users to source-specific licenses/terms.
+- DC-M status: candidate-only, not approved for acquisition. Treat Apache-2.0 as an unverified metadata declaration for the hosted artifact, not as a grant that overrides upstream content/database rights.
+- Rights/provenance gate: reconcile the card's broad Dolma/C4 description with its specific 3.689B Wikipedia-subset description; recover document/source mapping if possible; retain upstream ODC-By and content-level terms. Token IDs alone do not prove the underlying text rights have disappeared.
+- Data gate: pin commit, all three shard hashes, tokenizer revision, dtype/shape/token range, EOS/pad conventions and exact train/eval boundaries. If document-level provenance cannot be recovered, restrict use to a controlled technical loader/throughput experiment until rights and split integrity are independently resolved.
+
+### Dataset selection relationship
+
+These two datasets are both registered but are not interchangeable: olmo-mix-1124 is a multi-terabyte raw-text mixture; tokenized-OLMoE-mix is a 7.38 GB token-ID derivative of an OLMoE mix with incomplete provenance. The smaller artifact is useful for testing the pre-tokenized training path; the larger corpus offers broader raw-text coverage but requires streaming and substantially more storage/processing. Do not combine or deduplicate them blindly; their source overlap must be measured first.
+
+**No data was downloaded, no training split was created, and no acquisition permission or active training route was enabled.**
