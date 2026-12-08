@@ -57,7 +57,7 @@ class DuplexInferenceTests(unittest.TestCase):
         self.assertIn("[REFINEMENT VERIFY]", balanced)
         self.assertLessEqual(len(balanced.encode("utf-8")), 256)
 
-    def test_ncm_japanese_action_is_counted_once(self):
+    def test_refinement_japanese_action_is_counted_once(self):
         plan = IterativeRefinementPlanner().plan("比較")
         self.assertAlmostEqual(plan["complexity"], 0.0879, places=4)
 
