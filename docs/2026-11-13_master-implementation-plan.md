@@ -24,6 +24,7 @@
 16. `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md`: H-NetのEncoder/Main/Decoderを一つの機能グラフとして扱うNCM統合と残差経路の生成安全性。
 17. `docs/2026-11-29_burn-first-native-execution-plan.md`: StarPU比較を前提にせず、Burn CPU基盤→Native演算→共有GRU→device backendを段階構築する先行実行計画。
 18. `docs/2026-12-02_unified-learning-and-runtime-roadmap.md`: BSQ/LGQ/LFQ text transfer, model-controlled r policy, frozen NCM hierarchy, terminal prediction reuse, Fast BLT/BLT-S k=16, GraphPlan + LLMCompiler + P-ReAct, write barrier and candidate learning-source registry. This is the current integrated route detail; current decisions are mirrored in this master plan.
+19. `docs/2026-12-08_knowledge-boundary-and-calibration-plan.md`: CRaFT / DTA / CaRL / KARL research candidates, K/E/C boundary separation, calibration and selective-decision design.
 
 古い予定表・監査スナップショットは、固有の根拠・判断履歴を持つ場合は削除せず「履歴/置換済み」と明示する。現行の判断は正本から参照し、古い内容が実行順や現在状態を上書きしないようにする。
 
@@ -1064,3 +1065,17 @@ This is a schedule/design update only. It does not mean any gate, model, runtime
 - Compare with canonical NCM as a separate architecture family. NCM's residual-VQ levels and parallel coarse-to-fine generation are not ProSeCo-style retroactive token correction. Do not combine them until independent baselines show complementary gains.
 - Paper/project reports 8B LLaDA-based SFT results and 2–4× faster sampling regimes versus standard MDM baselines; these are not projections for DC-M's 20M–350M models. Audit upstream license, checkpoint and dataset provenance before importing assets.
 - No current model, Native AR path, NCM codec, tokenizer, checkpoint, active runtime or training configuration is changed by this plan.
+
+
+### 23.12 Knowledge-boundary learning and calibration (2026-12-08)
+
+**Detailed plan:** `docs/2026-12-08_knowledge-boundary-and-calibration-plan.md`.
+
+- Add CRaFT, DTA, CaRL, and KARL as separate research/implementation candidates. They are not active runtime features and do not replace H-Net, NCM, GraphPlan, TaskTree, or existing host controls.
+- Keep three boundaries distinct: K = internal knowledge sufficiency; E = evidence sufficiency across memory/history/retrieval; C = current reasoning/tool/compute capability. Do not average them into one confidence score.
+- Treat Calibration as a shared probability interface and evaluation requirement, not as another refusal model or a duplicate ledger. Keep answer correctness, evidence sufficiency, and action success as separate targets.
+- Reuse SourceReliabilityLedger for verified source reliability, BayesianEvidenceAccumulator for its bounded correlation-aware evidence posterior, VerifiedToolTraceStore/Workbench provenance, TaskTree, and existing checkpoint/evaluation lineage. Relative SFT sample weights and Effective Neuron activation-threshold calibration are not answer-confidence calibration.
+- The order is CB-0 schema/ownership audit → CB-1 offline post-hoc calibration baseline → DTA evidence-quadrant evaluation → CRaFT data-flow reproduction → CaRL capability-boundary reproduction → KARL two-stage RL reproduction → later GraphPlan/SRL decision integration. This is a research subtrack and does not reorder global P0–P7 gates.
+- No active runtime routing, training, dataset split, reward policy, checkpoint, or model weights are changed by this plan.
+
+**Status:** PLAN ONLY; implementation and empirical benefit remain unverified.
