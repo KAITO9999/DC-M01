@@ -37,8 +37,8 @@
 | D20 | `docs/2026-11-13_p6-learning-method-review.md` | Code curriculum, data quality, execution feedback and training references |
 | D21 | `docs/2026-11-13_architecture-audit.md`, `docs/2026-11-15_architecture-and-context-replacement-audit.md` | Older dated architecture/code audits; treat exact current status as superseded where source has since changed |
 | D22 | `src/ai/native/hybrid_state_adapter.py`, `src/qwen35_state.py`, `src/qwen35_cache.py` | Qwen3.5-compatible recurrent/conv/KV state primitives and fingerprinted capture/restore into Workbench placement metadata; not connected to llama.cpp slot internals |
-| D23 | `docs/2026-11-29_integrated-runtime-reasoning-architecture.md` | Cross-cutting integration order and ownership boundaries for Burn/StarPU/DARTS/Effective Neuron, H-Net/Mamba-3/NCM/RQ-MoE, LRT/DiffuPlan/CID, labelled snapshots and delegated compute/fallback |
-| D24 | `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md` | Unified H-Net/NCM latent graph, generation-safe residual path, and staged Burn × StarPU/DARTS replacement procedure |
+| D23 | `docs/2026-11-29_integrated-runtime-reasoning-architecture.md` | Historical cross-cutting integration notes for Burn/StarPU/DARTS/Effective Neuron, H-Net and the superseded NCM path, LRT/DiffuPlan/CID, labelled snapshots and delegated compute/fallback |
+| D24 | `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md` | Historical H-Net/NCM latent graph and residual-path design; Burn × StarPU/DARTS schedule remains separately useful, but the hierarchy design is superseded by HMDLM |
 
 ## 2. Existing inference/runtime implementations
 
@@ -353,30 +353,30 @@
 - Status: **[PLAN] [CANDIDATE] [MECHANISM-ONLY]**
 - Paper: https://arxiv.org/abs/2507.07955
 - Official implementation: https://github.com/goombalab/hnet
-- DC-M use: dynamic chunking / hierarchical sequence processing reference for Byte and byte-level BPE paths; evaluate interoperability with the distinct NCM residual-code hierarchy.
-- Limitations: chunking and learned residual quantization are different operations. A composed H-Net→NCM path requires independent baselines, alignment and information-retention evidence.
+- DC-M use: dynamic chunking / hierarchical sequence processing reference for Byte and byte-level BPE paths; evaluate optional interoperability with HMDLM's distinct per-position priority labels and masked denoising.
+- Limitations: chunking and HMDLM position-priority denoising are different operations. A composed H-Net→HMDLM path requires independent baselines, typed alignment and information-retention evidence.
 
-### S39 — Next-Concept Modeling (NCM)
+### S39 — Next-Concept Modeling (NCM) — retired candidate
 
-- Status: **[PLAN] [CANDIDATE] [MECHANISM-ONLY]**
+- Status: **[HISTORICAL] [SUPERSEDED 2026-12-09]**
 - Paper: https://arxiv.org/abs/2610.14162
 - Official implementation: https://github.com/HazyResearch/ncm
-- DC-M use: paper-faithful multiscale residual-VQ codec and coarse-to-fine generator objective; keep the Transformer generator as an isolated external/non-resident reproduction baseline while separately testing the single-shared-GRU adaptation and any Mamba-3 backbone variant.
-- Limitations: upstream results are not DC-M reproduction. Keep codec/codebook, same-level parallel prediction, corruption conditioning, level schedule and decoder fidelity explicit. Do not silently label a sequential adaptation as exact NCM.
+- Historical DC-M use: paper-faithful multiscale residual-VQ codec and coarse-to-fine generator reproduction.
+- Current decision: do not implement this path; HMDLM is the sole planned hierarchical masked-diffusion architecture. Retain the paper/repository only as historical research evidence.
 
 
 ## 10. Unified integration schedule pointer (2026-11-29)
 
-The detailed current integration and next-step procedure is `docs/2026-11-29_unified-hnet-ncm-burn-starpu-execution-plan.md`. This is a schedule/design reference only; upstream research results remain separate from DC-M reproduced evidence.
+The current hierarchical-generation integration and next-step procedure is `docs/2026-12-09_hmdlm-integration.md`. The former H-Net/NCM execution document is historical; upstream research results remain separate from DC-M reproduced evidence.
 
 ### S40 — DiffuMamba / DiffuMamba-H
 
 - Status: **[CANDIDATE] [MECHANISM-ONLY] [REFERENCE-ONLY] [PLATFORM-LIMITED]**
 - Paper: *DiffuMamba: High-Throughput Diffusion LMs with Mamba Backbone*, ICML 2026, PMLR 306:113484–113504. https://proceedings.mlr.press/v306/singh26d.html ; arXiv: https://arxiv.org/abs/2511.15927
 - Architecture: bidirectional Mamba masked-diffusion denoiser; DiffuMamba-H interleaves attention layers with Mamba blocks.
-- DC-M use: test DiffuMamba-H as an alternative HDLM denoiser backbone while keeping HDLM's hierarchy, corruption, reverse process and loss unchanged. Compare Transformer, pure bidirectional Mamba and hybrid Mamba-H.
+- DC-M use: test DiffuMamba-H as an alternative HMDLM denoiser backbone while keeping HMDLM's per-position priority labels, joint corruption, hierarchy-first reverse update and loss unchanged. Compare bidirectional Transformer, pure bidirectional Mamba and hybrid Mamba-H.
 - Evidence: paper reports up to 4.3× long-sequence inference throughput for DiffuMamba-H and up to 8.2× for pure DiffuMamba; do not interchange the figures. Hybrid attention retains attention-related sequence costs.
-- Limitation: not a semantic hierarchy, not an NCM residual-VQ tokenizer/generator, and not a drop-in NCM replacement. Official code repository was not confirmed in this audit; no Android/Adreno portability or DC-M reproduction is established.
+- Limitation: not a hierarchy labeler, not a Residual-VQ codec, and not a drop-in HMDLM replacement. Official code repository was not confirmed in this audit; no Android/Adreno portability or DC-M reproduction is established.
 
 ### S41 — OT-Route
 
