@@ -270,6 +270,15 @@ The required minimum is two **unassigned idle slots**, in addition to any active
 - **Dependency order:** keep P0 → P0.5 → P1 common data gate. Representation/quantizer experiments follow P1 data readiness; hierarchy freeze precedes generator/policy learning; later promotion follows the existing P2–P7 gates.
 - **Status:** schedule/documentation only. No model, checkpoint, active runtime, tool permissions or training behavior changed.
 
+## 2026-12-08 Conversation History Snapshot Retrieval (CHSR; PLAN ONLY)
+
+- Add a KV-independent approximate retrieval path over immutable conversation/decision/tool-event trees. Keep this separate from INT-2's low-resolution model-state snapshot discovery.
+- Extend the existing MarkdownHistoryCache / shared Retriever / SQLite FTS5 path; do not create a parallel conversation store or manager. Keep canonical history/trace authoritative and derived indexes rebuildable.
+- Rank by a measured combination of lexical, semantic/adapter-exposed representation, typed tree structure, intent/constraint, action-path and verified-outcome signals. Keep UTF-8 bytes, character count and exact tokenizer-fingerprinted token count separate. IDs are returned references, never retrieval keys.
+- Record observable structured reasoning frames and tool/evidence traces only; do not assume hidden chain-of-thought or inaccessible activations can be captured. Present top candidates as read-only model-visible hints at a supported prefill/next-decision boundary; never auto-replay old tool calls or permissions.
+- SQLite owns metadata/search indexes. Rust is optional for bounded descriptor/tree-comparison hot paths only after Python-baseline and end-to-end crossover measurement; current Rust control-plane integration does not imply a SQLite binding exists.
+- Dependencies: typed trace/provenance + fingerprints, a labelled retrieval benchmark corpus, host read/write barriers, and fallback/abstention behavior. Design and acceptance gates: `docs/2026-12-08_conversation-history-snapshot-retrieval.md`. No source implementation or runtime behavior is changed by this queue entry.
+
 ## 2026-12-08 unified model / hierarchical DLM planning alignment (PLAN ONLY)
 
 - Target one shared Native backbone/state for text, code, affective/literary expression, 2D image, realistic/anime 3D, video and modeling. Typed modality adapters/decoders may exist inside the same model; do not use loosely connected independent full models as the final architecture.
