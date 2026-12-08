@@ -575,3 +575,20 @@ The P1-NCM collapse/retention gate is complete only when the selected codec cand
 7. Select the lowest total training + inference cost architecture that passes all critical quality gates. If HC-DLM/HDLM/H-CDLM beats NCM, record a versioned architecture decision and migration contract; do not silently relabel it as NCM.
 
 **Naming boundary:** NCM, HDLM, HC-DLM and H-CDLM are different research methods. Their shared use of “hierarchy” or “diffusion” does not make their state spaces, losses, quantizers or level semantics interchangeable. HDLM/HC-DLM should not be described as drop-in reproductions of NCM's sequence-length compression.
+
+
+## 2026-12-09 replacement-track clarification
+
+The project goal is to preserve useful properties rather than preserve the NCM name or Residual-VQ mechanism at all costs. The current planned comparison is:
+
+1. **HDLM:** first code-backed reference for a reproducible discrete semantic-hierarchy DLM baseline.
+2. **HC-DLM:** strongest current architecture-fit candidate for shared continuous state with token feedback; requires paper-faithful reproduction unless implementation assets become available.
+3. **H-CDLM:** multi-granularity candidate when code/reproduction conditions are ready.
+4. **Canonical Residual-VQ NCM:** reproducible comparator, not a guaranteed final winner.
+5. **PHOTON:** historical adjacent comparison/partial-transfer reference, not the current selected full replacement route.
+
+Compare matched data exposure, tokenizer/input, parameter and compute budgets, independent held-out families, reconstruction/semantic retention, generation quality, actual token/latent positions and forward passes, memory and latency. Freeze/version the winning hierarchy/latent contract before runtime use. Do not stack candidates before independent baselines demonstrate complementarity.
+
+H-Net remains a distinct dynamic-segmentation / hierarchical-tokenization research path. H-Net chunk hierarchy and NCM/HDLM/HC-DLM semantic or latent hierarchy are not interchangeable; composition is a separate ablation.
+
+No replacement has been selected or implemented. This clarification updates the research decision only; active tokenizer IDs, checkpoints, runtime and training configuration remain unchanged.
