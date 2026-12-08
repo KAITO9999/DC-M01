@@ -167,7 +167,7 @@ class DuplexInferenceTests(unittest.TestCase):
             routing_context="background evidence",
         )
         self.assertIsInstance(generated, str)
-        refined_generated = model.generate_ncm(
+        refined_generated = model.generate_refined(
             "Compare, analyze, design, and verify this architecture.",
             tokenizer,
             structural_inputs=["constraints and dependencies"],
