@@ -1,6 +1,5 @@
 # DC-M研究・実装参照ソース索引（2026-11-29）
 
-20. `docs/2026-12-09_sequence-memory-inference-candidates.md`: sequence generation, explicit memory, RAG/KV/agent-state systems, SSM and MoE research candidates with integration boundaries.
 > Purpose: research and existing implementations referenced by the current DC-M source or replacement plans, organized separately from implementation decisions. **A source being listed here does not mean its code, model, weights, datasets or benchmark results are approved for direct reuse.** Check upstream revision, license, operator/platform availability and reproduction conditions before importing code or artifacts.
 
 ## 0. Evidence / compatibility labels
