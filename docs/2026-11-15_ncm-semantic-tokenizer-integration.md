@@ -460,30 +460,6 @@ The detail in this document is the NCM design/learning specification. Global ord
 
 The NCM paper is a research reference, not evidence that DC-M's shared-GRU adaptation or model-directed corruption controller already works. Evaluate the DC-M-specific adaptation independently.
 
-## 2026-12-08 addendum — DLM-based hierarchy alternatives and NCM replacement gate
-
-**Status: RESEARCH PLAN ONLY.** The project may replace the Residual-VQ NCM path if another DLM retains the useful hierarchical properties with better quality/compute/complexity. This does not change the existing NCM implementation status, active Native backbone, tokenizer, checkpoint, or P1 dependency gates.
-
-### Candidate families
-
-- **Canonical NCM Residual-VQ:** keep as a reference candidate. Its hierarchy is a learned multiscale residual-code representation; generator predicts levels coarse-to-fine. BSQ/LGQ/LFQ remain quantizer alternatives only inside this codec family.
-- **HDLM (NeurIPS 2025):** discrete semantic hierarchy where detailed token IDs map to coarser cluster ancestors; diffusion progressively predicts finer semantic scales. This can preserve semantic coarse-to-fine behavior without assuming a separate Residual-VQ tokenizer. Official MIT code is available at https://github.com/zhouc20/HDLM. Its pretrained embedding/GIDD-derived cluster setup must be adapted and evaluated for Japanese, code and DC-M's tokenizer.
-- **HC-DLM (2026):** continuous latent is the persistent generative state; discrete token readouts feed back as the scaffold for each next latent update. It addresses joint consistency across parallel token predictions. Published language modeling uses 118M sampling parameters excluding embeddings/training encoder and approximately 200.5M complete training parameters; the paper also reports 6M structured-task experiments. It does not reproduce NCM's multi-level residual-code hierarchy. Paper: https://arxiv.org/abs/2610.02193 ; code/artifact availability requires a fresh check.
-- **H-CDLM / H-CoBit (2026 preprint):** jointly diffuse token representations and coarser semantic-cluster representations, with per-modality samplers/schedules. This may better preserve multiple semantic granularities, but code/reproduction and multimodal generalization remain unverified. Paper: https://arxiv.org/abs/2610.08738 ; repository: https://github.com/matol-16/HCDLM.
-- **Cola DLM (2026):** Text VAE + continuous latent sequence + block-causal DiT/Flow-Matching prior + conditional decoder. Retain as a cross-modal latent architecture reference, not an immediate candidate under the 1B device budget: the reported matched-scale regime is around 2B. Paper: https://arxiv.org/abs/2605.06548 ; Apache-2.0 implementation: https://github.com/ByteDance-Seed/Cola-DLM.
-
-### Required comparison and decision
-
-1. First preserve Byte/BPE and current Native text/code baselines. Start only after the P1 common data/provenance/holdout/resume/restore gate.
-2. Reproduce small canonical NCM Residual-VQ and discrete MDLM baselines. Then prototype HC-DLM and HDLM separately; include H-CDLM only when its implementation/reproduction assets are accessible. Cola DLM informs continuous-latent and cross-modal interface design.
-3. Match model parameter budget (separately report inference-resident and training-only parameters), data exposure, tokenizer/serialization, sequence length, compute budget, seeds and holdouts. Compare actual wall-clock and peak memory, not only denoising-step count.
-4. Measure semantic/detail retention, byte/token reconstruction, code AST/test validity, Japanese morphology/Unicode, emotional/style consistency, long-context stability, OOD recovery, hierarchy/cluster utilization, effective rank, cross-position consistency and per-step compute.
-5. Test whether coarse representations retain useful information independently of fine detail, and whether refinement adds information without propagating early mistakes. Compare fixed hierarchy first; adaptive depth is a later, separately gated experiment.
-6. Do not combine H-Net chunk hierarchy, Residual-VQ levels, HDLM semantic ancestors and continuous latent hierarchy by default. Establish each independently and compose only if matched ablations show complementary information rather than redundant compression.
-7. Select the lowest total training + inference cost architecture that passes all critical quality gates. If HC-DLM/HDLM/H-CDLM beats NCM, record a versioned architecture decision and migration contract; do not silently relabel it as NCM.
-
-**Naming boundary:** NCM, HDLM, HC-DLM and H-CDLM are different research methods. Their shared use of “hierarchy” or “diffusion” does not make their state spaces, losses, quantizers or level semantics interchangeable.
-
 ## 2026-11-28 addendum — Residual-VQ collapse prevention and information-retention gates
 
 **Status: PLAN ONLY.** This addendum strengthens the canonical P1-NCM candidate gates. It does not change the active model, tokenizer, checkpoint, provider, training configuration, or runtime path. A codebook metric passing in one run is not a universal mathematical guarantee against collapse.
@@ -575,3 +551,27 @@ The P1-NCM collapse/retention gate is complete only when the selected codec cand
 - Keep paper-faithful NCM Transformer generation as a separate external reproduction baseline. The Native candidate continues to use the shared GRU unless a separately approved architecture decision changes that invariant.
 - Compare H-Net-only, NCM-only, composition without target residual, observed-prefix residual, generated residual-code prediction and generated-code-conditioned correction. Joint fine-tuning follows stable independent baselines only.
 - Mamba-3 and RQ-MoE remain separate ablations; do not bundle them into the first H-Net/NCM composition.
+
+## 2026-12-08 addendum — DLM-based hierarchy alternatives and NCM replacement gate
+
+**Status: RESEARCH PLAN ONLY.** The project may replace the Residual-VQ NCM path if another DLM retains the useful hierarchical properties with better quality/compute/complexity. This does not change the existing NCM implementation status, active Native backbone, tokenizer, checkpoint, or P1 dependency gates.
+
+### Candidate families
+
+- **Canonical NCM Residual-VQ:** keep as a reference candidate. Its hierarchy is a learned multiscale residual-code representation; generator predicts levels coarse-to-fine. BSQ/LGQ/LFQ remain quantizer alternatives only inside this codec family.
+- **HDLM (NeurIPS 2025):** discrete semantic hierarchy where detailed token IDs map to coarser cluster ancestors; diffusion progressively predicts finer semantic scales. This can preserve semantic coarse-to-fine behavior without assuming a separate Residual-VQ tokenizer. Official MIT code is available at https://github.com/zhouc20/HDLM. Its pretrained embedding/GIDD-derived cluster setup must be adapted and evaluated for Japanese, code and DC-M's tokenizer.
+- **HC-DLM (2026):** continuous latent is the persistent generative state; discrete token readouts feed back as the scaffold for each next latent update. It addresses joint consistency across parallel token predictions. Published language modeling uses 118M sampling parameters excluding embeddings/training encoder and approximately 200.5M complete training parameters; the paper also reports 6M structured-task experiments. It does not reproduce NCM's multi-level residual-code hierarchy. Paper: https://arxiv.org/abs/2610.02193 ; code/artifact availability requires a fresh check.
+- **H-CDLM / H-CoBit (2026 preprint):** jointly diffuse token representations and coarser semantic-cluster representations, with per-modality samplers/schedules. This may better preserve multiple semantic granularities, but code/reproduction and multimodal generalization remain unverified. Paper: https://arxiv.org/abs/2610.08738 ; repository: https://github.com/matol-16/HCDLM.
+- **Cola DLM (2026):** Text VAE + continuous latent sequence + block-causal DiT/Flow-Matching prior + conditional decoder. Retain as a cross-modal latent architecture reference, not an immediate candidate under the 1B device budget: the reported matched-scale regime is around 2B. Paper: https://arxiv.org/abs/2605.06548 ; Apache-2.0 implementation: https://github.com/ByteDance-Seed/Cola-DLM.
+
+### Required comparison and decision
+
+1. First preserve Byte/BPE and current Native text/code baselines. Start only after the P1 common data/provenance/holdout/resume/restore gate.
+2. Reproduce small canonical NCM Residual-VQ and discrete MDLM baselines. Then prototype HC-DLM and HDLM separately; include H-CDLM only when its implementation/reproduction assets are accessible. Cola DLM informs continuous-latent and cross-modal interface design.
+3. Match model parameter budget (separately report inference-resident and training-only parameters), data exposure, tokenizer/serialization, sequence length, compute budget, seeds and holdouts. Compare actual wall-clock and peak memory, not only denoising-step count.
+4. Measure semantic/detail retention, byte/token reconstruction, code AST/test validity, Japanese morphology/Unicode, emotional/style consistency, long-context stability, OOD recovery, hierarchy/cluster utilization, effective rank, cross-position consistency and per-step compute.
+5. Test whether coarse representations retain useful information independently of fine detail, and whether refinement adds information without propagating early mistakes. Compare fixed hierarchy first; adaptive depth is a later, separately gated experiment.
+6. Do not combine H-Net chunk hierarchy, Residual-VQ levels, HDLM semantic ancestors and continuous latent hierarchy by default. Establish each independently and compose only if matched ablations show complementary information rather than redundant compression.
+7. Select the lowest total training + inference cost architecture that passes all critical quality gates. If HC-DLM/HDLM/H-CDLM beats NCM, record a versioned architecture decision and migration contract; do not silently relabel it as NCM.
+
+**Naming boundary:** NCM, HDLM, HC-DLM and H-CDLM are different research methods. Their shared use of “hierarchy” or “diffusion” does not make their state spaces, losses, quantizers or level semantics interchangeable.
