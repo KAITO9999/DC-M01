@@ -54,18 +54,19 @@ This index documents the intended data contract; it does not claim that all stor
 already wired into one unified memory system. Integration, retention, deduplication,
 consolidation and restore behavior must be tested before any store is considered canonical.
 
-## NCM representation, controller and run artifacts
+## HMDLM model, hierarchy labels and run artifacts
 
-NCM introduces learned artifacts that must remain tied to the exact base tokenizer and data version. Keep these categories separate:
+HMDLM replaces the former planned Residual-VQ representation/generator. Keep these artifacts tied to exact tokenizer, labeler, denoiser and schedule identities:
 
-- **Versioned source:** codec/quantizer, level contract, generator, corruption policy, trace schema, training scripts, experiment recipes and tests belong in Git. Proposed module boundaries and learning order are documented in `docs/2026-11-15_ncm-semantic-tokenizer-integration.md`; paths remain proposals until those modules are implemented.
-- **Dataset inputs:** raw sourced text, curated train/valid/test splits, source/license/provenance manifests and evaluator-only labels must remain distinct. Split by problem/template/source family and retain hashes and transformation lineage.
-- **Derived representation:** base-tokenized sequences and hierarchical code sequences are derived from a specific tokenizer/codec version. Store their fingerprints and generator version; caches may be rebuilt, but must never be silently reused after any identity change.
-- **Learned binary state:** encoder/decoder weights, residual codebooks, GRU/generator heads, optimizer/RNG/sampler state and selected intermediate checkpoints live under a run-specific experiment artifact directory, not mixed into source files or active checkpoints.
-- **Policy traces:** persist initial state/seed, corruption type and parameters, affected scope/unit, level changes, intermediate-state references, stop/continue/rollback decisions, independent evaluator outcome and resource cost. Store evidence-bearing action/outcome records, not hidden chain-of-thought.
-- **Promotion:** all artifacts remain candidate-only until independent holdout, replay, restore/rollback and resource gates pass. A manifest must bind base tokenizer, codec/codebooks, level definitions, model architecture, config, data split hashes and code revision.
+- **Versioned source:** HMDLM denoiser interface/backbone, hierarchy and token heads, joint corruption, reverse sampler, loss definitions, labeler implementations, training scripts, configs and tests belong in Git. Canonical design: `docs/2026-12-09_hmdlm-integration.md`.
+- **Dataset inputs:** raw sourced text/tasks, curated train/valid/test splits, source/license/provenance manifests and evaluator-only labels remain distinct. Split by problem/template/source family and retain hashes and transformation lineage.
+- **Hierarchy labels:** persist the per-position label sequence, labeler ID/version, derivation inputs, validity mask and any confidence/unknown policy. Do not silently mix labelers or derive model inputs from hidden evaluator targets.
+- **Corrupted states:** persist or deterministically reconstruct initial token/hierarchy states, RNG seed, timestep, token mask, hierarchy mask and per-level reveal schedule. Corruption inputs and clean targets remain separate.
+- **Learned binary state:** denoiser weights, hierarchy/token heads, optimizer/RNG/sampler state and selected intermediate checkpoints live under run-specific experiment artifact directories, not source files or active checkpoints.
+- **Run manifest:** bind base tokenizer identity, hierarchy labeler/version, level count/meaning, denoiser/backbone architecture, both heads, objective/loss weights, corruption/reveal schedule, resolved config, dataset split hashes, source revision, optimizer/RNG/sampler cursor and checkpoint lineage.
+- **Promotion:** artifacts remain candidate-only until independent holdout, deterministic replay, resume equivalence, restore/rollback and resource gates pass. Do not retain NCM Residual-VQ codebooks or codec-freeze artifacts as active HMDLM dependencies.
 
-Large latent tensors and repeated per-iteration states should not be committed to Git. Keep content-addressed references and selected checkpoints in the artifact store, with immutable manifests/hashes. Important candidate runs need a separate backup outside the working device; `.gitignore` excludes mutable `learning/experiments/` and checkpoint state, so local presence alone is not a backup. Never mix predicted semantic frames with observed labels or hidden evaluator truth.
+Large hidden-state tensors and repeated denoising states should not be committed to Git. Keep content-addressed references and selected checkpoints in the artifact store, with immutable manifests/hashes. Never mix predicted semantic frames with observed labels or hidden evaluator truth.
 
 ## Peer-slot policy and internal model primitives
 
