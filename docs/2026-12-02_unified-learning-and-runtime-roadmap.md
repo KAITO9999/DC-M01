@@ -1,7 +1,7 @@
 # DC-M01 統合学習・表現・推論実行ロードマップ
 > Updated: 2026-12-09
 > Status: PLAN / RESEARCH / EXPERIMENT CANDIDATES ONLY
-> Authority: this route is synchronized with `docs/2026-11-13_master-implementation-plan.md` (the master plan, updated 2026-12-08) and `docs/EXECUTION_QUEUE.md`. The master plan controls global dependencies; this file contains the ordered candidate route and acceptance details.
+> Authority: this route is synchronized with `docs/2026-11-13_master-implementation-plan.md` (the master plan, updated 2026-12-09) and `docs/EXECUTION_QUEUE.md`. The master plan controls global dependencies; this file contains the ordered candidate route and acceptance details.
 
 ## 0. Decision summary
 
@@ -23,13 +23,15 @@ The former BSQ/LGQ/LFQ text-transfer and Residual-VQ codec experiments belonged 
 
 Do not run image-to-text quantizer transfer, codec freezing, codebook training or codebook-collapse gates as prerequisites for HMDLM. Any future vector/latent quantization work for a separate modality must be registered as an independent track with its own owner, objective and evaluation; it must not be described as HMDLM quantization.
 
-## 2. Compression ratio policy (r)
+## 2. Independent compression-ratio policy (r)
+
+This policy is separate from HMDLM. HMDLM itself does not use a Residual-VQ codec or expose compression ratio r.
 
 ### 2.1 Fixed baseline plus learned selection
 
 - Default compression ratio: **(r=16)**.
 - The model may select among supported (r) values through a dedicated typed policy/action head or equivalent existing model-controlled configuration path.
-- The exact supported candidate set is established by codec feasibility and measured quality/cost; do not hardcode an untested list in the schedule.
+- The exact supported candidate set is established by the relevant compression representation's feasibility and measured quality/cost; do not hardcode an untested list in the schedule.
 - Train across multiple (r) values, including (r=16), with the same task-family holdouts. Randomized or curriculum sampling across supported values is acceptable only if the selected ratio is recorded in each sample/trace.
 - The model's selection objective must distinguish quality loss, compute, memory, latency and task requirements; a lower token count alone is not a success signal.
 - Learn the policy from verified outcomes and measured costs, not from self-reported quality. Begin with a bounded policy and retain host hard ceilings.
@@ -38,8 +40,8 @@ Do not run image-to-text quantizer transfer, codec freezing, codebook training o
 ### 2.2 State/sequence consistency
 
 - Select (r) before encoding a sample or at an explicit segment boundary. Do not change (r) mid-codeword or mid-sequence unless the representation explicitly records a boundary and decoder state transition.
-- Persist (r), quantizer version, latent dimension, hierarchy fingerprint and codec/checkpoint hash with encoded data and snapshots.
-- A ratio change must not silently reinterpret old codes. Decode with the exact codec configuration used to encode.
+- Persist (r), representation/quantizer version, latent dimension and the exact model/checkpoint hash with encoded data and snapshots.
+- A ratio change must not silently reinterpret old codes. Decode with the exact representation configuration used to encode.
 - Keep (r) policy independent from HMDLM hierarchy labels and reveal schedules.
 
 ## 3. HMDLM hierarchy and denoising-step policy
@@ -78,18 +80,6 @@ The paper does not establish a general adaptive early-stop controller. Begin wit
 - Core mechanism: reuse denoiser outputs to train both unmasking and correction; at inference interleave ordinary unmasking with corrective loops that can overwrite already-decoded tokens. Corrector frequency and correction-step budget are explicit compute controls.
 - First reproduce the official baseline and audit license/data/checkpoint provenance. Then compare standard MDLM vs ProSeCo with identical backbone, data, tokenizer, seed and inference budget.
 - Evaluate ProSeCo only as an optional later correction objective around the accepted HMDLM/MDLM denoising path; do not assume compatibility or merge objectives before an isolated ablation. No active model or checkpoint changes are implied.
-
-### 3.4 ProSeCo — Progressive Self-Correction (independent masked-DLM research candidate)
-
-**Status: RESEARCH PLAN ONLY.** ProSeCo is an independent masked diffusion language model training/sampling method, not an AR speculative-decoding head and not an NCM hierarchy replacement.
-
-- Paper: *Learn from Your Mistakes: Self-Correcting Masked Diffusion Models* (2026), https://arxiv.org/abs/2602.11590
-- Official implementation/checkpoints: https://github.com/kuleshov-group/proseco ; project page: https://yair-schiff.github.io/proseco/
-- Core mechanism: reuse denoiser outputs to train both unmasking and correction; at inference interleave ordinary unmasking with corrective loops that can overwrite already-decoded tokens. Corrector frequency and correction-step budget are explicit compute controls.
-- Reported results include LLaDA-Base 8B SFT and OpenWebText from-scratch generation. The project page reports ProSeCo SFT + Max sampling at HumanEval 72.56, MBPP 69.31, GSM8K 92.19 and MATH 55.06; these are paper-specific 8B setup results, not small-DC-M predictions. The paper reports a 2–4× sampling-speed range against standard MDM baselines in its fast regime, while extra correction compute can improve quality. Verify the exact speed/quality operating point rather than treating both maxima as simultaneous.
-- Keep ProSeCo separate from Medusa (AR multi-head speculative verification), Diffusion in Diffusion (block-diffusion draft + global revision), and NCM (multiscale residual-VQ coarse-to-fine generation).
-- First reproduce the official baseline and audit license/data/checkpoint provenance. Then compare standard MDLM vs ProSeCo with identical backbone, data, tokenizer, seed and inference budget. Measure correction gain, damage to initially correct tokens, calibration, diversity, OOD/long-sequence retention, NFE, wall-clock throughput, peak memory and training cost.
-- Treat adaptation to the Native shared-GRU/NCM path as a later hypothesis, not a direct transplant: the current paper method is an MDM denoising/corrector training path. No Native AR/NCM weights, codec, runtime or active checkpoint are changed by this research item.
 
 ## 4. Fast BLT / BLT-S
 
