@@ -685,6 +685,203 @@
       "activation": "candidate_only",
       "modality": "token_ids",
       "difficulty": "foundational_to_intermediate"
+    },
+    {
+      "id": "aya_dataset_204k",
+      "priority": "P0",
+      "role": "multilingual_instruction_and_teacher_task_supervision",
+      "language": [
+        "multilingual",
+        "ja"
+      ],
+      "dataset_url": "https://huggingface.co/datasets/CohereLabs/aya_dataset",
+      "revision": "main; resolve and pin immutable commit plus shard hashes before acquisition",
+      "revision_pinned": false,
+      "license": "Apache-2.0 as declared by Cohere Labs dataset card; verify the pinned revision and retain license/attribution files",
+      "attribution": "Cohere Labs / Aya Open Science Initiative; cite Aya Dataset (arXiv:2402.06619) and preserve contributor attribution",
+      "format": "Parquet prompt-completion pairs with language/language_code metadata",
+      "reported_scale": "Approximately 204k human-annotated prompt-completion pairs; 65 languages (71 including dialects/scripts)",
+      "objective": "multilingual_instruction_following_and_language_conditioned_response_learning",
+      "source_fields": [
+        "inputs",
+        "targets",
+        "language",
+        "language_code",
+        "annotation_type"
+      ],
+      "split_policy": "Pin immutable revision; group by source/task family and language; preserve official splits where present; create source-family grouped validation/test from train only. Keep Aya evaluation suite and all independent benchmark sets out of training.",
+      "dc_m_fit": "High-priority human-annotated multilingual instruction source. Japanese rows can teach instruction-response mapping; language tags permit language-conditioned sampling and contamination audits.",
+      "adapter_required": "Parquet/Arrow reader; map inputs to prompt and targets to candidate completion while preserving language_code, annotation_type and provenance. Current prompt/completion importer needs a metadata-aware adapter.",
+      "risk_notes": [
+        "Apache-2.0 is declared for this dataset; verify exact revision and any included source-specific notices before redistribution.",
+        "Human annotation improves provenance but does not guarantee every target is factually correct or linguistically perfect; independently verify promoted targets.",
+        "Do not merge this 204k dataset with Aya Collection (513M examples); the latter has different source composition and source-level rights considerations.",
+        "Use explicit language labels and per-language quality sampling; do not assume all 65 languages have balanced coverage."
+      ],
+      "activation": "candidate_only",
+      "modality": "text",
+      "difficulty": "foundational_to_intermediate"
+    },
+    {
+      "id": "smoltalk2_apache_subsets_only",
+      "priority": "P1",
+      "role": "multilingual_conversation_reasoning_and_tool_use_sft",
+      "language": [
+        "en",
+        "multilingual",
+        "ja_pending_verification"
+      ],
+      "dataset_url": "https://huggingface.co/datasets/HuggingFaceTB/smoltalk2",
+      "revision": "b02287cf17d1eafaca16d59fca511b8932ffb441; verify commit resolves all selected data files and record file hashes",
+      "revision_pinned": true,
+      "license": "Only the newly created subsets explicitly enumerated by the dataset card are Apache-2.0. Reused public datasets retain their original licenses and must not be included by default.",
+      "attribution": "HuggingFaceTB SmolTalk2; cite SmolLM3 training data documentation and preserve per-subset source/model provenance",
+      "format": "Hugging Face dataset with Mid, SFT and Preference configurations and multiple named subsets",
+      "reported_scale": "5.2M rows; approximately 87.7 GB repository. Do not download the full collection for initial DC-M use.",
+      "objective": "multiturn_instruction_reasoning_tool_calling_and_preference_supervision",
+      "source_fields": [
+        "messages",
+        "conversations",
+        "subset_name",
+        "source/model metadata where present"
+      ],
+      "split_policy": "Allowlist only new Apache-2.0 subsets: aya_dataset-Qwen3-32B, multi-turn-reasoning-if, smolagents-toolcalling-traces, smoltalk-everyday-convs-reasoning-Qwen3-32B, smoltalk-multilingual8-Qwen3-32B, smoltalk-systemchats-Qwen3-32B, table-gpt-Qwen3-32B and tulu_3_8b_pref_mix_qwen3_32b_qwen3_06b_think. Exclude all reused public subsets until each upstream license is separately cleared. Split by conversation/source family and teacher provenance.",
+      "dc_m_fit": "Useful later-stage conversational and reasoning examples. The Apache-2.0 subset allowlist is more important than the top-level repository label; start with a small Japanese/multilingual subset only after checking actual language distribution.",
+      "adapter_required": "Subset-aware streaming loader for messages/conversations and preference pairs; retain subset ID, teacher model, language and provenance. Current prompt/completion importer is insufficient for multi-turn and preference formats.",
+      "risk_notes": [
+        "The dataset card explicitly says only the eight newly created subsets listed in split_policy are Apache-2.0; existing public datasets retain their own licenses.",
+        "Dataset size is about 87.7 GB; do not ingest wholesale, especially in the current mobile workflow.",
+        "The card's decontamination statement is specific to its own evaluation benchmarks; DC-M must still run its own near-duplicate and holdout audit.",
+        "Confirm Japanese presence and row-level language correctness before using multilingual8 as Japanese instruction supervision."
+      ],
+      "activation": "candidate_only",
+      "modality": "text",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "super_natural_instructions_task_license_filtered",
+      "priority": "P1",
+      "role": "cross_task_instruction_generalization",
+      "language": [
+        "en",
+        "multilingual_if_task_verified"
+      ],
+      "dataset_url": "https://github.com/allenai/natural-instructions",
+      "revision": "master; resolve immutable commit and record task-file hashes before acquisition",
+      "revision_pinned": false,
+      "license": "Apache-2.0 for the repository framework/data except task instances; each task instance is governed by its original dataset license recorded in the task file's Instance License field.",
+      "attribution": "Wang et al., Super-NaturalInstructions: Generalization via Declarative Instructions on 1600+ Tasks (EMNLP 2022); preserve per-task source attribution",
+      "format": "JSON task definitions with instruction, input/output instances and Instance License metadata",
+      "reported_scale": "1,600+ tasks; task-level source licenses vary",
+      "objective": "cross_task_instruction_generalization_and_task_transfer",
+      "source_fields": [
+        "Definition",
+        "Instances",
+        "Instance License",
+        "Task"
+      ],
+      "split_policy": "Only include task files whose Instance License and upstream rights have been individually checked. Split by entire task ID, not rows; keep unseen task families for evaluation.",
+      "dc_m_fit": "High conceptual fit for teaching the model to infer task intent from natural-language instructions and generalize to unseen task families.",
+      "adapter_required": "Task-definition parser and task-aware sampler; convert selected instances to prompt/completion while retaining task ID, original license, source URL and split group.",
+      "risk_notes": [
+        "Do not treat the Apache-2.0 repository license as a blanket license for all task instances.",
+        "Instance License must be read from each task file and upstream terms checked before inclusion.",
+        "Many tasks are English-centric; language coverage must be measured rather than inferred from instruction wording.",
+        "Keep official unseen-task evaluation split separate to preserve cross-task generalization claims."
+      ],
+      "activation": "candidate_only",
+      "modality": "text",
+      "difficulty": "intermediate_to_advanced"
+    },
+    {
+      "id": "nemotron_post_training_v1",
+      "priority": "P1",
+      "role": "large_scale_synthetic_reasoning_code_stem_and_tool_sft",
+      "language": [
+        "en"
+      ],
+      "dataset_url": "https://huggingface.co/datasets/nvidia/Nemotron-Post-Training-Dataset-v1",
+      "revision": "d1a5f8b76c52dd5af2d4dc63df549e57ff6b7692; verify selected files and hashes at this immutable revision",
+      "revision_pinned": true,
+      "license": "CC-BY-4.0 as declared by NVIDIA dataset card; preserve attribution and review generated-response model terms separately",
+      "attribution": "NVIDIA Nemotron-Post-Training-Dataset-v1; cite Llama-Nemotron / dataset v1 and retain NVIDIA attribution",
+      "format": "Hugging Face dataset with chat, code, math, stem and tool_calling subsets",
+      "reported_scale": "Approximately 25.66M rows; 203 GB repository. Use selected bounded subsets only.",
+      "objective": "synthetic_instruction_reasoning_code_stem_and_tool_calling_supervision",
+      "source_fields": [
+        "input",
+        "output",
+        "messages",
+        "tools",
+        "tool_calls",
+        "subset/model metadata"
+      ],
+      "split_policy": "Start with bounded math/code/tool_calling subsets; split by prompt family and generator provenance. Keep all independently evaluated benchmarks out of training.",
+      "dc_m_fit": "Broad teacher-demonstration candidate for reasoning, code and tool use, but its synthetic scale and English bias make quality filtering and independent verification mandatory.",
+      "adapter_required": "Subset-aware streaming loader; normalize chat and tool-call formats separately. Retain generator identity and reasoning-on/off mode. Current simple prompt/completion importer is not sufficient for tool calls.",
+      "risk_notes": [
+        "The v1 card declares CC-BY-4.0 and says it is intended for training/evaluation; preserve attribution and license notices.",
+        "The card reports responses generated by DeepSeek-R1-0528 and Qwen3-235B-A22B; retain per-row generator provenance and independently review applicable model/output terms before distributing derived datasets or models.",
+        "The card reports 25.66M rows / 203 GB; do not download the full corpus as an initial DC-M task.",
+        "Synthetic response quality is not ground truth. Validate math by execution/recomputation, code by tests, tool calls against DC-M's actual schemas, and factual STEM claims against independent sources.",
+        "This v1 source differs from v2; do not import v2's per-sample ODC-BY/CC-BY-SA and model-license statements as if they were v1 terms."
+      ],
+      "activation": "candidate_only",
+      "modality": "text",
+      "difficulty": "intermediate_to_advanced"
+    },
+    {
+      "id": "flan_collection_component_license_filtered",
+      "priority": "P2",
+      "role": "instruction_template_and_task_diversity_pretraining_sft",
+      "language": [
+        "en"
+      ],
+      "dataset_url": "https://github.com/google-research/FLAN",
+      "revision": "main; pin recipe revision and each constituent data revision separately",
+      "revision_pinned": false,
+      "license": "Apache-2.0 applies to the FLAN repository code/recipe; the underlying FLAN Collection tasks retain their individual source dataset licenses.",
+      "attribution": "Google Research; cite The Flan Collection: Designing Data and Methods for Effective Instruction Tuning (2022); preserve each component's original attribution",
+      "format": "SeqIO mixtures / task collections generated from heterogeneous datasets",
+      "objective": "instruction_template_generalization_and_multitask_supervision",
+      "split_policy": "Do not ingest a blanket FLAN mixture. Resolve the exact mixture recipe and allowlist only constituent tasks with verified source licenses; split by source dataset/task family.",
+      "dc_m_fit": "Useful task diversity and instruction phrasing, but only after component-level license and content provenance filtering.",
+      "adapter_required": "Reproduce mixture definitions or import a pinned converted dataset; preserve source task ID and component license for every example.",
+      "risk_notes": [
+        "The Apache-2.0 LICENSE in the FLAN repository covers repository code/recipe, not automatically every dataset instance.",
+        "Every constituent task requires independent license/provenance review; no blanket license assumption.",
+        "Task overlap with Super-NaturalInstructions and evaluation suites must be measured before training."
+      ],
+      "activation": "candidate_only",
+      "modality": "text",
+      "difficulty": "intermediate"
+    },
+    {
+      "id": "openorca_gpt_generated_provenance_hold",
+      "priority": "P3",
+      "role": "blocked_gpt_generated_reasoning_trace_reference",
+      "language": [
+        "en"
+      ],
+      "dataset_url": "https://huggingface.co/datasets/Open-Orca/OpenOrca",
+      "revision": "e9c87b4abb2609913751f9b26553fdb9c061796c; verify exact card and data files before any further review",
+      "revision_pinned": true,
+      "license": "Hugging Face dataset metadata declares MIT; this is not treated as a complete upstream-content or generated-output rights clearance.",
+      "attribution": "Lian et al., OpenOrca: An Open Dataset of GPT Augmented FLAN Reasoning Traces (2023); preserve FLAN component provenance",
+      "format": "Parquet instruction records with GPT-3.5/GPT-4-augmented reasoning responses",
+      "reported_scale": "Approximately 4.23M rows; large multi-GB Parquet files",
+      "objective": "reference_only_gpt_augmented_instruction_and_reasoning",
+      "split_policy": "Do not acquire or train pending provenance review of GPT-generated completions and each FLAN-derived prompt/task source.",
+      "dc_m_fit": "Conceptually relevant but not approved for DC-M training because the dataset explicitly contains GPT-3.5/GPT-4 generated completions and FLAN-derived prompts; the top-level MIT tag alone does not settle the complete rights/terms chain.",
+      "adapter_required": "No adapter until rights and source provenance are cleared.",
+      "risk_notes": [
+        "Top-level MIT metadata is not a substitute for checking the rights of source task instances and generated outputs.",
+        "The dataset title/card describes GPT-augmented FLAN reasoning traces; exclude from current training intake until the originators' rights and applicable model-output terms are independently resolved.",
+        "Do not use ChatGPT-generated outputs as a substitute teacher dataset for DC-M."
+      ],
+      "activation": "blocked_pending_provenance_review",
+      "modality": "text",
+      "difficulty": "advanced"
     }
   ],
   "recommended_curriculum": {
