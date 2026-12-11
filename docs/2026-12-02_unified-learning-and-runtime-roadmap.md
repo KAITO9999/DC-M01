@@ -241,3 +241,20 @@ This roadmap supersedes older conflicting implementation notes concerning:
 - any assumption that BSQ/LGQ/LFQ image metrics prove text transfer.
 
 Status: **schedule and research documentation only**. No HMDLM model, hierarchy labeler, denoiser, (r)-selector, BLT-S path, GraphPlan executor, model weights, tokenizer, training run or active runtime was changed or enabled by this document.
+
+## 11. Adaptive thinking, Neuralese translation and evaluator governance (2026-12-12)
+
+**Detailed plan:** `docs/2026-12-12_adaptive-thinking-neuralese-and-evaluator-plan.md`.
+
+- Add a coarse adaptive reasoning-budget ladder: Instant (512/1,024), NoThink (2,048), Short (4,096), Soft Long (16K, automatic default), Hard Long (32K; High Long is a legacy label), and Plen (no fixed logical ceiling, subject to host/provider/device limits).
+- Automatic mode starts at Soft Long and may select a cheaper mode when sufficient; manual mode exposes the coarse selector/slider. User interruption overrides automatic routing and is logged as an explicit user-directed mode change.
+- Separate reasoning budget from task phase, Decision vs Output operation, presentation and execution authority. ETA uses measured throughput/dependencies and calibrated uncertainty, not confidence alone.
+- Plen is plan-first, with 64K/128K initial targets and explicit 256K then doubling expansions. It requires a plan, resource/acceptance criteria and bounded host-scheduled pause/resume; no unbounded self-triggering loop.
+- Add Neuralese-like internal representation only where supported, plus a separately evaluated checkpoint-boundary translator. User-facing explanations are evidence-linked translations, not assumed verbatim access to hidden internal reasoning.
+- Add an isolated Decision-only evaluator for critical review, bug/counterexample analysis, range-scoped warnings, stop/escalation and worst-case reporting. It cannot execute tools or modify its own reward policy.
+- Blocking warnings stop side effects and move proposed work to a host/OS-enforced sandbox; execution requires explicit approval and immediate pre-action revalidation.
+- Route all API credentials through a host-controlled broker. Model-visible code/plan uses numbered aliases such as `API-Key015`; actual secrets remain outside prompts, source, traces and logs.
+- Validate the AVA-based reward/evaluator branch before activation: reward placement and arithmetic, success-over-failure ordering, default compatibility, evaluator false-negative/false-positive costs and reward-gaming resistance.
+- Preserve the existing GraphPlan + LLMCompiler mechanics + P-ReAct tool-execution route. This plan adds budget, translation and evaluator governance; it does not create a competing planner or workflow manager.
+
+**Status: PLAN ONLY.** No adaptive controller, Neuralese translator, evaluator, sandbox policy, credential broker, reward function, model weight, runtime permission or background scheduler is enabled by this entry.
