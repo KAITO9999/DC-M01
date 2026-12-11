@@ -25,6 +25,7 @@
 17. `docs/2026-11-29_burn-first-native-execution-plan.md`: StarPU比較を前提にせず、Burn CPU基盤→Native演算→共有GRU→device backendを段階構築する先行実行計画。
 18. `docs/2026-12-02_unified-learning-and-runtime-roadmap.md`: BSQ/LGQ/LFQ research history, model-controlled r policy, HMDLM hierarchy, terminal prediction reuse, Fast BLT/BLT-S k=16, GraphPlan + LLMCompiler + P-ReAct, write barrier and candidate learning-source registry. This is the current integrated route detail; current decisions are mirrored in this master plan.
 19. `docs/2026-12-08_knowledge-boundary-and-calibration-plan.md`: CRaFT / DTA / CaRL / KARL research candidates, K/E/C boundary separation, calibration and selective-decision design.
+20. `docs/2026-12-12_adaptive-thinking-neuralese-and-evaluator-plan.md`: adaptive reasoning budgets, Decision/Output separation, Plen plan-first pause/resume, Neuralese translation, isolated evaluator, approval-gated sandbox, credential aliases and AVA reward validation.
 
 古い予定表・監査スナップショットは、固有の根拠・判断履歴を持つ場合は削除せず「履歴/置換済み」と明示する。現行の判断は正本から参照し、古い内容が実行順や現在状態を上書きしないようにする。
 
@@ -1154,3 +1155,19 @@ This is a schedule/design update only. It does not mean any gate, model, runtime
 - The 7.48 TB OLMo 2 corpus is a streaming/subset candidate, not a default full download. The 7.38 GB tokenized OLMoE derivative is a small loader/reproduction candidate but has incomplete document-level provenance and a dataset-card scope discrepancy.
 
 **No download, split creation, training, runtime/code integration or acquisition permission was enabled.**
+
+### 23.18 Adaptive thinking, Neuralese translation and evaluator governance (2026-12-12)
+
+**Detailed plan:** `docs/2026-12-12_adaptive-thinking-neuralese-and-evaluator-plan.md`.
+
+- Add coarse adaptive reasoning budgets: Instant 512/1,024; NoThink 2,048; Short 4,096; Soft Long 16K (automatic default); Hard Long 32K (High Long retained only as a legacy alias); Plen with no fixed logical ceiling but strict host/provider/device ceilings.
+- Automatic mode begins at Soft Long and may downshift when sufficient; manual mode exposes the coarse selector. User interruption is authoritative and logged. Separate budget tier, task phase, Decision/Output operation, presentation and execution authority.
+- Plen requires an explicit plan and bounded resource contract. Initial targets are 64K/128K; explicit expansions start at 256K and double in stages. Resume intents are scheduler-controlled, cancellable and revalidated; no unbounded self-triggering.
+- Neuralese-like internal representation and checkpoint-boundary translation are research/implementation candidates. The translator is independently evaluated for fidelity and evidence linkage; translated explanations are not treated as verbatim hidden reasoning.
+- Add a read-only, Decision-only evaluator with isolated reward policy, typed line/range warnings, worst-case analysis and stop/escalation authority. It cannot execute or mutate the work under review.
+- Blocking warnings cut side effects. Proposed operations move to a host/OS-enforced sandbox and require explicit approval plus pre-action revalidation.
+- API credentials use numbered aliases such as `API-Key015` in model-visible plans/code; a host credential broker resolves secrets at runtime. Actual secrets must not enter prompts, source, traces or logs.
+- Validate the AVA-based reward/evaluator branch before activation: placement/arithmetic, success-over-failure ordering, default compatibility, evaluator error costs and reward-gaming resistance.
+- This is orthogonal to the existing GraphPlan + LLMCompiler + P-ReAct tool-execution route; do not create a duplicate planner, scheduler, permission system or workflow manager.
+
+**Status: PLAN ONLY.** No adaptive mode, translator, evaluator, sandbox execution, credential injection, reward policy, model weight, active runtime or background scheduler is enabled. Implementation remains subject to existing global P0/P0.5/P1 and host-safety gates.
