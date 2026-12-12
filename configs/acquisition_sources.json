@@ -1,4 +1,651 @@
 {
   "schema_version": 1,
-  "sources": []
+  "registry_kind": "planned_training_source_catalog",
+  "default_status": "planned",
+  "network_acquisition_enabled": false,
+  "sources": [],
+  "quarantined_sources": [
+    {
+      "id": "hnet_fineweb2_edu_ja",
+      "title": "FineWeb2 Edu Japanese",
+      "url": "https://huggingface.co/datasets/hotchpotch/fineweb-2-edu-japanese",
+      "allowed_hosts": [
+        "huggingface.co"
+      ],
+      "allowed_path_prefixes": [
+        "/datasets/hotchpotch/fineweb-2-edu-japanese"
+      ],
+      "license": "ODC-By-1.0",
+      "attribution": "Yuichi Tateno / FineWeb2 Edu Japanese; retain Common Crawl source lineage",
+      "dataset_version": "main",
+      "status": "planned",
+      "planned_only": true,
+      "source_type": "raw_text_corpus",
+      "formats": [
+        "parquet"
+      ],
+      "target_tracks": [
+        "H-Net",
+        "HMDLM masked-diffusion candidate"
+      ],
+      "target_skills": [
+        "Japanese continuous text",
+        "sentence/document context",
+        "byte-level dynamic chunking"
+      ],
+      "dataset_scale": "default approximately 89.3B tokens / 518 GB total; sample_10BT approximately 10B tokens / about 76 GB download; current-device import must use a much smaller bounded sample",
+      "teacher_model": null,
+      "teacher_model_license": null,
+      "model_description_requirement": "not_applicable_raw_corpus",
+      "attribution_obligation": "required_ODC-By",
+      "acquisition_mode": "repository_review_and_sharded_import",
+      "fetch_enabled": false,
+      "notes": "ODC-By 1.0 and Common Crawl Terms of Use both apply. Educational scoring/filtering used DeepSeek API; review its applicable terms for model-assisted dataset selection and preserve this curation provenance. Start with a small bounded sample/shards; do not download the 518 GB full corpus or 76 GB sample_10BT to Termux. Preserve dump/document/source URL lineage, deduplicate and split by source family.",
+      "output_training_rights": "Raw corpus: ODC-By 1.0 and Common Crawl Terms of Use; source-level content rights review required.",
+      "curation_model": "DeepSeek API (deepseek-chat; classifier scoring model as described by dataset card)",
+      "curation_model_role": "educational-content scoring/filtering; not the text generator",
+      "curation_model_terms": "review API terms for using model-generated scores in dataset selection",
+      "quarantine_status": "hold_for_independent_reselection",
+      "quarantine_reason": "ChatGPT-assisted discovery/shortlisting was used for this training-source candidate; keep out of the executable allowlist pending independent reselection.",
+      "selection_provenance": "User supplied target requirements and made final decisions; ChatGPT performed candidate discovery/shortlisting (per user report)."
+    },
+    {
+      "id": "general_japanese_grammar_correction",
+      "title": "Japanese Grammar Correction",
+      "url": "https://huggingface.co/datasets/huytd189/japanese-grammar-correction",
+      "allowed_hosts": [
+        "huggingface.co"
+      ],
+      "allowed_path_prefixes": [
+        "/datasets/huytd189/japanese-grammar-correction"
+      ],
+      "license": "BSD-3-Clause",
+      "attribution": "huytd189 dataset publisher; retain BSD-3-Clause notice",
+      "dataset_version": "main",
+      "status": "review_required",
+      "planned_only": true,
+      "source_type": "japanese_error_correction_pairs",
+      "formats": [
+        "csv",
+        "parquet"
+      ],
+      "target_tracks": [
+        "General learning",
+        "HMDLM masked-diffusion candidate"
+      ],
+      "target_skills": [
+        "unnecessary removal",
+        "correction",
+        "Japanese grammar and punctuation"
+      ],
+      "dataset_scale": "approximately 2,040 rows",
+      "teacher_model": "not disclosed",
+      "teacher_model_license": "not established",
+      "model_description_requirement": "not_applicable_or_not_disclosed",
+      "attribution_obligation": "BSD-3-Clause_notice_retention",
+      "acquisition_mode": "manual_origin_review_before_import",
+      "fetch_enabled": false,
+      "notes": "Useful small correction set with incorrect_text/correct_text/error_type/error_location/explanation fields. Origin and annotation process need verification; candidate only, not approved.",
+      "output_training_rights": "Dataset card declares BSD-3-Clause; source origin and annotation rights remain unverified.",
+      "quarantine_status": "hold_for_independent_reselection",
+      "quarantine_reason": "ChatGPT-assisted discovery/shortlisting was used for this training-source candidate; keep out of the executable allowlist pending independent reselection.",
+      "selection_provenance": "User supplied target requirements and made final decisions; ChatGPT performed candidate discovery/shortlisting (per user report)."
+    },
+    {
+      "id": "user_nemotron_vlm_dataset_v2",
+      "title": "NVIDIA Nemotron-VLM-Dataset-v2",
+      "url": "https://huggingface.co/datasets/nvidia/Nemotron-VLM-Dataset-v2",
+      "allowed_hosts": [
+        "huggingface.co"
+      ],
+      "allowed_path_prefixes": [
+        "/datasets/nvidia/Nemotron-VLM-Dataset-v2"
+      ],
+      "license": "Mixed component-level terms; CC-BY-4.0 and CC-BY-SA-4.0 subsets reported; verify each selected component and asset",
+      "attribution": "NVIDIA Nemotron-VLM-Dataset-v2; preserve per-subset and asset-level attribution",
+      "dataset_version": "unresolved",
+      "status": "review_required",
+      "planned_only": true,
+      "resource_type": "dataset",
+      "source_type": "multimodal_visual_language_instruction_and_reasoning",
+      "formats": [
+        "JSON/JSONL metadata",
+        "image assets",
+        "video assets; component-dependent"
+      ],
+      "target_tracks": [
+        "VLM",
+        "multimodal reasoning"
+      ],
+      "target_skills": [
+        "visual question answering",
+        "image/video grounding",
+        "multimodal instruction following"
+      ],
+      "dataset_scale": "Multi-terabyte collection; exact size depends on selected components and revision",
+      "teacher_model": null,
+      "teacher_model_license": null,
+      "model_description_requirement": "not_applicable_dataset",
+      "attribution_obligation": "component_level_license_and_attribution_review",
+      "acquisition_mode": "component_specific_adapter_required",
+      "fetch_enabled": false,
+      "output_training_rights": "Mixed terms; review every selected component and media asset independently.",
+      "notes": "Some components include media while others provide acquisition instructions. Do not treat the collection as one uniform corpus. Select a small component subset; pin exact revision and file SHA-256; do not recursively fetch embedded media URLs.",
+      "quarantine_status": "user_supplied_pending_source_review",
+      "quarantine_reason": "User-supplied reference; pending exact component, license, revision, schema, media-rights and split review. Not authorized for network retrieval.",
+      "selection_provenance": "User supplied the exact URL directly; assistant registered the reference and summarized known caveats only."
+    },
+    {
+      "id": "user_t3d_opdlm_4b_math_stage2_checkpoint",
+      "title": "T3D-OPDLM-4B-MATH stage2 checkpoints",
+      "url": "https://huggingface.co/Anupam-Rawat-IITB/T3D-OPDLM-4B-MATH-stage2-checkpoints/tree/main",
+      "allowed_hosts": [
+        "huggingface.co"
+      ],
+      "allowed_path_prefixes": [
+        "/Anupam-Rawat-IITB/T3D-OPDLM-4B-MATH-stage2-checkpoints"
+      ],
+      "license": "MIT declared by repository; verify upstream OPDLM and Qwen3-4B base-model terms independently",
+      "attribution": "Anupam-Rawat-IITB T3D-OPDLM-4B-MATH stage2 checkpoints; cite upstream project and base model",
+      "dataset_version": "main (mutable branch)",
+      "status": "reference_only",
+      "planned_only": true,
+      "resource_type": "model_checkpoint",
+      "source_type": "external_model_checkpoint_reference",
+      "formats": [
+        "safetensors",
+        "model checkpoint files",
+        "configuration"
+      ],
+      "target_tracks": [
+        "DLM math checkpoint comparison"
+      ],
+      "target_skills": [
+        "checkpoint architecture inspection",
+        "math reasoning evaluation"
+      ],
+      "dataset_scale": "Approximately 48 GB repository/checkpoint footprint reported; verify exact LFS objects",
+      "teacher_model": "Qwen3-4B / OPDLM lineage; exact checkpoint provenance requires verification",
+      "teacher_model_license": "Verify each upstream model license",
+      "model_description_requirement": "checkpoint_provenance_and_base_model_disclosure_review",
+      "attribution_obligation": "upstream_license_and_model_provenance_review",
+      "acquisition_mode": "separate_checkpoint_pipeline_only",
+      "fetch_enabled": false,
+      "output_training_rights": "Not a dataset. Checkpoint use is subject to this repository and upstream base model terms.",
+      "notes": "This is a checkpoint repository, not a training dataset. It is described as an unofficial/in-progress reproduction; do not treat reported performance as independently verified. Never pass model weights through JSONL dataset ingestion.",
+      "quarantine_status": "user_supplied_reference_pending_checkpoint_audit",
+      "quarantine_reason": "Reference only; checkpoint integrity, lineage, weight format and license review required.",
+      "selection_provenance": "User supplied the exact URL directly; assistant registered the reference and summarized known caveats only."
+    },
+    {
+      "id": "user_lvis_2019_paper",
+      "title": "LVIS: A Dataset for Large Vocabulary Instance Segmentation",
+      "url": "https://arxiv.org/abs/1908.03195",
+      "allowed_hosts": [
+        "arxiv.org"
+      ],
+      "allowed_path_prefixes": [
+        "/abs/1908.03195"
+      ],
+      "license": "Paper publication terms and associated LVIS dataset/image rights must be reviewed separately",
+      "attribution": "Gupta et al., LVIS: A Dataset for Large Vocabulary Instance Segmentation, arXiv:1908.03195",
+      "dataset_version": "arXiv:1908.03195",
+      "status": "reference_only",
+      "planned_only": true,
+      "resource_type": "paper_reference",
+      "source_type": "visual_instance_segmentation_research_reference",
+      "formats": [
+        "arXiv HTML",
+        "PDF"
+      ],
+      "target_tracks": [
+        "visual ontology research",
+        "long-tail object recognition"
+      ],
+      "target_skills": [
+        "large vocabulary instance segmentation",
+        "visual class taxonomy"
+      ],
+      "dataset_scale": "Research paper; associated dataset is a separate resource",
+      "teacher_model": null,
+      "teacher_model_license": null,
+      "model_description_requirement": "not_applicable_paper",
+      "attribution_obligation": "paper_citation_and_separate_dataset_rights_review",
+      "acquisition_mode": "research_reference_only",
+      "fetch_enabled": false,
+      "output_training_rights": "The supplied URL is a paper, not a direct dataset download. Associated dataset terms must be reviewed independently.",
+      "notes": "Use as research/reference material only. Do not turn the PDF into examples or infer image rights from the paper license. If LVIS data is desired, register its official distribution separately.",
+      "quarantine_status": "reference_only",
+      "quarantine_reason": "Paper reference only; no training-data acquisition authorized.",
+      "selection_provenance": "User supplied the exact URL directly; assistant registered the reference and summarized known caveats only."
+    },
+    {
+      "id": "user_saco_gold",
+      "title": "Meta SACo-Gold",
+      "url": "https://huggingface.co/datasets/facebook/SACo-Gold",
+      "allowed_hosts": [
+        "huggingface.co"
+      ],
+      "allowed_path_prefixes": [
+        "/datasets/facebook/SACo-Gold"
+      ],
+      "license": "SAM License / other; gated access and agreement required",
+      "attribution": "Meta/Facebook SACo-Gold; follow the SAM License and dataset-card terms",
+      "dataset_version": "unresolved",
+      "status": "review_required",
+      "planned_only": true,
+      "resource_type": "gated_dataset",
+      "source_type": "visual_segmentation_concept_annotation",
+      "formats": [
+        "Hugging Face dataset files; configuration to be inspected after access"
+      ],
+      "target_tracks": [
+        "VLM",
+        "visual grounding and segmentation"
+      ],
+      "target_skills": [
+        "object concept grounding",
+        "segmentation"
+      ],
+      "dataset_scale": "Gated; exact usable size and configuration not yet inspected",
+      "teacher_model": null,
+      "teacher_model_license": null,
+      "model_description_requirement": "gated_dataset_terms_review",
+      "attribution_obligation": "SAM_License_and_access_agreement",
+      "acquisition_mode": "official_authenticated_access_only",
+      "fetch_enabled": false,
+      "output_training_rights": "Access approval and SAM License conditions must be reviewed before any use.",
+      "notes": "Gated dataset requiring contact sharing and terms acceptance. Do not bypass access controls or assume generic open-data terms. Review license, use restrictions and asset-level rights.",
+      "quarantine_status": "gated_access_and_license_review",
+      "quarantine_reason": "Access has not been granted; no anonymous fetch, mirror use or training approval.",
+      "selection_provenance": "User supplied the exact URL directly; assistant registered the reference and summarized known caveats only."
+    },
+    {
+      "id": "user_the_stack",
+      "title": "The Stack",
+      "url": "https://www.bigcode-project.org/docs/about/the-stack/",
+      "allowed_hosts": [
+        "www.bigcode-project.org"
+      ],
+      "allowed_path_prefixes": [
+        "/docs/about/the-stack/"
+      ],
+      "license": "Per-repository/source license and opt-out policy; not one blanket license for every file",
+      "attribution": "BigCode The Stack; preserve repository URL, source commit, license and opt-out provenance per file",
+      "dataset_version": "release/version unresolved",
+      "status": "review_required",
+      "planned_only": true,
+      "resource_type": "dataset_collection",
+      "source_type": "source_code_language_model_corpus",
+      "formats": [
+        "large sharded source-code files",
+        "version-specific formats"
+      ],
+      "target_tracks": [
+        "code pretraining",
+        "code understanding"
+      ],
+      "target_skills": [
+        "multilingual code syntax",
+        "repository structure",
+        "code completion"
+      ],
+      "dataset_scale": "Approximately 6.4 TB for published corpus; volume depends on version and selected partitions",
+      "teacher_model": null,
+      "teacher_model_license": null,
+      "model_description_requirement": "not_applicable_raw_code_corpus",
+      "attribution_obligation": "per_repository_license_and_opt_out_provenance",
+      "acquisition_mode": "versioned_sharded_import_with_license_filter",
+      "fetch_enabled": false,
+      "output_training_rights": "Per-file source license and release-specific opt-out policy; audit every selected repository.",
+      "notes": "This is a corpus documentation page, not a single file URL. Version-specific opt-out and license filtering differ. Treat source code as untrusted data and never execute it during acquisition or preprocessing. Start with a small license-compatible subset.",
+      "quarantine_status": "pending_version_license_and_opt_out_review",
+      "quarantine_reason": "Dataset version, per-repository rights, opt-outs and selected shard boundaries are unresolved.",
+      "selection_provenance": "User supplied the exact URL directly; assistant registered the reference and summarized known caveats only."
+    },
+    {
+      "id": "user_dcvlm_collection",
+      "title": "DataComp-VLM collection",
+      "url": "https://huggingface.co/collections/mlfoundations/dcvlm",
+      "allowed_hosts": [
+        "huggingface.co"
+      ],
+      "allowed_path_prefixes": [
+        "/collections/mlfoundations/dcvlm"
+      ],
+      "license": "Per-item and per-component terms; collection-level license is not sufficient",
+      "attribution": "ML Foundations DataComp-VLM collection; preserve each selected item's source attribution",
+      "dataset_version": "collection membership mutable",
+      "status": "reference_only",
+      "planned_only": true,
+      "resource_type": "dataset_and_model_collection",
+      "source_type": "vision_language_dataset_discovery_index",
+      "formats": [
+        "collection entries; member formats vary"
+      ],
+      "target_tracks": [
+        "VLM data curation research"
+      ],
+      "target_skills": [
+        "vision-language data selection",
+        "dataset comparison"
+      ],
+      "dataset_scale": "Collection index; contains multiple data pools, datasets and model artifacts",
+      "teacher_model": null,
+      "teacher_model_license": null,
+      "model_description_requirement": "per_item_source_and_model_review",
+      "attribution_obligation": "per_item_license_and_attribution",
+      "acquisition_mode": "manual_member_resolution_only",
+      "fetch_enabled": false,
+      "output_training_rights": "Each collection member requires separate rights and revision review.",
+      "notes": "Collection is an index, not one dataset. Members may be pre-mixed pools or checkpoints. Do not auto-expand the collection or recursively download members.",
+      "quarantine_status": "reference_only",
+      "quarantine_reason": "Resolve and review each member separately before considering an individual dataset.",
+      "selection_provenance": "User supplied the exact URL directly; assistant registered the reference and summarized known caveats only."
+    },
+    {
+      "id": "user_cot_trace_inverted_28k",
+      "title": "CoT-Trace-Inverted-28K",
+      "url": "https://huggingface.co/datasets/skiboyvv/CoT-Trace-Inverted-28K",
+      "allowed_hosts": [
+        "huggingface.co"
+      ],
+      "allowed_path_prefixes": [
+        "/datasets/skiboyvv/CoT-Trace-Inverted-28K"
+      ],
+      "license": "Unverified; dataset card and upstream provenance must be checked",
+      "attribution": "skiboyvv/CoT-Trace-Inverted-28K; preserve dataset-card and upstream attribution if approved",
+      "dataset_version": "unresolved",
+      "status": "review_required",
+      "planned_only": true,
+      "resource_type": "dataset",
+      "source_type": "reasoning_trace_format_reference",
+      "formats": [
+        "unverified"
+      ],
+      "target_tracks": [
+        "reasoning trace format analysis"
+      ],
+      "target_skills": [
+        "trace ordering analysis",
+        "reasoning data quality evaluation"
+      ],
+      "dataset_scale": "28K claimed by dataset name; exact rows not verified",
+      "teacher_model": "unknown",
+      "teacher_model_license": "unknown",
+      "model_description_requirement": "teacher_and_trace_generation_provenance_required",
+      "attribution_obligation": "license_and_upstream_provenance_unverified",
+      "acquisition_mode": "manual_schema_and_rights_review_required",
+      "fetch_enabled": false,
+      "output_training_rights": "Unknown until dataset card, upstream source and license are verified.",
+      "notes": "Schema, revision, license, collection method and correctness were not verified. Trace text must be treated as untrusted data and evaluated for fabricated, privacy-sensitive or instruction-injection content.",
+      "quarantine_status": "hold_for_license_schema_and_provenance_review",
+      "quarantine_reason": "No acquisition until source provenance, license, schema and correctness checks pass.",
+      "selection_provenance": "User supplied the exact URL directly; assistant registered the reference and summarized known caveats only."
+    },
+    {
+      "id": "user_obelics",
+      "title": "OBELICS",
+      "url": "https://huggingface.co/datasets/HuggingFaceM4/OBELICS",
+      "allowed_hosts": [
+        "huggingface.co"
+      ],
+      "allowed_path_prefixes": [
+        "/datasets/HuggingFaceM4/OBELICS"
+      ],
+      "license": "CC-BY-4.0 declared for dataset; underlying web content and image rights require separate review",
+      "attribution": "OBELICS / HuggingFaceM4; preserve document, image URL and source metadata",
+      "dataset_version": "unresolved; use opt-out-corrected configuration",
+      "status": "review_required",
+      "planned_only": true,
+      "resource_type": "dataset",
+      "source_type": "interleaved_image_text_multimodal_corpus",
+      "formats": [
+        "Parquet",
+        "Arrow",
+        "external image references"
+      ],
+      "target_tracks": [
+        "VLM",
+        "multimodal document pretraining"
+      ],
+      "target_skills": [
+        "text-image ordering",
+        "document-level context",
+        "cross-modal reference resolution"
+      ],
+      "dataset_scale": "Approximately 141 million documents; hundreds of GB depending on representation and selected files",
+      "teacher_model": null,
+      "teacher_model_license": null,
+      "model_description_requirement": "not_applicable_raw_multimodal_corpus",
+      "attribution_obligation": "CC-BY-4.0_plus_underlying_asset_rights_and_opt_out_review",
+      "acquisition_mode": "parquet_adapter_and_separate_approved_image_fetcher",
+      "fetch_enabled": false,
+      "output_training_rights": "Dataset-level CC-BY-4.0 does not automatically relicense underlying page contents or images.",
+      "notes": "Use an opt-out-corrected configuration and keep opt-out handling current. Public split is train-only; create source-family evaluation splits. Never recursively fetch arbitrary embedded image URLs. Do not use the generic 5 MiB JSONL route for full corpus acquisition.",
+      "quarantine_status": "pending_opt_out_asset_rights_and_adapter_review",
+      "quarantine_reason": "Requires corrected config, source-family splits, rights review and separate image acquisition policy.",
+      "selection_provenance": "User supplied the exact URL directly; assistant registered the reference and summarized known caveats only."
+    },
+    {
+      "id": "user_mathcanvas_instruct",
+      "title": "MathCanvas-Instruct",
+      "url": "https://huggingface.co/datasets/shiwk24/MathCanvas-Instruct",
+      "allowed_hosts": [
+        "huggingface.co"
+      ],
+      "allowed_path_prefixes": [
+        "/datasets/shiwk24/MathCanvas-Instruct"
+      ],
+      "license": "Apache-2.0 declared by dataset card; verify embedded and referenced visual asset rights",
+      "attribution": "shiwk24/MathCanvas-Instruct; retain dataset-card and upstream visual-source attribution",
+      "dataset_version": "unresolved",
+      "status": "review_required",
+      "planned_only": true,
+      "resource_type": "dataset",
+      "source_type": "multimodal_mathematical_reasoning",
+      "formats": [
+        "Parquet",
+        "interleaved text and image"
+      ],
+      "target_tracks": [
+        "VLM",
+        "math reasoning"
+      ],
+      "target_skills": [
+        "visual math reasoning",
+        "diagram grounding",
+        "answer verification"
+      ],
+      "dataset_scale": "Approximately 219,000 examples; repository footprint reported around 23.7 GB",
+      "teacher_model": "unknown / inspect dataset card",
+      "teacher_model_license": "verify source-level terms",
+      "model_description_requirement": "teacher_and_visual_asset_provenance_review",
+      "attribution_obligation": "Apache-2.0_plus_upstream_visual_rights_review",
+      "acquisition_mode": "parquet_and_image_adapter_required",
+      "fetch_enabled": false,
+      "output_training_rights": "Dataset card declares Apache-2.0; embedded visual asset rights must be independently verified.",
+      "notes": "Appears to expose a train split; create grouped validation/test splits by problem template and diagram source. Independently verify mathematical answers; do not reward plausible but incorrect reasoning traces.",
+      "quarantine_status": "pending_visual_rights_schema_and_eval_split_review",
+      "quarantine_reason": "Requires visual asset rights review, adapter, family-disjoint validation and independent answer verification.",
+      "selection_provenance": "User supplied the exact URL directly; assistant registered the reference and summarized known caveats only."
+    },
+    {
+      "id": "user_google_sheet_1rPBD77tk60AEIGZrGSODwyyzs5FgCU9Uz3h_3_t2A9g",
+      "title": "User-supplied Google Sheets reference",
+      "url": "https://docs.google.com/spreadsheets/d/1rPBD77tk60AEIGZrGSODwyyzs5FgCU9Uz3h-3_t2A9g/edit",
+      "allowed_hosts": [
+        "docs.google.com"
+      ],
+      "allowed_path_prefixes": [
+        "/spreadsheets/d/1rPBD77tk60AEIGZrGSODwyyzs5FgCU9Uz3h-3_t2A9g"
+      ],
+      "license": "Unknown; confirm owner permission, sharing scope and source-level rights",
+      "attribution": "Document owner and source attribution unknown; obtain from spreadsheet metadata",
+      "dataset_version": "unresolved",
+      "status": "reference_only",
+      "planned_only": true,
+      "resource_type": "spreadsheet_reference",
+      "source_type": "user_supplied_dataset_reference",
+      "formats": [
+        "Google Sheets; schema not inspected"
+      ],
+      "target_tracks": [
+        "unclassified pending inspection"
+      ],
+      "target_skills": [],
+      "dataset_scale": "Unknown; sheet content not inspected",
+      "teacher_model": null,
+      "teacher_model_license": null,
+      "model_description_requirement": "not_applicable_until_content_review",
+      "attribution_obligation": "owner_permission_and_data_lineage_required",
+      "acquisition_mode": "authenticated_google_sheets_export_only",
+      "fetch_enabled": false,
+      "output_training_rights": "Unknown; requires owner authorization and review for personal or sensitive data.",
+      "notes": "The sheet contents could not be inspected: the connected Dropbox Dash URL resolver rejected access because this account lacks a valid Dash license. No sheet content was read. Confirm owner, share scope, schema, data rights and personal/sensitive information before authorized export. Do not scrape or download anonymously.",
+      "quarantine_status": "reference_only_pending_owner_access",
+      "quarantine_reason": "No authorized sheet content access or data-owner/rights review is complete; connected Dash resolution is unavailable under the current account license.",
+      "selection_provenance": "User supplied the exact URL directly; assistant registered the reference and noted that it could not inspect the sheet."
+    },
+    {
+      "id": "user_bridgedata_v2",
+      "title": "BridgeData V2",
+      "url": "https://rail-berkeley.github.io/bridgedata/",
+      "allowed_hosts": [
+        "rail-berkeley.github.io"
+      ],
+      "allowed_path_prefixes": [
+        "/bridgedata/"
+      ],
+      "license": "CC-BY-4.0 declared for BridgeData V2; verify separately hosted assets",
+      "attribution": "BridgeData V2 / RAIL Berkeley; cite dataset paper and retain trajectory/task metadata",
+      "dataset_version": "BridgeData V2; exact archive revision unresolved",
+      "status": "review_required",
+      "planned_only": true,
+      "resource_type": "robotics_dataset",
+      "source_type": "robot_manipulation_trajectory_dataset",
+      "formats": [
+        "trajectory archives",
+        "image sequences",
+        "robot state/action records"
+      ],
+      "target_tracks": [
+        "goal-conditioned skill learning",
+        "robotics representation learning"
+      ],
+      "target_skills": [
+        "robot manipulation",
+        "goal-conditioned policy",
+        "visuomotor trajectory learning"
+      ],
+      "dataset_scale": "Approximately 60,096 trajectories reported for BridgeData V2",
+      "teacher_model": null,
+      "teacher_model_license": null,
+      "model_description_requirement": "not_applicable_robot_trajectory_data",
+      "attribution_obligation": "CC-BY-4.0_and_asset_provenance",
+      "acquisition_mode": "robotics_specific_trajectory_adapter_required",
+      "fetch_enabled": false,
+      "output_training_rights": "CC-BY-4.0 declared; verify each archive and asset distribution term.",
+      "notes": "Keep observations, actions, timestamps, camera and natural-language task alignment. Not ordinary text SFT. Simulator evaluation is required; never connect learned actions to a physical robot without an explicit execution safety policy. Pin archive revision and SHA-256.",
+      "quarantine_status": "pending_robotics_schema_rights_and_simulator_review",
+      "quarantine_reason": "Requires a modality-specific adapter, normalized action spaces and environment/task-family evaluation.",
+      "selection_provenance": "User supplied the exact URL directly; assistant registered the reference and summarized known caveats only."
+    },
+    {
+      "id": "user_ego4d",
+      "title": "Ego4D",
+      "url": "https://ego4d-data.org/",
+      "allowed_hosts": [
+        "ego4d-data.org"
+      ],
+      "allowed_path_prefixes": [
+        "/"
+      ],
+      "license": "Dataset access agreement and research terms required; review downstream-use restrictions",
+      "attribution": "Ego4D consortium; cite dataset paper and follow access agreement",
+      "dataset_version": "unresolved",
+      "status": "reference_only",
+      "planned_only": true,
+      "resource_type": "gated_video_dataset",
+      "source_type": "egocentric_video_activity_dataset",
+      "formats": [
+        "video",
+        "audio",
+        "temporal annotations"
+      ],
+      "target_tracks": [
+        "video understanding",
+        "temporal reasoning"
+      ],
+      "target_skills": [
+        "egocentric activity understanding",
+        "long-horizon temporal reasoning"
+      ],
+      "dataset_scale": "Approximately 3,600 hours of egocentric video across multiple sites and countries",
+      "teacher_model": null,
+      "teacher_model_license": null,
+      "model_description_requirement": "not_applicable_video_dataset",
+      "attribution_obligation": "official_access_agreement_and_privacy_terms",
+      "acquisition_mode": "official_request_and_authorized_media_adapter_only",
+      "fetch_enabled": false,
+      "output_training_rights": "Access agreement and specific research terms govern; no generic unrestricted download permission.",
+      "notes": "Requires formal access request and agreement. First-person video may contain identifiable people, private environments and sensitive incidental content. Apply privacy, retention and access restrictions before any use.",
+      "quarantine_status": "gated_access_privacy_and_terms_review",
+      "quarantine_reason": "Access approval, agreement and privacy/retention review are not complete.",
+      "selection_provenance": "User supplied the exact URL directly; assistant registered the reference and summarized known caveats only."
+    },
+    {
+      "id": "user_howto100m",
+      "title": "HowTo100M",
+      "url": "https://www.di.ens.fr/willow/research/howto100m/",
+      "allowed_hosts": [
+        "www.di.ens.fr"
+      ],
+      "allowed_path_prefixes": [
+        "/willow/research/howto100m/"
+      ],
+      "license": "Original YouTube video rights and platform terms apply; no blanket training license verified for all media",
+      "attribution": "HowTo100M; cite Miech et al. and preserve video IDs, creators and metadata",
+      "dataset_version": "unresolved",
+      "status": "reference_only",
+      "planned_only": true,
+      "resource_type": "video_dataset_reference",
+      "source_type": "procedural_video_language_alignment",
+      "formats": [
+        "YouTube-linked clips",
+        "subtitles",
+        "derived features"
+      ],
+      "target_tracks": [
+        "video-language learning",
+        "temporal/procedural reasoning"
+      ],
+      "target_skills": [
+        "procedure understanding",
+        "video-text alignment",
+        "temporal segmentation"
+      ],
+      "dataset_scale": "Approximately 136 million clips from 1.2 million YouTube videos",
+      "teacher_model": null,
+      "teacher_model_license": null,
+      "model_description_requirement": "not_applicable_video_dataset",
+      "attribution_obligation": "original_video_rights_and_platform_terms_review",
+      "acquisition_mode": "metadata_only_until_media_rights_cleared",
+      "fetch_enabled": false,
+      "output_training_rights": "Project page and derived feature availability do not establish redistribution rights for original videos.",
+      "notes": "Separate public metadata/subtitle access from original video acquisition. Do not crawl or download YouTube media via the generic transport without a valid rights basis and compliant access route. Treat transcripts as untrusted external content.",
+      "quarantine_status": "reference_only_pending_media_rights_review",
+      "quarantine_reason": "No blanket license for source videos has been verified.",
+      "selection_provenance": "User supplied the exact URL directly; assistant registered the reference and summarized known caveats only."
+    }
+  ],
+  "selection_quarantine": {
+    "status": "active",
+    "recorded_date": "2026-12-01",
+    "basis": "OpenAI Usage Policies effective 2026-11-20 include selecting, filtering, or validating training data, tasks, or trajectories within restrictions on using OpenAI models/outputs to prepare training material/signals for models intended as alternatives/substitutes for OpenAI models/services.",
+    "scope": "Applies to training-source discovery/selection only. Evaluation-only benchmarks are stored separately and cannot be ingested by AcquisitionBroker. This does not assert that dataset rows were generated by OpenAI, that a dataset license is invalid, or that copyright infringement occurred.",
+    "release_gate": "Do not return a source to sources[] until selected independently without OpenAI models/outputs and all rights, provenance, schema, split, deduplication, and verification checks are completed.",
+    "network_acquisition_enabled": false
+  },
+  "evaluation_sources": []
 }

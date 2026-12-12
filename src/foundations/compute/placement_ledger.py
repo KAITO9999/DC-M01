@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import threading
 import uuid
+from collections.abc import Callable
 from typing import Any
 
 _BACKENDS = frozenset({"CPU", "GPU", "NPU"})
@@ -108,9 +109,14 @@ class PlacementLedger:
             self._pending[token["token_id"]] = token
             return {key: value for key, value in token.items() if key != "token_id"} | {"token_id": token["token_id"]}
 
-    def complete_sync(self, token: dict[str, Any], *, success: bool, bytes_transferred: int = 0) -> bool:
+    def complete_sync(
+        self, token: dict[str, Any], *, success: bool, bytes_transferred: int = 0,
+        apply: Callable[[], None] | None = None,
+    ) -> bool:
         if not isinstance(success, bool):
             raise TypeError("success must be a boolean")
+        if apply is not None and not callable(apply):
+            raise TypeError("apply must be callable")
         if isinstance(bytes_transferred, bool) or not isinstance(bytes_transferred, int) or bytes_transferred < 0:
             raise ValueError("bytes_transferred must be a non-negative integer")
         token_id = token.get("token_id") if isinstance(token, dict) else None
@@ -126,6 +132,12 @@ class PlacementLedger:
             if record["generation"] != pending["generation"]:
                 record["stale_sync_count"] += 1
                 return False
+            if apply is not None:
+                try:
+                    apply()
+                except Exception:
+                    record["failed_sync_count"] += 1
+                    raise
             target = pending["target"]
             record["versions"][target] = pending["generation"]
             record["dirty_ranges"][target] = []

@@ -34,6 +34,14 @@ class VirtualLinuxRunnerTests(unittest.TestCase):
         policy.update(updates)
         return self.policy.write(policy)
 
+    def _enable_python_execution(self):
+        policy = self.policy.read()
+        if "python3" not in policy["allowlist"]:
+            policy["allowlist"].append("python3")
+        policy["permissions"]["process.execute"] = True
+        self.policy.write(policy)
+        self._enable("tools.command.execute")
+
     def test_read_only_command_runs_inside_workspace(self):
         self._enable("tools.files.read")
         result = self.executor.execute("pwd")
@@ -51,6 +59,38 @@ class VirtualLinuxRunnerTests(unittest.TestCase):
         allowed = self.executor.execute("touch note.txt")
         self.assertEqual(allowed["status"], "completed")
         self.assertTrue((self.root / "note.txt").is_file())
+
+    def test_default_read_commands_run_inside_the_kernel_boundary(self):
+        (self.root / "a.txt").write_text("alpha\nbeta\nalpha\n", encoding="utf-8")
+        (self.root / ".hidden").write_text("hidden\n", encoding="utf-8")
+        (self.root / "sub").mkdir()
+        (self.root / "sub" / "b.txt").write_text("gamma\n", encoding="utf-8")
+        self._enable("tools.files.read")
+
+        grep = self.executor.execute("grep -n alpha a.txt")
+        self.assertEqual(grep["status"], "completed")
+        self.assertEqual(grep["stdout"].splitlines(), ["1:alpha", "3:alpha"])
+
+        head = self.executor.execute("head -n 1 a.txt")
+        self.assertEqual(head["status"], "completed")
+        self.assertEqual(head["stdout"].strip(), "alpha")
+
+        tail = self.executor.execute("tail -n 1 a.txt")
+        self.assertEqual(tail["status"], "completed")
+        self.assertEqual(tail["stdout"].strip(), "alpha")
+
+        count = self.executor.execute("wc -l a.txt")
+        self.assertEqual(count["status"], "completed")
+        self.assertIn("3", count["stdout"])
+
+        found = self.executor.execute("find . -maxdepth 2 -type f")
+        self.assertEqual(found["status"], "completed")
+        self.assertEqual(set(found["stdout"].splitlines()), {"./a.txt", "./sub/b.txt", "./.hidden"})
+
+        listing = self.executor.execute("ls -la .")
+        self.assertEqual(listing["status"], "completed")
+        self.assertIn(".hidden", listing["stdout"])
+        self.assertIn("-rw", listing["stdout"])
 
     def test_process_execution_requires_explicit_permission_and_gate(self):
         (self.root / "hello.py").write_text("print('hello')\n", encoding="utf-8")
@@ -79,6 +119,59 @@ class VirtualLinuxRunnerTests(unittest.TestCase):
         thread_result = self.executor.execute("python3 thread_env.py")
         self.assertEqual(thread_result["status"], "completed")
         self.assertEqual(thread_result["stdout"].strip(), "2|2|2")
+
+    def test_kernel_boundary_restricts_host_access_network_and_process_spawn(self):
+        outside = Path(self.temp.name) / "outside-secret.txt"
+        outside.write_text("must-not-be-readable", encoding="utf-8")
+        script = self.root / "sandbox_probe.py"
+        script.write_text(
+            "import os, signal, socket, sys, threading\n"
+            f"outside = {str(outside)!r}\n"
+            "try:\n"
+            "    open(outside, encoding='utf-8').read(); fs='ALLOWED'\n"
+            "except OSError:\n"
+            "    fs='DENIED'\n"
+            "try:\n"
+            "    socket.socket(); net='ALLOWED'\n"
+            "except OSError:\n"
+            "    net='DENIED'\n"
+            "try:\n"
+            "    os.fork(); fork='ALLOWED'\n"
+            "except OSError:\n"
+            "    fork='DENIED'\n"
+            "try:\n"
+            "    os.execve(sys.executable, [sys.executable, '-c', 'print(\\\"REEXEC\\\")'], os.environ.copy())\n"
+            "    execve='ALLOWED'\n"
+            "except OSError:\n"
+            "    execve='DENIED'\n"
+            "try:\n"
+            "    os.kill(os.getppid(), signal.SIGCONT); signal_result='ALLOWED'\n"
+            "except OSError:\n"
+            "    signal_result='DENIED'\n"
+            "thread_result=[]\n"
+            "thread=threading.Thread(target=lambda: thread_result.append('THREAD_OK'))\n"
+            "thread.start(); thread.join(2)\n"
+            "with open('sandbox-write.txt', 'w', encoding='utf-8') as handle:\n"
+            "    handle.write('workspace-only')\n"
+            "print('|'.join([fs, net, fork, execve, signal_result, *thread_result]))\n",
+            encoding="utf-8",
+        )
+        self._enable_python_execution()
+        result = self.executor.execute("python3 sandbox_probe.py")
+        self.assertEqual(result["status"], "completed", result)
+        self.assertEqual(
+            result["stdout"].strip(),
+            "DENIED|DENIED|DENIED|DENIED|DENIED|THREAD_OK",
+        )
+        self.assertTrue((self.root / "sandbox-write.txt").is_file())
+        enforcement = result["enforcement"]
+        for key in (
+            "no_new_privs", "landlock_filesystem", "landlock_network",
+            "seccomp_filter", "process_creation_guard", "process_isolation",
+            "network_isolation",
+        ):
+            self.assertTrue(enforcement[key], key)
+        self.assertEqual(result["security_posture"], "kernel_enforced_landlock_seccomp")
 
     def test_allowlist_and_denylist_both_keep_hard_deny_and_permission_gates(self):
         self._enable("tools.files.read")
@@ -123,15 +216,30 @@ class VirtualLinuxRunnerTests(unittest.TestCase):
         if output["status"] == "output_limit":
             self.assertTrue(output["enforcement"]["output_cap"])
 
-    def test_resource_limit_report_does_not_claim_gpu_or_total_storage_quota(self):
-        self._enable("tools.files.read")
-        result = self.executor.execute("pwd")
+    def test_resource_limit_report_distinguishes_kernel_and_host_monitors(self):
+        (self.root / "memory_probe.py").write_text(
+            "import time\ntime.sleep(0.2)\nprint('ok')\n",
+            encoding="utf-8",
+        )
+        self._enable_python_execution()
+        result = self.executor.execute("python3 memory_probe.py")
+        self.assertEqual(result["status"], "completed", result)
         enforcement = result["enforcement"]
         self.assertIn("memory_rlimit", enforcement)
         self.assertIn("cpu_affinity", enforcement)
+        self.assertTrue(enforcement["landlock_filesystem"])
+        self.assertTrue(enforcement["landlock_network"])
+        self.assertTrue(enforcement["seccomp_filter"])
+        self.assertTrue(enforcement["process_creation_guard"])
+        self.assertTrue(enforcement["process_isolation"])
+        self.assertTrue(enforcement["network_isolation"])
+        self.assertTrue(enforcement["aggregate_storage_quota"])
+        self.assertTrue(enforcement["memory_monitor"])
+        self.assertTrue(enforcement["memory_limit"])
         self.assertFalse(enforcement["gpu_compute_limit"])
         self.assertFalse(enforcement["gpu_memory_limit"])
-        self.assertFalse(enforcement["aggregate_storage_quota"])
+        self.assertEqual(result["security_posture"], "kernel_enforced_landlock_seccomp")
+        self.assertIsNotNone(result["resource_usage"]["memory_peak_mb"])
         if hasattr(sys, "getandroidapilevel"):
             self.assertFalse(enforcement["memory_rlimit"])
 

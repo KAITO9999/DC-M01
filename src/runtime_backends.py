@@ -182,11 +182,48 @@ def _vulkan_model_backend_ready() -> tuple[bool, str]:
         return False, f"vulkan_model_probe_error:{type(exc).__name__}"
 
 
+def _litert_sidecar_status(*, gpu_allowed: bool, npu_allowed: bool) -> dict[str, str]:
+    """Observe the already-installed Android LiteRT sidecar without starting it."""
+    from src.foundations.compute.litert_npu_sidecar import LiteRTNpuSidecarClient
+
+    try:
+        report = LiteRTNpuSidecarClient(timeout=0.75).probe()
+    except Exception as exc:  # noqa: BLE001 -- a stopped/unsupported sidecar is an optional capability.
+        return {
+            "LiteRT_Sidecar": f"NOT_READY:{type(exc).__name__}",
+            "LiteRT_CPU": "NOT_READY",
+            "LiteRT_GPU": "NOT_READY",
+            "LiteRT_NPU": "NOT_READY",
+        }
+
+    available = report.get("available_accelerators")
+    available_set = {item for item in available if isinstance(item, str)} if isinstance(available, list) else set()
+    cpu_ready = report.get("cpu_available") is True and "CPU" in available_set
+    gpu_execution = (
+        report.get("gpu_execution_fully_confirmed") is True
+        and "GPU" in available_set
+    )
+    npu_ready = report.get("npu_available") is True and "NPU" in available_set
+    return {
+        "LiteRT_Sidecar": "ONLINE",
+        "LiteRT_CPU": "OK" if cpu_ready else "NOT_READY",
+        "LiteRT_GPU": (
+            "FEATURE_FROZEN" if not gpu_allowed and gpu_execution
+            else "OK" if gpu_allowed and gpu_execution else "NOT_READY"
+        ),
+        "LiteRT_NPU": (
+            "FEATURE_FROZEN" if not npu_allowed and npu_ready
+            else "OK" if npu_allowed and npu_ready else "NOT_READY"
+        ),
+    }
+
+
 def detect_backends(run_compute_probe: bool = True, *, freeze_policy=None) -> dict[str, str]:
     from src.foundations.runtime.feature_freeze import FeatureFreezeController
 
     policy = freeze_policy or FeatureFreezeController()
     gpu_allowed = not policy.is_frozen("compute.gpu.execute")
+    npu_allowed = not policy.is_frozen("compute.npu.execute")
     machine = platform.machine().lower()
     cpu_ok = (
         shutil.which("python") is not None
@@ -212,6 +249,13 @@ def detect_backends(run_compute_probe: bool = True, *, freeze_policy=None) -> di
         from src.foundations.compute.executor import OpenCLExecutor
         opencl_status = OpenCLExecutor().probe()
     vendor_status = opencl_status.get("vendor_driver")
+    litert_status = (
+        _litert_sidecar_status(gpu_allowed=gpu_allowed, npu_allowed=npu_allowed)
+        if run_compute_probe else {
+            "LiteRT_Sidecar": "NOT_PROBED", "LiteRT_CPU": "NOT_PROBED",
+            "LiteRT_GPU": "NOT_PROBED", "LiteRT_NPU": "NOT_PROBED",
+        }
+    )
     return {
         "Termux_CPU": "OK" if cpu_ok else "WARNING",
         "Vulkan_GPU": gpu_status,
@@ -224,6 +268,7 @@ def detect_backends(run_compute_probe: bool = True, *, freeze_policy=None) -> di
         "OpenCL_NPU": "DEPRECATED_NOT_AN_NPU_INDICATOR",
         "adaptive_memory": "OK",
         "DC-M_backend": device_detail,
+        **litert_status,
     }
 
 

@@ -499,6 +499,12 @@ class AutoMemoryExecutor:
         if isinstance(benchmark_repeats, bool) or not isinstance(benchmark_repeats, int) or benchmark_repeats < 3:
             raise ValueError("benchmark_repeats must be at least three")
         self.reference = reference or CPUExecutor()
+        self.reference_implementation = getattr(
+            self.reference, "implementation", "python_reference"
+        )
+        self.reference_backend = (
+            "RUST_CPU" if self.reference_implementation == "rust_native" else "CPU"
+        )
         self.candidates = dict(candidates)
         self.min_vector_size = min_vector_size
         self.min_speedup = float(min_speedup)
@@ -510,7 +516,8 @@ class AutoMemoryExecutor:
         self._closed = False
         self.selection.update({
             "configured": "AUTO",
-            "backend": "CPU",
+            "backend": self.reference_backend,
+            "implementation": self.reference_implementation,
             "fallback": not bool(self.candidates),
             "adaptive": True,
             "reason": "awaiting_workload_measurement" if self.candidates else "no_verified_hardware_accelerators",
@@ -576,6 +583,7 @@ class AutoMemoryExecutor:
             routed = VerifiedFallbackExecutor(executor, reference=self.reference, audit_interval=self.audit_interval)
             self.routes[(operation, len(left))] = routed
             self.selection["backend"] = selected
+            self.selection["implementation"] = "hardware_adapter"
             self.selection["fallback"] = False
             self.selection["reason"] = "workload_specific_measured_speedup_and_parity"
             chosen = evidence[selected]
@@ -587,7 +595,8 @@ class AutoMemoryExecutor:
             }
             return expected
         self.routes[(operation, len(left))] = self.reference
-        self.selection["backend"] = "CPU"
+        self.selection["backend"] = self.reference_backend
+        self.selection["implementation"] = self.reference_implementation
         self.selection["fallback"] = True
         self.selection["reason"] = "no_accelerator_cleared_speedup_and_parity_gate"
         self.route_evidence[profile_id] = {
@@ -622,14 +631,39 @@ class AutoMemoryExecutor:
             self.selection["fallback"] = True
         return output
 
+    def vector_binary_into(
+        self, operation: str, left: Iterable[float], right: Iterable[float],
+        output: Any,
+    ) -> Any:
+        lhs, rhs = left, right
+        if len(lhs) != len(rhs) or len(output) != len(lhs):
+            raise ValueError("vector operands and output must have equal lengths")
+        if len(lhs) < self.min_vector_size or not self.candidates:
+            in_place = getattr(self.reference, "vector_binary_into", None)
+            if callable(in_place):
+                return in_place(operation, lhs, rhs, output)
+            values = self.reference.vector_binary(operation, lhs, rhs)
+        else:
+            values = self.vector_binary(operation, lhs, rhs)
+        for index, value in enumerate(values):
+            output[index] = value
+        return output
+
+    @property
+    def implementation(self) -> str:
+        if self.selection.get("backend") in {"CPU", "RUST_CPU"}:
+            return self.reference_implementation
+        return "adaptive"
+
     def binary_op(self, operation: str, left: float, right: float) -> float:
         return self.vector_binary(operation, [left], [right])[0]
 
     @property
     def name(self) -> str:
-        if self.selection.get("backend") == "CPU":
-            return "CPU"
-        return f"AUTO_{self.selection.get('backend', 'CPU')}"
+        backend = self.selection.get("backend", "CPU")
+        if backend in {"CPU", "RUST_CPU"}:
+            return backend
+        return f"AUTO_{backend}"
 
     def close(self) -> None:
         if self._closed:
@@ -816,7 +850,14 @@ def create_memory_executor(
                 backend for backend, allowed in (("GPU", gpu_allowed), ("NPU", npu_allowed)) if not allowed
             ],
         }
-        executor = AutoMemoryExecutor(candidates, selection=selection)
+        cpu_reference = RustCPUExecutor()
+        selection["backend"] = (
+            "RUST_CPU" if cpu_reference.implementation == "rust_native" else "CPU"
+        )
+        selection["implementation"] = cpu_reference.implementation
+        executor = AutoMemoryExecutor(
+            candidates, reference=cpu_reference, selection=selection
+        )
         return executor, selection
 
     if selected == "RUST":

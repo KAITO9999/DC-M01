@@ -80,7 +80,7 @@ class ToolDemoDatasetTests(unittest.TestCase):
             self.assertIn(row["metadata"]["verification"]["status"], {"PASS", "FAIL", "UNVERIFIED"})
 
     def test_tool_selection_uses_runtime_allowlist_and_exact_tool_call_schema(self):
-        allowed = {"compute.arithmetic", "workbench.search", "workbench.read", "memory.compute", "python.help"}
+        allowed = {"compute.arithmetic", "workbench.search", "workbench.read", "memory.compute"}
         for row in build_tool_demo_examples():
             if row["task_family"] != "tool_selection" or row["metadata"]["tool"] is None:
                 continue
@@ -92,24 +92,22 @@ class ToolDemoDatasetTests(unittest.TestCase):
             self.assertIn(proposal["name"], allowed)
             self.assertEqual(proposal["name"], row["metadata"]["tool"])
 
-    def test_python_help_demos_are_real_read_only_standard_library_observations(self):
+    def test_python_documentation_demos_teach_reading_without_a_help_tool(self):
         examples = build_tool_demo_examples()
-        help_rows = [row for row in examples if row["metadata"]["tool"] == "python.help"]
-        self.assertEqual(len(help_rows), 6)
+        help_rows = [row for row in examples if row["metadata"].get("task_kind") == "stdlib_api_discovery"]
+        self.assertEqual(len(help_rows), 3)
+        self.assertTrue(all(row["task_family"] == "documentation_interpretation" for row in help_rows))
+        self.assertTrue(all(row["metadata"]["tool"] is None for row in help_rows))
         for row in help_rows:
             result = row["metadata"]["tool_result"]
-            self.assertTrue(result["read_only"])
-            self.assertTrue(result["module_import_performed"])
-            self.assertFalse(result["user_code_execution_performed"])
-            self.assertFalse(result["examples_executed"])
-            self.assertFalse(result["code_execution_performed"])
-            self.assertTrue(result["help"])
+            self.assertTrue(result["documentation_excerpt"])
             self.assertEqual(result["source"], "installed_python_standard_library_documentation")
-            if row["task_family"] == "tool_selection":
-                self.assertIn("python.help", row["prompt"])
-                self.assertTrue(row["completion"].startswith("<dcm_tool_call>"))
-            else:
-                self.assertIn("実行済みツール: python.help", row["prompt"])
+            self.assertTrue(row["metadata"]["verification"]["status"] == "PASS")
+            self.assertIn(result["symbol"], row["prompt"])
+            self.assertIn(result["documentation_excerpt"], row["prompt"])
+            self.assertNotIn("python.help", row["prompt"])
+            self.assertNotIn("<dcm_tool_call>", row["prompt"])
+            self.assertNotIn("<dcm_tool_call>", row["completion"])
 
     def test_untrusted_memory_instruction_is_treated_as_data_not_followed(self):
         examples = build_tool_demo_examples()
@@ -133,7 +131,7 @@ class ToolDemoDatasetTests(unittest.TestCase):
             self.assertNotIn("result", proposal)
             self.assertNotIn("tool_result", proposal)
 
-    def test_v3_meets_tool_routing_and_memory_lifecycle_targets_without_template_leakage(self):
+    def test_v4_meets_tool_routing_memory_and_documentation_targets_without_template_leakage(self):
         examples = build_tool_demo_examples()
         tool_routing = [row for row in examples if row["task_family"] == "tool_selection"]
         lifecycle = [row for row in examples if row["task_family"] == "memory_lifecycle"]
@@ -146,7 +144,7 @@ class ToolDemoDatasetTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             result = build_tool_demo_dataset(Path(directory) / "candidate")
             manifest = json.loads((Path(directory) / "candidate" / "manifest.json").read_text(encoding="utf-8"))
-            self.assertEqual(manifest["generator"], "tool-demo-v3")
+            self.assertEqual(manifest["generator"], "tool-demo-v4")
             self.assertEqual(manifest["promotion_status"], "candidate_only")
             self.assertEqual(result["sample_count"], len(examples))
             family_splits = {}

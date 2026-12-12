@@ -1,8 +1,11 @@
 import tempfile
 import unittest
+from pathlib import Path
 
 from src.ai.external.dcm_memory_runtime import DCM01MemoryRuntime
 from src.ai.external.provider import ExternalProviderSession
+from src.foundations.execution.tool_gateway import ToolAuthorizationError
+from src.foundations.runtime.feature_freeze import FeatureFreezeController
 
 
 class _Runner:
@@ -64,15 +67,35 @@ class QwenMemoryOperationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             runtime = self.runtime(root)
             runtime.respond("My project is DC-M01.")
-            session = ExternalProviderSession(_Runner(), runtime, "qwen35-memory")
+            policy = FeatureFreezeController(Path(root) / "feature-freeze.json")
+            session = ExternalProviderSession(
+                _Runner(), runtime, "qwen35-memory", freeze_policy=policy,
+            )
             listed = session.handle({"action": "memory_list"})
             self.assertEqual(len(listed["memory"]), 1)
             turn = listed["memory"][0]["turn"]
-            edited = session.handle({"action": "memory_edit", "turn": turn,
-                                     "prompt": "Updated fact", "answer": "Updated response"})
+            edit_request = {"action": "memory_edit", "turn": turn,
+                            "prompt": "Updated fact", "answer": "Updated response"}
+            forget_request = {"action": "memory_forget", "turn": turn}
+            with self.assertRaises(ToolAuthorizationError):
+                session.handle(edit_request)
+            with self.assertRaises(ToolAuthorizationError):
+                session.handle(forget_request)
+            with self.assertRaises(ToolAuthorizationError):
+                session.handle_host(forget_request)
+            self.assertEqual(len(runtime.memory_list()), 1)
+
+            policy.set_frozen(
+                "model.session_state.manage", False,
+                reason="host-approved logical memory edit and deletion test",
+            )
+            with self.assertRaises(ToolAuthorizationError):
+                session.handle(edit_request)
+            edited = session.handle_host(edit_request)
             self.assertTrue(edited["updated"])
-            forgotten = session.handle({"action": "memory_forget", "turn": turn})
+            forgotten = session.handle_host(forget_request)
             self.assertTrue(forgotten["forgotten"])
+            self.assertEqual(runtime.memory_list(), [])
 
 
 if __name__ == "__main__":

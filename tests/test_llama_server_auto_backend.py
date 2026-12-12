@@ -42,9 +42,23 @@ class LlamaServerAutoBackendTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "hardware GPU"):
             resolve_llama_backend("GPU", "Available devices:\n  (none)\n")
 
-    def test_npu_is_not_mislabeled_as_an_available_llama_backend(self):
-        with self.assertRaisesRegex(RuntimeError, "NPU executor is not integrated"):
-            resolve_llama_backend("NPU", "Available devices:\n  HTP0: Qualcomm HTP\n")
+    def test_explicit_npu_selects_only_a_reported_hexagon_device(self):
+        result = resolve_llama_backend(
+            "NPU", "Available devices:\n  HTP0: Qualcomm Hexagon v81\n",
+        )
+        self.assertEqual(result["backend_actual"], "NPU")
+        self.assertEqual(result["device_ids"], ["HTP0"])
+        self.assertEqual(result["reason"], "explicit_hexagon_htp_device_detected")
+
+    def test_explicit_npu_fails_closed_without_htp_device(self):
+        with self.assertRaisesRegex(RuntimeError, "no compatible hardware NPU"):
+            resolve_llama_backend("NPU", "Available devices:\n  OpenCL0: Adreno 840\n")
+
+    def test_explicit_npu_respects_npu_feature_freeze(self):
+        with self.assertRaisesRegex(RuntimeError, "compute.npu.execute"):
+            resolve_llama_backend(
+                "NPU", "Available devices:\n  HTP0: Qualcomm Hexagon v81\n", npu_allowed=False,
+            )
 
     def test_invalid_backend_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "backend must be"):

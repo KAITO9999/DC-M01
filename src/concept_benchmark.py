@@ -13,6 +13,7 @@ from src.ai.native.model import CharTokenizer, TinyCharGRU
 from src.runtime_backends import ROOT, detect_backends
 from src.self_reflection import (
     SelfReflectionController,
+    _format_number,
     resource_status,
     safe_calculate,
 )
@@ -100,7 +101,7 @@ def run(repeats: int = 2, *, include_gpu: bool = True) -> dict[str, Any]:
             for expression in TASKS:
                 total_started = time.perf_counter()
                 expected_value = safe_calculate(expression)
-                expected = str(int(expected_value)) if isinstance(expected_value, float) and expected_value.is_integer() else str(expected_value)
+                expected = _format_number(expected_value)
                 task_prompt = f"Solve the arithmetic expression and output only the result: {expression} ="
                 agent = SelfReflectionController()
                 memory_ok = True

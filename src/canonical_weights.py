@@ -31,7 +31,9 @@ class CanonicalWeightStore:
         self._listeners: list[Callable[[int], Any]] = []
         self._revision = 0
         self._validate_host_ram_model()
-        self._fingerprint = WeightDeltaStore.fingerprint(self.model.state_dict())
+        initial_state = self.model.state_dict()
+        self._fingerprint = WeightDeltaStore.fingerprint(initial_state)
+        self._tensor_versions = self._version_signature(initial_state)
 
     def _validate_host_ram_model(self) -> None:
         devices = {str(p.device) for p in self.model.parameters()}
@@ -53,9 +55,24 @@ class CanonicalWeightStore:
     def _schema(state: Mapping[str, torch.Tensor]) -> dict[str, dict[str, Any]]:
         return {name: {"shape": list(value.shape), "dtype": str(value.dtype)} for name, value in sorted(state.items())}
 
-    def _refresh_locked(self) -> bool:
+    @staticmethod
+    def _version_signature(state: Mapping[str, torch.Tensor]) -> tuple[tuple[Any, ...], ...] | None:
+        signature = []
+        for name, value in sorted(state.items()):
+            version = getattr(value, "_version", None)
+            if isinstance(version, bool) or not isinstance(version, int):
+                return None
+            signature.append((name, version, tuple(value.shape), str(value.dtype), str(value.device)))
+        return tuple(signature)
+
+    def _refresh_locked(self, *, force: bool = False) -> bool:
         self._validate_host_ram_model()
-        fingerprint = WeightDeltaStore.fingerprint(self.model.state_dict())
+        state = self.model.state_dict()
+        versions = self._version_signature(state)
+        if not force and versions is not None and versions == self._tensor_versions:
+            return False
+        fingerprint = WeightDeltaStore.fingerprint(state)
+        self._tensor_versions = versions
         if fingerprint == self._fingerprint:
             return False
         self._fingerprint = fingerprint
@@ -63,9 +80,11 @@ class CanonicalWeightStore:
         for listener in tuple(self._listeners): listener(self._revision)
         return True
 
-    def refresh(self) -> dict[str, Any]:
+    def refresh(self, *, force: bool = False) -> dict[str, Any]:
+        if not isinstance(force, bool):
+            raise TypeError("force must be a boolean")
         with self._lock:
-            changed = self._refresh_locked()
+            changed = self._refresh_locked(force=force)
             return {"changed": changed, "revision": self._revision, "fingerprint": self._fingerprint}
 
     def snapshot(self) -> CanonicalWeightSnapshot:
@@ -78,6 +97,7 @@ class CanonicalWeightStore:
                 for listener in tuple(self._listeners): listener(self._revision)
                 copied = {name: value.detach().to(device="cpu").clone() for name, value in self.model.state_dict().items()}
                 fingerprint = WeightDeltaStore.fingerprint(copied); self._fingerprint = fingerprint
+                self._tensor_versions = self._version_signature(self.model.state_dict())
             return CanonicalWeightSnapshot(self.model_id, self._revision, fingerprint, "cpu", self._config(), self._schema(copied), copied)
 
     def add_invalidation_listener(self, listener: Callable[[int], Any]) -> None:

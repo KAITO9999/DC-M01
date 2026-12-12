@@ -15,6 +15,7 @@ from src.ai.native.model import CharTokenizer, TinyCharGRU
 from src.runtime_backends import ROOT
 from src.self_reflection import (
  SelfReflectionController,
+ _format_number,
  resource_status,
  safe_calculate,
 )
@@ -42,7 +43,7 @@ def digest(path):
 def atomic(path,data):
  path.parent.mkdir(parents=True,exist_ok=True); tmp=path.with_suffix(path.suffix+".tmp")
  tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2,allow_nan=False)+"\n",encoding="utf-8"); tmp.replace(path)
-def number(v): return str(int(v)) if isinstance(v,float) and v.is_integer() else str(v)
+def number(v): return _format_number(v)
 def run():
  before=digest(CHECKPOINT); ckpt=torch.load(CHECKPOINT,map_location="cpu",weights_only=False)
  tok=CharTokenizer.from_vocab(ckpt["tokenizer_vocab"]); model=TinyCharGRU(**ckpt["model_config"])

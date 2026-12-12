@@ -83,18 +83,296 @@ A packaged GPU plugin is a runtime candidate, not proof that every model is supp
 
 ## NPU / GPU / CPU inference
 
-The Python client accepts a TFLite model (maximum 8 MiB) and one flattened float32 input tensor (maximum 1,048,576 elements). The model must have exactly one float32 input; the sidecar returns the first output tensor.
+The legacy `LiteRTNpuSidecarClient.infer()` convenience method accepts one TFLite model (maximum 8 MiB) and one flattened float32 input tensor (maximum 1,048,576 elements). It returns the first output tensor. Existing callers remain supported.
+
+### Named multi-tensor graph API
+
+For model graphs with recurrent state, latent blocks, multiple inputs, or multiple outputs, use `infer_tensors()`. This is the generic LiteRT graph contract used by the DC-M NPU adapter.
+
+- Up to 64 named inputs and 64 named outputs.
+- Up to 1,048,576 elements across all input tensors and, separately, all output tensors.
+- Rank up to eight dimensions; all dimensions must be concrete and positive.
+- Exact tensor names, dtype and shape are validated against the compiled model before execution.
+- Supported LiteRT tensor types: `float32`, `int32`, `int8`, `bool`, and `int64`.
+- The request carries tensor values and names only. It cannot submit arbitrary operators, kernels, libraries, file paths, shell commands, or code.
+- Input and output buffers are retained in the sidecar's bounded model-session cache and reused for matching model/graph signatures.
+
+Example:
+
+```python
+from src.foundations.compute.litert_npu_sidecar import (
+    LiteRTTensorGraphExecutor,
+    TensorInput,
+)
+
+executor = LiteRTTensorGraphExecutor("NPU")
+print(executor.probe())
+
+outputs = executor.execute(
+    "ncm-block.tflite",
+    [
+        TensorInput("latent", "float32", (1, 128), latent_values),
+        TensorInput("recurrent_state", "float32", (1, 256), previous_state),
+        TensorInput("token_ids", "int32", (1, 16), token_ids),
+    ],
+    ["latent_next", "recurrent_state_next", "token_logits"],
+    signature="decode_step",
+)
+```
+
+For a concrete workload, `build_tensor_graph_executor_map()` probes the running sidecar and creates only the explicit CPU/GPU/NPU callables it reports ready. It shares one client across the candidates so their model-SHA upload cache is shared:
+
+```python
+from src.foundations.compute.litert_npu_sidecar import (
+    build_tensor_graph_executor_map,
+    tensor_outputs_equivalent,
+)
+
+executors = build_tensor_graph_executor_map(
+    "ncm-block.tflite",
+    input_tensors,
+    ["latent_next", "recurrent_state_next"],
+    accelerator_candidates=("CPU", "NPU"),
+    signature="decode_step",
+)
+```
+
+Use `tensor_outputs_equivalent(actual, expected, atol=..., rtol=...)` for a named output comparison: integer/boolean outputs are exact, while float32 uses explicit absolute/relative tolerance. The scheduler still requires its configured number of successful parity-verified measurements before it selects an accelerator; mere NPU enumeration does not produce a speed reward.
+
+To seed the existing ledger for a newly exported graph, run paired CPU-reference and accelerator samples through `WorkloadAwareScheduler.execute_and_observe()`. Keep the inputs, signature, model hash and workload descriptor fixed across each pair:
+
+```python
+for _ in range(3):
+    cpu = scheduler.execute_and_observe(
+        workload,
+        "CPU",
+        executors["CPU"],
+        output_equivalent=lambda _output: True,
+    )
+    npu = scheduler.execute_and_observe(
+        workload,
+        "NPU",
+        executors["NPU"],
+        output_equivalent=lambda output: tensor_outputs_equivalent(
+            output, cpu["output"], atol=1e-5, rtol=1e-4,
+        ),
+    )
+```
+
+Only the paired NPU measurements whose outputs match the CPU run are eligible for the existing scheduler's three-sample qualification. Failed executions and mismatches remain in the ledger as failures; they do not receive speed reward. After qualification, `ComputePlacementPlanner.dispatch_workload()` can use the same executor map and existing commit/rollback hooks.
+
+
+The same adapter can provide a zero-argument callable for DC-M's existing `WorkloadAwareScheduler` / `ComputePlacementPlanner.dispatch_workload()` path:
+
+```python
+run_npu_graph = executor.as_callable(
+    "ncm-block.tflite",
+    input_tensors,
+    ["latent_next", "recurrent_state_next"],
+)
+# Supply {"NPU": run_npu_graph, ...} to the existing workload dispatcher.
+```
+
+The NPU adapter is registered under the separate `compiled_tensor_graph` task family. It does **not** make NPU available for the legacy TinyCharGRU/Qwen `model_inference` route. DC-M's model/export pipeline must produce a compatible TFLite graph first. This API is suitable for NCM/H-Net graph exports that fit the supported LiteRT operators, tensor types, static shape contracts and Qualcomm compiler support; it does not execute PyTorch checkpoints, GGUF models, arbitrary custom operators, or a raw model architecture directly. Dynamic dimensions must be represented by separate fixed-shape graph variants; dynamic resizing is not implemented. Use `signature` to address separate prefill/decode or fixed-shape graph signatures within one model; include model/checkpoint fingerprint plus signature in the workload's `subgraph_id` so measurements are not mixed across graph variants.
+
+### Physical accelerator smoke test
 
 For the first physical smoke test, download `litert-smoke-add.tflite` from the GitHub Actions artifact alongside the APK. It has one `[1, 2]` float32 input/output and computes `output = input + input`. After importing QAIRT and starting the sidecar service, run:
 
 ```bash
 python scripts/accelerator_probe.py
-python scripts/accelerator_benchmark.py \
-  --model "$HOME/storage/downloads/litert-smoke-add.tflite" \
+python scripts/accelerator_benchmark.py \\
+  --model "$HOME/storage/downloads/litert-smoke-add.tflite" \\
   --input-elements 2 --iterations 30 --warmup 5
 ```
 
-The benchmark requests each backend explicitly and compares outputs; it does not fall back from NPU/GPU to CPU. This verifies the transport and one-op accelerator path, not DC-M01 model quality or sustained performance. Use `--profile-npu` for an additional Qualcomm OPTRACE run.
+The benchmark requests each backend explicitly and compares outputs; a failed request is not retried on another backend. This verifies the transport and one-op accelerator path, not DC-M01 model quality or sustained performance. Use `--profile-npu` for a Qualcomm OPTRACE run.
+
+
+## NCM / H-Net fixed-shape bundle
+
+The DC-M NCM/H-Net route is exported as three named signatures in one LiteRT model. It does not flatten the complete BLT-D/NCM pipeline into one graph. Dynamic stream assembly, H-Net chunk-boundary policy, NCM hierarchy iteration, diffusion scheduling, and token sampling remain in DC-M on the host.
+
+| Signature | Inputs | Outputs | Host responsibility |
+|---|---|---|---|
+| `hnet_prefill` | `prefix_ids:int32`, `prefix_valid_mask:bool` | global latent memory, valid mask, local decoder context, boundary probabilities and boundaries | Build the fixed-shape byte prefix and retain the result for reuse |
+| `ncm_step` | token/level/status/position IDs (`int32`), time (`float32`), semantic mask (`bool`), H-Net memory and mask | semantic hidden states and token logits | Select hierarchy level, status, timestep, mask schedule and token updates |
+| `hnet_denoise` | prefix, cached H-Net memory/context/boundaries, corrupted byte block, NCM semantic memory and mask | byte logits for the block | Own the iterative masked-byte schedule and block/chunk progression |
+
+All graphs use batch size one and fully concrete dimensions. The model file and every signature must fit the APK's 8 MiB model limit and tensor/frame limits. The GRU is expanded into gate projections, sigmoid and tanh; Transformer attention is expanded into Q/K/V projections, matrix multiplication, boolean masking, softmax and output projection rather than relying on fused PyTorch GRU/MHA fastpaths. Float32 parity is checked against the original eager PyTorch modules before the bundle can be published.
+
+### Export on a Linux host
+
+The conversion tool is Google's `litert-torch` package (not the deprecated `ai-edge-torch` package). Upstream currently documents Linux and Python >=3.10, recommends Python 3.11, and installs the stable converter with `pip install litert-torch torchvision ai-edge-litert`. Use an isolated environment rather than installing these conversion dependencies into the Android Termux runtime.
+
+```bash
+python3.11 -m venv --prompt dcm01-litert venv
+source venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install litert-torch torchvision ai-edge-litert
+
+python scripts/export_ncm_hnet_litert.py \
+  --checkpoint /path/to/approved-ncm-conditioned-blt.pt \
+  --output-dir /path/to/ncm-hnet-litert-bundle \
+  --prefix-capacity 128 \
+  --block-capacity 16 \
+  --semantic-capacity 24
+```
+
+The exporter requires a loaded `NCMConditionedBLT` checkpoint backed by `HNetBLTDiffusionModel`, matching tokenizer vocabulary, original checkpoint SHA/file signature, and valid train/valid/test/approval-manifest provenance hashes. It writes a content-addressed `ncm-hnet-fixed-shape-<sha16>.tflite` plus `ncm-hnet-fixed-shape.manifest.json`. The manifest records checkpoint/tokenizer provenance, the three exact signature IO names/shapes/dtypes, and eager-vs-LiteRT parity. The manifest is replaced last so a failed export does not invalidate an earlier bundle.
+
+### Execute from DC-M
+
+```python
+from src.ai.native.diffusion_provider import load_diffusion_checkpoint
+from src.ai.native.litert_graph_session import NCMHNetLiteRTSession
+
+# Load the approved checkpoint on the host to retain the source model and provenance.
+loaded = load_diffusion_checkpoint("/path/to/approved-ncm-conditioned-blt.pt", device="cpu")
+session = NCMHNetLiteRTSession(
+    "/path/to/ncm-hnet-litert-bundle/ncm-hnet-fixed-shape-<sha16>.tflite",
+    "/path/to/ncm-hnet-litert-bundle/ncm-hnet-fixed-shape.manifest.json",
+    expected_checkpoint_sha256=loaded.sha256,
+    accelerator="NPU",
+)
+
+prefill = session.prefill(prefix_ids_int32, prefix_valid_mask_bool)
+semantic = session.ncm_step(
+    token_ids_int32, level_ids_int32, status_ids_int32, position_ids_int32,
+    time_values_float32, semantic_valid_mask_bool,
+    prefill["memory"], prefill["memory_valid_mask"],
+)
+byte_logits = session.denoise_step(
+    prefix_ids_int32, prefix_valid_mask_bool,
+    prefill["memory"], prefill["decoder_context"], prefill["boundary_mask"],
+    corrupted_block_int32, semantic["semantic_hidden"], semantic_valid_mask_bool,
+)["logits"]
+```
+
+`NCMHNetLiteRTSession` verifies the expected loaded-checkpoint SHA against the manifest, model SHA-256, signature contracts, checkpoint provenance, and feature-freeze permission before submitting tensors to the existing UID-restricted APK socket. It does not perform token sampling, mutate the checkpoint, or retry a failed NPU request on CPU/GPU. Create new fixed-shape bundle variants when sequence/block capacity changes; do not pad/truncate beyond the original model limits without a matching parity test.
+
+### Calibrate and route through the existing DC-M scheduler
+
+Create separate CPU and NPU sessions from the same model/manifest and bind both to the same loaded checkpoint SHA. The paired executor helper refuses different model/checkpoint/signature contracts and probes each backend before exposing it.
+
+```python
+from pathlib import Path
+from src.ai.native.litert_graph_session import NCMHNetLiteRTSession
+from src.capability_routing import BackendCapabilityRegistry
+from src.foundations.compute.adaptive_scheduler import (
+    WorkloadAwareScheduler,
+    WorkloadPerformanceLedger,
+)
+from src.foundations.compute.workload import WorkloadDescriptor
+from src.runtime_backends import detect_backends
+
+common = {
+    "model_path": model_path,
+    "manifest_path": manifest_path,
+    "expected_checkpoint_sha256": loaded.sha256,
+}
+cpu_session = NCMHNetLiteRTSession(**common, accelerator="CPU")
+npu_session = NCMHNetLiteRTSession(**common, accelerator="NPU")
+inputs = {
+    "args_0": token_ids_int32,
+    "args_1": level_ids_int32,
+    "args_2": status_ids_int32,
+    "args_3": position_ids_int32,
+    "args_4": time_values_float32,
+    "args_5": semantic_valid_mask_bool,
+    "args_6": context_memory_float32,
+    "args_7": context_valid_mask_bool,
+}
+executors = NCMHNetLiteRTSession.paired_scheduler_executor_map(
+    cpu_session, npu_session, "ncm_step", inputs,
+)
+workload = WorkloadDescriptor(
+    operation="ncm_step",
+    task_family="compiled_tensor_graph",
+    operation_type="matrix",
+    operation_count=1024,
+    estimated_flops=100_000,
+    input_bytes=sum(value.nbytes for value in inputs.values()),
+    output_bytes=(semantic_capacity * d_model + semantic_capacity * vocab_size) * 4,
+    temporary_bytes=0,
+    dependency_depth=ncm_layer_count,
+    parallelism=1,
+    dtype="fp32",
+    shape=(1, semantic_capacity, d_model),
+    layout="contiguous",
+    subgraph_id=npu_session.workload_subgraph_id("ncm_step"),
+)
+scheduler = WorkloadAwareScheduler(
+    WorkloadPerformanceLedger(Path("runtime/npu-workload-ledger.json")),
+    BackendCapabilityRegistry(),
+)
+
+# Seed three paired CPU-reference/NPU parity measurements.
+for _ in range(3):
+    cpu_sample = scheduler.execute_and_observe(
+        workload, "CPU", executors["CPU"], output_equivalent=lambda _output: True,
+    )
+    cpu_reference = cpu_sample["output"]
+    scheduler.execute_and_observe(
+        workload,
+        "NPU",
+        executors["NPU"],
+        output_equivalent=lambda output: NCMHNetLiteRTSession.outputs_equivalent(
+            output, cpu_reference, atol=1e-5, rtol=1e-4,
+        ),
+    )
+
+# Existing capability/freeze/resource/evidence policy chooses the backend.
+backend_status = detect_backends(run_compute_probe=True)
+result = scheduler.dispatch(
+    workload,
+    executors,
+    backend_status=backend_status,
+    output_equivalent={
+        "NPU": lambda output: NCMHNetLiteRTSession.outputs_equivalent(
+            output, cpu_reference, atol=1e-5, rtol=1e-4,
+        ),
+    },
+)
+```
+
+The numerical-work and byte-count fields in `WorkloadDescriptor` should be calculated from the actual model/signature contract in production; the values above are illustrative estimates. Use a distinct `subgraph_id` for each model SHA, signature and fixed-shape contract so measurements from different graph variants never mix. Failed executions and mismatching outputs are recorded as failures, not performance samples. The scheduler requires its configured minimum verified sample count and completion rate before it can choose NPU.
+
+### Android compiled-model reuse
+
+The APK compiles one `CompiledModel` per model SHA-256 / requested accelerator / profiling-mode tuple. Named signature TensorBuffers are created lazily and retained per signature (up to eight signatures per compiled model); up to three compiled tensor-graph sessions are retained. This avoids separately compiling the same multi-signature NCM/H-Net file for prefill, NCM step, and denoise step. Model files remain in the APK private digest cache, capped at three files. Per-call tensor values still cross the local socket; this is not a zero-copy tensor arena or a persistent NPU-resident recurrent-state handle.
+
+**Verification boundary:** repository tests use a fake Converter to verify graph contracts, atomic publication, SHA/provenance checks, and host session wiring. They do not produce a real TFLite FlatBuffer. A real bundle must be exported on the supported Linux conversion host, then the exact bundle must be loaded by the APK and compiled/executed on the target SM8850 with the imported QAIRT runtime. `CompiledModel.run()` success alone does not prove every operator ran on HTP; OPTRACE/device placement still has to be verified.
+
+### Model upload cache
+
+The first successful tensor-graph request uploads the TFLite model bytes and identifies the model by SHA-256. Later requests from the same Termux client send the 32-byte digest plus the selected signature and tensor values, not the model file again.
+
+- The APK stores models only in its private `cacheDir/dcm01-models` directory, under a filename derived from the verified SHA-256. Callers cannot submit cache paths.
+- Model bytes are checked against the supplied digest before the cache file is committed. A referenced cache entry is checked again after APK process restart.
+- At most three cached model files are retained; active compiled sessions are not evicted from their backing file cache.
+- If the APK restarts, Android clears its cache, or an entry is evicted, the sidecar returns a dedicated cache-miss status. The client retries that request once with the full model bytes.
+- Older APK builds that do not recognize the cached-reference opcodes return the normal unknown-operation status; the client then keeps using the original inline request path for that client instance.
+
+This optimization removes repeated model-file IPC for recurrent/decode calls. Tensor values still traverse the local socket on every inference; this is not zero-copy shared memory or an NPU-resident recurrent-state handle.
+
+### Accelerator request versus actual placement
+
+The Qualcomm device gate uses `Build.SOC_MODEL` (`SM8850` → Hexagon v81), not `BuiltinNpuAcceleratorProvider.isDeviceSupported()` as a hard requirement: that generic provider heuristic checks the OEM manufacturer and can reject a Samsung handset carrying a Qualcomm SoC.
+
+**Important LiteRT 2.3.2 behavior:** when the only requested accelerator is `Accelerator.NPU`, LiteRT internally adds `Accelerator.CPU` to support partially compiled models. The caller's explicit NPU request therefore does not guarantee that every graph operator executes on HTP. Unsupported subgraphs may be handled by CPU. The sidecar does not automatically retry a failed NPU request as a separate GPU or CPU request, but partial CPU compilation inside LiteRT is permitted by the pinned API.
+
+The compiled model's named input/output `TensorBuffer` objects are retained in the APK's bounded session cache, but input values and output values still cross the local socket on each call. There is not yet an opaque NPU-resident state-handle API or a direct `ResidentMemoryStore` / `PlacementLedger` mirror implementation for these graph buffers. The adapter therefore measures workload end-to-end behavior only; it does not claim directional CPU↔HTP transfer latency or physical DMA byte counts.
+
+The probe distinguishes:
+- `npu_available`: QNN runtime is ready and LiteRT enumerates an NPU accelerator.
+- `npu_request_succeeded`: the last explicitly requested NPU graph completed.
+- `npu_execution_confirmed`: remains false unless per-operator hardware placement is independently proven.
+- `hardware_execution_fully_confirmed`: remains false until a hardware-placement evidence path is integrated.
+
+OPTRACE can collect deeper Qualcomm-side diagnostics, but this APK version does not yet parse per-operator OPTRACE records into a verified placement map. A successful `CompiledModel.run()` alone is not proof that the entire graph ran on NPU or that the model is accurate or fast.
+
+GPU and CPU requests remain explicit. A packaged GPU plugin is not physical-device enumeration; a completed compiled-model call is recorded separately from NPU placement. CPU is a separate explicit request.
 
 ```python
 from src.foundations.compute.litert_npu_sidecar import LiteRTNpuSidecarClient
@@ -102,23 +380,14 @@ from src.foundations.compute.litert_npu_sidecar import LiteRTNpuSidecarClient
 client = LiteRTNpuSidecarClient(timeout=120)
 print(client.probe())
 
-# Backend selection is explicit. A failed NPU request is not retried on GPU/CPU.
 npu_output = client.infer("model.tflite", input_values, accelerator="NPU")
 gpu_output = client.infer("model.tflite", input_values, accelerator="GPU")
 cpu_output = client.infer("model.tflite", input_values, accelerator="CPU")
 
-# Qualcomm OPTRACE profiling (adds overhead):
 profiled_npu_output = client.infer(
-    "model.tflite",
-    input_values,
-    accelerator="NPU",
-    profile=True,
+    "model.tflite", input_values, accelerator="NPU", profile=True,
 )
 ```
-
-The device gate uses `Build.SOC_MODEL` (`SM8850` → Hexagon v81), not `BuiltinNpuAcceleratorProvider.isDeviceSupported()` as a hard requirement: that generic provider heuristic checks the OEM manufacturer and can reject a Samsung handset carrying a Qualcomm SoC. Its result is retained as diagnostic metadata. The NPU request passes only `Accelerator.NPU` to `CompiledModel.Options`; CPU and GPU are not included in that compiled-model accelerator set. If the model cannot compile or execute on NPU, the request fails instead of silently falling back. GPU requests likewise pass only `Accelerator.GPU`; CPU and NPU are not included in that compiled-model accelerator set. CPU is a separate explicit operation.
-
-After a successful NPU-only run, the probe reports `npu_execution_confirmed` and `hardware_execution_fully_confirmed`. This confirms the LiteRT NPU-only execution path returned successfully; OPTRACE is available for deeper Qualcomm-side profiling. It does not certify that an arbitrary model is accurate or performant.
 
 ## Backend comparison
 

@@ -49,6 +49,11 @@ class EffectiveNeuronRuntime:
         if neuron_count > np.iinfo(np.int32).max:
             raise ValueError("neuron_count exceeds the supported int32 address space")
         self.neuron_count = neuron_count
+        try:
+            from src.rust_core import RustControlCore
+            self._native_core = RustControlCore()
+        except (ImportError, OSError):
+            self._native_core = None
         self.activation_epsilon = self._finite_non_negative(activation_epsilon, "activation_epsilon")
         self.dense_cutover = self._probability(dense_cutover, "dense_cutover")
         self.activations_array = np.zeros(neuron_count, dtype=np.float32)
@@ -227,6 +232,35 @@ class EffectiveNeuronRuntime:
         return len(activated)
 
     def _propagate(self, active_ids: np.ndarray) -> tuple[int, int, np.ndarray, int]:
+        if active_ids.size == 0:
+            return 0, 0, np.empty(0, dtype=np.int32), 0
+        if self._native_core is not None and self._native_core.effective_neuron_available:
+            next_buffer = np.empty(self.neuron_count, dtype=np.int32)
+            native = self._native_core.effective_neuron_propagate_into(
+                active_ids=np.ascontiguousarray(active_ids, dtype=np.int32),
+                edge_offsets=self.edge_offsets,
+                edge_targets=self.edge_targets,
+                edge_weights=self.edge_weights,
+                activations=self.activations_array,
+                potentials=self.potentials_array,
+                bias=self.bias_array,
+                thresholds=self.threshold_array,
+                suppressed=self._suppressed.view(np.uint8),
+                states=self.state_array,
+                state_counts=self._state_counts,
+                next_active=next_buffer,
+            )
+            if native is not None:
+                count = native["next_count"]
+                return (
+                    native["edge_visits"],
+                    native["candidate_count"],
+                    next_buffer[:count],
+                    native["partial_count"],
+                )
+        return self._propagate_numpy(active_ids)
+
+    def _propagate_numpy(self, active_ids: np.ndarray) -> tuple[int, int, np.ndarray, int]:
         if active_ids.size == 0:
             return 0, 0, np.empty(0, dtype=np.int32), 0
         degrees = self.edge_offsets[active_ids + 1] - self.edge_offsets[active_ids]

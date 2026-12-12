@@ -49,6 +49,30 @@ class DiskBackedTieredMemoryTests(unittest.TestCase):
             self.assertIsNone(memory.get("bad"))
             self.assertEqual(memory.describe()["counts"]["COLD"], 0)
 
+    def test_cold_search_skips_stale_checkpoint_payloads(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = DiskBackedTieredCognitiveMemory(directory)
+            memory.put("activation", {"text": "old checkpoint"}, tier=MemoryTier.COLD)
+            memory.mark_payload_stale("activation")
+            results = memory.search_cold(
+                "old checkpoint",
+                scorer=lambda text, query: 1.0 if query in text else 0.0,
+            )
+            self.assertEqual(results, [])
+
+    def test_stale_cold_checkpoint_marker_survives_restart_and_requires_explicit_restore(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = DiskBackedTieredCognitiveMemory(directory)
+            memory.put("activation", [1.0, 2.0], tier=MemoryTier.COLD)
+            memory.mark_payload_stale("activation")
+
+            restored = DiskBackedTieredCognitiveMemory(directory)
+            self.assertFalse(restored._entries["activation"].payload_available)
+            with self.assertRaisesRegex(RuntimeError, "payload_not_current"):
+                restored.get("activation")
+            restored.move("activation", MemoryTier.HOT)
+            self.assertEqual(restored.get("activation"), [1.0, 2.0])
+
     def test_cold_reference_cannot_escape_storage_root(self):
         with tempfile.TemporaryDirectory() as root:
             memory = DiskBackedTieredCognitiveMemory(root)

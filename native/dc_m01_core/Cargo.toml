@@ -6,10 +6,12 @@ edition = "2024"
 [features]
 default = []
 wgpu-backend = ["dep:wgpu", "dep:pollster"]
+burn-wgpu-backend = ["wgpu-backend", "dep:dc_m01_burn", "dc_m01_burn/burn-wgpu"]
 
 [dependencies]
 wgpu = { version = "30.0.1", default-features = false, features = ["std", "vulkan", "gles", "wgsl"], optional = true }
 pollster = { version = "0.4.0", optional = true }
+dc_m01_burn = { path = "../dc_m01_burn", default-features = false, optional = true }
 
 [lib]
 name = "dc_m01_core"

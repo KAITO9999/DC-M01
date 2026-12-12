@@ -197,6 +197,71 @@ class TaskTreeTests(unittest.TestCase):
         self.assertEqual(revisions, sorted(revisions))
         self.assertLessEqual(max(revisions), snapshot["revision"])
 
+    @staticmethod
+    def _cost_observation(at: float = 100.0):
+        return {
+            "schema_version": 1,
+            "observed_at_unix": at,
+            "scope": "host_observed_turn_cost",
+            "model_process_pid": 42,
+            "metrics": {
+                "latency_ms": {"status": "MEASURED", "value": 12.5, "unit": "ms", "source": "test", "scope": "turn"},
+                "gpu_time_ms": {"status": "UNAVAILABLE", "value": None, "unit": "ms", "source": "test", "scope": "device", "reason": "not_exposed"},
+            },
+            "unknown_is_zero": False,
+        }
+
+    def test_resource_observation_persists_on_completed_task_without_changing_status(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = MemoryStore(Path(directory) / "memory")
+            tree = TaskTree(store=store)
+            root = tree.create_root("measured task")
+            task = tree.add_task(root["id"], "inference")
+            tree.activate(task["id"])
+            tree.complete(task["id"], evidence={"verified": True})
+            recorded = tree.record_resource_observation(task["id"], self._cost_observation())
+            self.assertEqual(recorded["status"], "COMPLETED")
+            self.assertEqual(recorded["resource_observations"], [self._cost_observation()])
+            restored = TaskTree(store=store)
+            self.assertEqual(restored.get(task["id"])["resource_observations"], [self._cost_observation()])
+            self.assertEqual(restored.latest_resource_observation()["task_id"], task["id"])
+
+    def test_latest_resource_observation_excludes_the_current_turn_tree(self):
+        tree = TaskTree()
+        previous = tree.create_root("previous turn")
+        previous_task = tree.add_task(previous["id"], "previous inference")
+        tree.record_resource_observation(previous_task["id"], self._cost_observation(100.0))
+        current = tree.create_root("current turn")
+        current_task = tree.add_task(current["id"], "current inference")
+        self.assertEqual(
+            tree.latest_resource_observation(exclude_root_id=current["id"])["task_id"],
+            previous_task["id"],
+        )
+        self.assertEqual(tree.get(current_task["id"])["resource_observations"], [])
+
+    def test_resource_observation_rejects_unknown_as_numeric_zero_and_bad_status(self):
+        tree = TaskTree()
+        root = tree.create_root("invalid cost")
+        invalid = self._cost_observation()
+        invalid["metrics"]["gpu_time_ms"]["value"] = 0
+        with self.assertRaises(TaskTreeError):
+            tree.record_resource_observation(root["id"], invalid)
+        invalid = self._cost_observation()
+        invalid["metrics"]["latency_ms"]["status"] = []
+        with self.assertRaises(TaskTreeError):
+            tree.record_resource_observation(root["id"], invalid)
+
+    def test_legacy_snapshot_without_resource_observations_is_migrated_in_memory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = MemoryStore(Path(directory) / "memory")
+            tree = TaskTree(store=store)
+            root = tree.create_root("legacy")
+            snapshot = tree.snapshot()
+            snapshot["nodes"][root["id"]].pop("resource_observations")
+            store.save_snapshot(TaskTree.SNAPSHOT_NAME, snapshot)
+            restored = TaskTree(store=store)
+            self.assertEqual(restored.get(root["id"])["resource_observations"], [])
+
     def test_context_is_compact_and_never_authorizes_execution(self):
         tree = TaskTree()
         root = tree.create_root("root")

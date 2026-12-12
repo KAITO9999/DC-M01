@@ -332,7 +332,14 @@ class NativeProviderSession:
         raise ValueError(f"unsupported provider action: {action}")
 
     def close(self) -> None:
-        self.runtime.close()
+        try:
+            self.runtime.close()
+        finally:
+            try:
+                from src.vulkan_gru_backend import close_worker
+                close_worker()
+            except ImportError:
+                pass
 
 
 def create_session(*, settings: dict[str, Any], root: str | Path = ROOT) -> NativeProviderSession:
@@ -384,6 +391,8 @@ def create_session(*, settings: dict[str, Any], root: str | Path = ROOT) -> Nati
         )
     checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
     tokenizer = CharTokenizer.from_vocab(checkpoint["tokenizer_vocab"])
+    from src.ai.native.tokenizer_contract import validate_checkpoint_tokenizer
+    validate_checkpoint_tokenizer(checkpoint, tokenizer)
     model = TinyCharGRU(**checkpoint["model_config"])
     model.load_state_dict(checkpoint["model_state_dict"])
     model.eval()

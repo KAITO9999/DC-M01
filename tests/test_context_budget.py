@@ -4,8 +4,8 @@ from src.ai.native.model import CharTokenizer, TinyCharGRU
 from src.foundations.runtime.context_budget import (
     ContextBudgetSettings,
     build_context_phase_plan,
-    estimate_memory_usage,
     count_tokens,
+    estimate_memory_usage,
     validate_prompt_completion_budgets,
 )
 
@@ -96,6 +96,32 @@ class ContextBudgetTests(unittest.TestCase):
             build_context_phase_plan(10, phase_lengths=[2, 2, 2, 2])
         with self.assertRaisesRegex(ValueError, "sum"):
             build_context_phase_plan(10, phase_lengths=[2, 2, 2, 2, 1])
+
+    def test_attention_memory_estimate_uses_dense_workspace_below_dispatch_limit(self):
+        model = TinyCharGRU(20, embedding_dim=8, hidden_dim=16, attention_io_mode=True)
+        estimate = estimate_memory_usage(model, context_tokens=128)
+        details = estimate["details"]
+        self.assertFalse(details["attention_blockwise"])
+        self.assertEqual(details["attention_dense_score_bytes_theoretical"], 4 * 128 * 128 * 4)
+        self.assertEqual(
+            details["attention_score_workspace_bytes"],
+            2 * (4 * 128 * 128 * 4) + 128 * 128,
+        )
+
+    def test_attention_memory_estimate_accounts_for_blockwise_score_tiles(self):
+        model = TinyCharGRU(20, embedding_dim=8, hidden_dim=32, attention_io_mode=True)
+        estimate = estimate_memory_usage(model, context_tokens=768)
+        details = estimate["details"]
+        self.assertTrue(details["attention_blockwise"])
+        self.assertEqual(details["attention_score_tile_bytes"], 4 * 128 * 512 * 4)
+        self.assertEqual(
+            details["attention_score_workspace_bytes"],
+            2 * (4 * 128 * 512 * 4) + 128 * 512,
+        )
+        dense_workspace = (
+            2 * details["attention_dense_score_bytes_theoretical"] + 768 * 768
+        )
+        self.assertLess(details["attention_score_workspace_bytes"], dense_workspace)
 
     def test_tiny_gru_memory_estimate_reports_attention_growth_and_available_memory_share(self):
         model = TinyCharGRU(20, embedding_dim=8, hidden_dim=16, attention_io_mode=True)

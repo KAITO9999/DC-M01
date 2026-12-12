@@ -10,10 +10,20 @@ import hashlib
 import json
 import math
 import time
+from collections import deque
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 from src.foundations.memory.store import MemoryStore
+from src.foundations.memory.typed_state import (
+    CONTENT_TYPES,
+    EPISTEMIC_STATUSES,
+    EXECUTION_STATUSES,
+    SOURCES,
+    TEMPORAL_STATUSES,
+    infer_typed_state,
+    validate_typed_state,
+)
 
 REALITIES = frozenset({"FACT", "INTENT", "HYPOTHETICAL"})
 INTERPRETATIONS = frozenset({"ORIGINAL", "PREDICTED"})
@@ -40,6 +50,12 @@ class MemoryWorkbench:
 
     SNAPSHOT_NAME = "workbench_static_v1"
     MAX_PENDING_MODEL_PROPOSALS = 8
+    HISTORY_FILE = "workbench_history.jsonl"
+    HISTORY_SCHEMA_VERSION = 1
+    MAX_HISTORY_EVENTS = 1_000_000
+    MAX_HISTORY_BYTES = 256 * 1024 * 1024
+    MAX_HISTORY_SNAPSHOT_BYTES = 4096
+    HISTORY_MEMORY_WINDOW = 256
 
     def __init__(
         self,
@@ -58,6 +74,14 @@ class MemoryWorkbench:
         self._placements: dict[str, dict[str, Any]] = {}
         self._next_id = 1
         self._active_task_id: str | None = None
+        self._latency_samples: dict[str, deque[float]] = {
+            desk: deque(maxlen=64) for desk in DESKS
+        }
+        self._history_events: deque[dict[str, Any]] = deque(maxlen=self.HISTORY_MEMORY_WINDOW)
+        self._history_count = 0
+        self._history_tail_hash = "0" * 64
+        self._history_path = self.store.root / self.HISTORY_FILE if self.store is not None else None
+        self._load_history()
         if self.store is not None:
             try:
                 snapshot = self.store.load_snapshot(self.SNAPSHOT_NAME)
@@ -66,16 +90,202 @@ class MemoryWorkbench:
             if snapshot.get("schema_version") != 1 or not isinstance(snapshot.get("placements", []), list):
                 raise ValueError("invalid static workbench snapshot")
             for record in snapshot.get("placements", []):
-                self._validate_record(record)
-                if record.get("address", {}).get("desk") != "STATIC":
+                restored = copy.deepcopy(record)
+                if "typed_state" not in restored:
+                    restored["typed_state"] = infer_typed_state(
+                        kind=restored.get("kind", ""),
+                        reality=restored.get("reality", "HYPOTHETICAL"),
+                        verification=restored.get("verification", "UNVERIFIED"),
+                        source=restored.get("source", {}),
+                    )
+                self._validate_record(restored)
+                if restored.get("address", {}).get("desk") != "STATIC":
                     raise ValueError("static snapshot contains a non-static placement")
-                self._placements[record["id"]] = copy.deepcopy(record)
+                self._placements[restored["id"]] = restored
             self._next_id = max(
                 self._next_id,
                 max((int(key[1:]) + 1 for key in self._placements if key.startswith("W") and key[1:].isdigit()), default=1),
             )
             if self.desk_costs()["static_usage_bytes"] > self.static_budget_bytes:
                 raise MemoryError("restored static placements exceed the configured static budget")
+
+    @staticmethod
+    def _canonical_json(value: Mapping[str, Any]) -> bytes:
+        return json.dumps(
+            value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False,
+        ).encode("utf-8")
+
+    def _scan_history(
+        self,
+        *,
+        limit: int,
+        placement_id: str | None = None,
+        event_sha256: str | None = None,
+    ) -> tuple[int, str, list[dict[str, Any]]]:
+        if self._history_path is None or not self._history_path.exists():
+            return 0, "0" * 64, []
+        if self._history_path.stat().st_size > self.MAX_HISTORY_BYTES:
+            raise ValueError("workbench history exceeds the configured integrity-scan limit")
+        previous_hash = "0" * 64
+        selected: deque[dict[str, Any]] = deque(maxlen=limit)
+        count = 0
+        try:
+            with self._history_path.open("r", encoding="utf-8") as handle:
+                for line in handle:
+                    count += 1
+                    if count > self.MAX_HISTORY_EVENTS:
+                        raise ValueError("event limit exceeded")
+                    event = json.loads(line)
+                    if not isinstance(event, dict):
+                        raise TypeError("event must be an object")
+                    supplied_hash = event.pop("event_sha256", None)
+                    if event.get("schema_version") != self.HISTORY_SCHEMA_VERSION:
+                        raise ValueError("unsupported schema version")
+                    if event.get("sequence") != count or event.get("previous_event_sha256") != previous_hash:
+                        raise ValueError("sequence or previous hash mismatch")
+                    expected_hash = hashlib.sha256(self._canonical_json(event)).hexdigest()
+                    if supplied_hash != expected_hash:
+                        raise ValueError("event hash mismatch")
+                    event["event_sha256"] = supplied_hash
+                    previous_hash = supplied_hash
+                    if event_sha256 is not None:
+                        matches = event.get("event_sha256") == event_sha256
+                    elif placement_id is not None:
+                        matches = (
+                            event.get("placement_id") == placement_id
+                            or placement_id in event.get("details", {}).get("placement_ids", [])
+                        )
+                    else:
+                        matches = True
+                    if matches:
+                        selected.append(event)
+        except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError) as exc:
+            raise ValueError(f"workbench history integrity error: {exc}") from exc
+        return count, previous_hash, list(selected)
+
+    def _load_history(self) -> None:
+        if self._history_path is None or not self._history_path.exists():
+            return
+        count, tail_hash, recent = self._scan_history(limit=self.HISTORY_MEMORY_WINDOW)
+        self._history_count = count
+        self._history_tail_hash = tail_hash
+        self._history_events = deque(recent, maxlen=self.HISTORY_MEMORY_WINDOW)
+
+    def _find_history_event(self, placement_id: str, event_sha256: str) -> dict[str, Any] | None:
+        if self._history_path is None:
+            return next((
+                event for event in self._history_events
+                if event.get("placement_id") == placement_id
+                and event.get("event_sha256") == event_sha256
+            ), None)
+        _, _, events = self._scan_history(limit=1, event_sha256=event_sha256)
+        if events and events[0].get("placement_id") == placement_id:
+            return events[0]
+        return None
+
+    def _history_snapshot(self, record: Mapping[str, Any] | None) -> dict[str, Any] | None:
+        if record is None:
+            return None
+        snapshot = _json_copy(dict(record), name="history snapshot")
+        if len(self._canonical_json(snapshot)) <= self.MAX_HISTORY_SNAPSHOT_BYTES:
+            return snapshot
+        payload = snapshot.get("payload")
+        payload_hash = hashlib.sha256(self._canonical_json(payload) if isinstance(payload, dict)
+                                      else json.dumps(payload, ensure_ascii=False, sort_keys=True,
+                                                      separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()
+        return {
+            key: snapshot.get(key) for key in (
+                "id", "kind", "reality", "interpretation", "verification", "typed_state", "source",
+                "confidence", "reusable", "links", "address", "created_at", "updated_at",
+            )
+        } | {
+            "payload_omitted": True,
+            "payload_sha256": payload_hash,
+            "record_snapshot_truncated": True,
+        }
+
+    def _append_history(
+        self,
+        operation: str,
+        *,
+        placement_id: str | None,
+        before: Mapping[str, Any] | None,
+        after: Mapping[str, Any] | None,
+        details: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        if self._history_count >= self.MAX_HISTORY_EVENTS:
+            raise MemoryError("workbench history event limit reached; archive history before continuing")
+        before_full = _json_copy(dict(before), name="history before") if before is not None else None
+        after_full = _json_copy(dict(after), name="history after") if after is not None else None
+        before_copy = self._history_snapshot(before_full)
+        after_copy = self._history_snapshot(after_full)
+        event: dict[str, Any] = {
+            "schema_version": self.HISTORY_SCHEMA_VERSION,
+            "sequence": self._history_count + 1,
+            "timestamp": time.time(),
+            "operation": operation,
+            "placement_id": placement_id,
+            "previous_sha256": self._record_fingerprint(before_full) if before_full is not None else None,
+            "current_sha256": self._record_fingerprint(after_full) if after_full is not None else None,
+            "before": before_copy,
+            "after": after_copy,
+            "details": _json_copy(dict(details or {}), name="history details"),
+            "previous_event_sha256": self._history_tail_hash,
+        }
+        event_hash = hashlib.sha256(self._canonical_json(event)).hexdigest()
+        persisted = {**event, "event_sha256": event_hash}
+        line = json.dumps(persisted, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        if self._history_path is not None:
+            current_size = self._history_path.stat().st_size if self._history_path.exists() else 0
+            if current_size + len(line.encode("utf-8")) + 1 > self.MAX_HISTORY_BYTES:
+                raise MemoryError("workbench history storage limit reached; archive history before continuing")
+            with self._history_path.open("a", encoding="utf-8") as handle:
+                handle.write(line + "\n")
+                handle.flush()
+                import os
+                os.fsync(handle.fileno())
+        self._history_events.append(persisted)
+        self._history_count += 1
+        self._history_tail_hash = event_hash
+        return copy.deepcopy(persisted)
+
+    def history(self, *, limit: int = 20, placement_id: str | None = None) -> list[dict[str, Any]]:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise ValueError("history limit must be an integer between 1 and 1000")
+        if placement_id is not None and (not isinstance(placement_id, str) or not placement_id):
+            raise ValueError("placement_id must be a non-empty identifier or None")
+        if self._history_path is not None:
+            _, _, selected = self._scan_history(limit=limit, placement_id=placement_id)
+        else:
+            selected = [
+                event for event in self._history_events
+                if placement_id is None
+                or event.get("placement_id") == placement_id
+                or placement_id in event.get("details", {}).get("placement_ids", [])
+            ][-limit:]
+        return copy.deepcopy(selected)
+
+    def _record_latency(self, desk: str, elapsed_ns: int) -> None:
+        self._latency_samples[desk].append(max(0.0, elapsed_ns / 1_000_000.0))
+
+    def _latency_summary(self, desk: str) -> dict[str, Any]:
+        samples = sorted(self._latency_samples[desk])
+        if not samples:
+            return {
+                "sample_count": 0, "last_ms": None, "mean_ms": None,
+                "p50_ms": None, "p95_ms": None, "measurement": "exact_read_wall_clock",
+            }
+        def percentile(fraction: float) -> float:
+            index = min(len(samples) - 1, max(0, math.ceil(fraction * len(samples)) - 1))
+            return round(samples[index], 4)
+        return {
+            "sample_count": len(samples),
+            "last_ms": round(self._latency_samples[desk][-1], 4),
+            "mean_ms": round(sum(samples) / len(samples), 4),
+            "p50_ms": percentile(0.50),
+            "p95_ms": percentile(0.95),
+            "measurement": "exact_read_wall_clock",
+        }
 
     @staticmethod
     def _validate_record(record: Any) -> None:
@@ -89,6 +299,8 @@ class MemoryWorkbench:
         if not isinstance(address, dict) or address.get("desk") not in DESKS or not isinstance(address.get("bucket"), str):
             raise ValueError("placement address is invalid")
         _json_copy(record.get("payload"), name="payload")
+        if "typed_state" in record:
+            validate_typed_state(record["typed_state"])
 
     def _new_id(self) -> str:
         identifier = f"W{self._next_id:08d}"
@@ -112,6 +324,7 @@ class MemoryWorkbench:
         reusable: bool = False,
         desk: str = "DYNAMIC",
         links: Sequence[Mapping[str, str]] = (),
+        typed_state: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         if not isinstance(kind, str) or not kind.strip() or len(kind) > 80:
             raise ValueError("kind must be a non-empty identifier up to 80 characters")
@@ -132,6 +345,14 @@ class MemoryWorkbench:
             raise TypeError("source must be an object")
         payload_copy = _json_copy(payload, name="payload")
         source_copy = _json_copy(dict(source or {}), name="source")
+        inferred_state = infer_typed_state(
+            kind=kind, reality=reality, verification=verification, source=source_copy,
+        )
+        typed_state_copy = (
+            validate_typed_state(typed_state) if typed_state is not None else inferred_state
+        )
+        if inferred_state["source"] != "UNKNOWN" and typed_state_copy["source"] != inferred_state["source"]:
+            raise ValueError("typed_state.source must match immutable placement provenance")
         resolved_links: list[dict[str, str]] = []
         if not isinstance(links, (list, tuple)):
             raise TypeError("links must be a sequence")
@@ -152,6 +373,7 @@ class MemoryWorkbench:
             "reality": reality,
             "interpretation": interpretation,
             "verification": verification,
+            "typed_state": typed_state_copy,
             "source": source_copy,
             "confidence": confidence,
             "reusable": reusable,
@@ -170,13 +392,24 @@ class MemoryWorkbench:
         if projected > budget:
             raise MemoryError(f"{desk.lower()} desk budget exceeded: {projected}>{budget} bytes")
         self._placements[identifier] = record
+        try:
+            self._append_history("put", placement_id=identifier, before=None, after=record)
+        except BaseException:
+            del self._placements[identifier]
+            self._next_id -= 1
+            raise
         return copy.deepcopy(record)
 
     def read(self, placement_id: str) -> dict[str, Any]:
+        started_ns = time.perf_counter_ns()
         try:
             record = copy.deepcopy(self._placements[placement_id])
         except KeyError:
             raise KeyError(f"unknown placement: {placement_id}") from None
+        finally:
+            row = self._placements.get(placement_id)
+            if row is not None:
+                self._record_latency(row["address"]["desk"], time.perf_counter_ns() - started_ns)
         return record
 
     @staticmethod
@@ -190,6 +423,112 @@ class MemoryWorkbench:
     def fingerprint(self, placement_id: str) -> str:
         """Return a stable optimistic-concurrency token for one exact placement."""
         return self._record_fingerprint(self.read(placement_id))
+
+    def update_typed_state(
+        self,
+        placement_id: str,
+        typed_state: Mapping[str, Any],
+        *,
+        expected_sha256: str,
+        evidence: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        """Apply an evidence-backed host transition without changing provenance.
+
+        This method is intentionally not exposed as a model tool. Callers must supply
+        an optimistic-concurrency token and a typed evidence record for each changed axis.
+        """
+        if not isinstance(placement_id, str) or not placement_id:
+            raise ValueError("placement_id must be a non-empty identifier")
+        row = self._placements.get(placement_id)
+        if row is None:
+            raise KeyError(f"unknown placement: {placement_id}")
+        previous_fingerprint = self._require_current_fingerprint(row, expected_sha256)
+        current = validate_typed_state(row.get("typed_state") or infer_typed_state(
+            kind=row["kind"], reality=row["reality"], verification=row["verification"],
+            source=row.get("source", {}),
+        ))
+        target = validate_typed_state(typed_state)
+        if target["source"] != current["source"] or target["scope"] != current["scope"]:
+            raise ValueError("typed-state provenance and scope are immutable")
+        if target["content_type"] != current["content_type"] and not (
+            current["content_type"] == "UNKNOWN"
+            and target["content_type"] != "UNKNOWN"
+        ):
+            raise ValueError("content_type can only be resolved from UNKNOWN")
+        changed = {key for key in target if target[key] != current[key]}
+        if not changed:
+            raise ValueError("typed_state transition must change at least one axis")
+        if not isinstance(evidence, Mapping):
+            raise TypeError("typed-state transition evidence must be a mapping")
+        if not isinstance(evidence.get("kind"), str) or not evidence["kind"]:
+            raise ValueError("typed-state transition evidence requires a non-empty kind")
+        evidence_copy = _json_copy(dict(evidence), name="typed-state transition evidence")
+        evidence_kind = evidence_copy["kind"]
+
+        epistemic_transitions = {
+            "UNKNOWN": {"UNVERIFIED", "SUPPORTED", "CONFIRMED", "CORROBORATED", "CONTRADICTED"},
+            "UNVERIFIED": {"SUPPORTED", "CONFIRMED", "CORROBORATED", "CONTRADICTED", "UNKNOWN"},
+            "SUPPORTED": {"CONFIRMED", "CORROBORATED", "CONTRADICTED", "UNVERIFIED", "UNKNOWN"},
+            "CONFIRMED": {"CORROBORATED", "CONTRADICTED", "UNVERIFIED"},
+            "CORROBORATED": {"CONTRADICTED", "UNVERIFIED"},
+            "CONTRADICTED": {"SUPPORTED", "CONFIRMED", "CORROBORATED", "UNVERIFIED"},
+        }
+        execution_transitions = {
+            "NOT_APPLICABLE": set(),
+            "PROPOSED": {"APPROVED", "INTERRUPTED"},
+            "APPROVED": {"EXECUTED", "FAILED", "INTERRUPTED"},
+            "EXECUTED": {"VERIFIED", "FAILED", "INTERRUPTED"},
+            "FAILED": set(), "INTERRUPTED": set(), "VERIFIED": set(),
+        }
+        temporal_transitions = {
+            "CURRENT": {"HISTORICAL", "EXPIRED", "SUPERSEDED"},
+            "HISTORICAL": {"EXPIRED", "SUPERSEDED"},
+            "EXPIRED": {"SUPERSEDED"}, "SUPERSEDED": set(),
+        }
+        if "content_type" in changed and evidence_kind not in {"human_review", "deterministic_check"}:
+            raise PermissionError("resolving UNKNOWN content_type requires host review or deterministic evidence")
+        if "epistemic_status" in changed:
+            if target["epistemic_status"] not in epistemic_transitions[current["epistemic_status"]]:
+                raise ValueError("invalid epistemic-state transition")
+            if evidence_kind not in {"human_review", "tool_result", "external_source", "deterministic_check", "cross_source"}:
+                raise PermissionError("epistemic transition requires independent or host evidence")
+        if "execution_status" in changed:
+            if target["execution_status"] not in execution_transitions[current["execution_status"]]:
+                raise ValueError("invalid execution-state transition")
+            if evidence_kind not in {"human_approval", "tool_result", "deterministic_check"}:
+                raise PermissionError("execution transition requires host approval or execution evidence")
+        if "temporal_status" in changed:
+            if target["temporal_status"] not in temporal_transitions[current["temporal_status"]]:
+                raise ValueError("invalid temporal-state transition")
+            if evidence_kind not in {"clock", "supersession", "human_review"}:
+                raise PermissionError("temporal transition requires clock or host supersession evidence")
+
+        previous = copy.deepcopy(row)
+        row["typed_state"] = target
+        row["verification"] = {
+            "UNVERIFIED": "UNVERIFIED", "SUPPORTED": "SUPPORTED",
+            "CONFIRMED": "CONFIRMED", "CORROBORATED": "CONFIRMED",
+            "CONTRADICTED": "REFUTED", "UNKNOWN": "UNVERIFIED",
+        }[target["epistemic_status"]]
+        row["updated_at"] = time.time()
+        desk = row["address"]["desk"]
+        try:
+            if desk == "STATIC" and self.store is not None:
+                self.save_static()
+            self._append_history(
+                "typed_state_transition", placement_id=placement_id,
+                before=previous, after=row,
+                details={"evidence": evidence_copy, "changed_axes": sorted(changed)},
+            )
+        except BaseException:
+            self._placements[placement_id] = previous
+            if desk == "STATIC" and self.store is not None:
+                self.save_static()
+            raise
+        updated = copy.deepcopy(row)
+        updated["previous_sha256"] = previous_fingerprint
+        updated["current_sha256"] = self._record_fingerprint(row)
+        return updated
 
     def _require_current_fingerprint(self, row: Mapping[str, Any], expected_sha256: str) -> str:
         if (
@@ -236,6 +575,10 @@ class MemoryWorkbench:
         row["payload"] = payload_copy
         row["source"] = source_copy
         row["verification"] = "UNVERIFIED"
+        if "typed_state" in row:
+            row["typed_state"] = dict(
+                row["typed_state"], epistemic_status="UNVERIFIED", temporal_status="CURRENT",
+            )
         row["confidence"] = None
         row["reusable"] = False
         row["updated_at"] = time.time()
@@ -245,6 +588,13 @@ class MemoryWorkbench:
             except BaseException:
                 self._placements[placement_id] = previous
                 raise
+        try:
+            self._append_history("edit", placement_id=placement_id, before=previous, after=row)
+        except BaseException:
+            self._placements[placement_id] = previous
+            if desk == "STATIC" and self.store is not None:
+                self.save_static()
+            raise
         edited = copy.deepcopy(row)
         edited["previous_sha256"] = previous_fingerprint
         edited["current_sha256"] = self._record_fingerprint(row)
@@ -285,6 +635,13 @@ class MemoryWorkbench:
             except BaseException:
                 self._placements[placement_id] = previous
                 raise
+        try:
+            self._append_history("forget", placement_id=placement_id, before=previous, after=None)
+        except BaseException:
+            self._placements[placement_id] = previous
+            if desk == "STATIC" and self.store is not None:
+                self.save_static()
+            raise
         return {
             "forgotten": True,
             "placement_id": placement_id,
@@ -292,13 +649,47 @@ class MemoryWorkbench:
             "record_sha256": current_fingerprint,
         }
 
-    def list_placements(self, *, desk: str | None = None) -> list[dict[str, Any]]:
+    def list_placements(
+        self,
+        *,
+        desk: str | None = None,
+        source_type: str | None = None,
+        content_type: str | None = None,
+        epistemic_status: str | None = None,
+        execution_status: str | None = None,
+        temporal_status: str | None = None,
+    ) -> list[dict[str, Any]]:
+        filters = {
+            "source_type": (source_type, SOURCES),
+            "content_type": (content_type, CONTENT_TYPES),
+            "epistemic_status": (epistemic_status, EPISTEMIC_STATUSES),
+            "execution_status": (execution_status, EXECUTION_STATUSES),
+            "temporal_status": (temporal_status, TEMPORAL_STATUSES),
+        }
         if desk is not None and desk not in DESKS:
             raise ValueError("desk must be DYNAMIC or STATIC")
-        return [
-            copy.deepcopy(row) for row in self._placements.values()
-            if desk is None or row["address"]["desk"] == desk
-        ]
+        for name, (value, allowed) in filters.items():
+            if value is not None and (not isinstance(value, str) or value not in allowed):
+                raise ValueError(f"{name} must use a registered typed-state value")
+        state_filters = (
+            ("source", source_type),
+            ("content_type", content_type),
+            ("epistemic_status", epistemic_status),
+            ("execution_status", execution_status),
+            ("temporal_status", temporal_status),
+        )
+        selected = []
+        for row in self._placements.values():
+            if desk is not None and row["address"]["desk"] != desk:
+                continue
+            state = row.get("typed_state") or infer_typed_state(
+                kind=row["kind"], reality=row["reality"], verification=row["verification"],
+                source=row.get("source", {}),
+            )
+            if any(value is not None and state[field] != value for field, value in state_filters):
+                continue
+            selected.append(copy.deepcopy(row))
+        return selected
 
     def desk_costs(self) -> dict[str, Any]:
         static_bytes = self._usage("STATIC")
@@ -307,36 +698,83 @@ class MemoryWorkbench:
         dynamic_occupancy = min(1.0, dynamic_bytes / self.dynamic_budget_bytes)
         return {
             "static_usage_bytes": static_bytes,
+            "static_budget_bytes": self.static_budget_bytes,
+            "static_remaining_bytes": max(0, self.static_budget_bytes - static_bytes),
             "static_occupancy": round(occupancy, 6),
+            "static_read_latency": self._latency_summary("STATIC"),
             "static_storage_cost": round(occupancy * (0.25 + 1.75 * occupancy * occupancy), 6),
             "static_reward_multiplier": round(max(0.1, 1.0 - 0.9 * occupancy * occupancy), 6),
             "dynamic_usage_bytes": dynamic_bytes,
+            "usage_measurement": "payload_json_bytes_only",
             "dynamic_occupancy": round(dynamic_occupancy, 6),
+            "dynamic_remaining_bytes": max(0, self.dynamic_budget_bytes - dynamic_bytes),
             "dynamic_budget_bytes": self.dynamic_budget_bytes,
+            "dynamic_read_latency": self._latency_summary("DYNAMIC"),
             "dynamic_storage_cost": 0.0,
             "dynamic_reward_multiplier": 1.0,
         }
 
-    def update_verification(self, placement_id: str, verification: str) -> dict[str, Any]:
+    def update_verification(
+        self,
+        placement_id: str,
+        verification: str,
+        *,
+        expected_sha256: str,
+        evidence: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        """Compatibility wrapper that updates legacy verification through typed evidence."""
         if verification not in VERIFICATIONS:
             raise ValueError("verification must use a registered status")
-        row = self._placements[placement_id]
-        row["verification"] = verification
-        row["updated_at"] = time.time()
-        return copy.deepcopy(row)
+        row = self._placements.get(placement_id)
+        if row is None:
+            raise KeyError(f"unknown placement: {placement_id}")
+        current = validate_typed_state(row.get("typed_state") or infer_typed_state(
+            kind=row["kind"], reality=row["reality"], verification=row["verification"],
+            source=row.get("source", {}),
+        ))
+        target_epistemic = {
+            "UNVERIFIED": "UNVERIFIED", "SUPPORTED": "SUPPORTED",
+            "CONFIRMED": "CONFIRMED", "REFUTED": "CONTRADICTED",
+        }[verification]
+        if current["epistemic_status"] == target_epistemic:
+            self._require_current_fingerprint(row, expected_sha256)
+            return copy.deepcopy(row)
+        target = dict(current, epistemic_status=target_epistemic)
+        return self.update_typed_state(
+            placement_id, target, expected_sha256=expected_sha256, evidence=evidence,
+        )
 
     def mark_reused(self, placement_id: str) -> dict[str, Any]:
         row = self._placements[placement_id]
+        previous = copy.deepcopy(row)
         row["reuse_count"] += 1
         row["updated_at"] = time.time()
+        desk = row["address"]["desk"]
+        try:
+            if desk == "STATIC" and self.store is not None:
+                self.save_static()
+            self._append_history("mark_reused", placement_id=placement_id, before=previous, after=row)
+        except BaseException:
+            self._placements[placement_id] = previous
+            if desk == "STATIC" and self.store is not None:
+                self.save_static()
+            raise
         return copy.deepcopy(row)
 
     def promotion_candidate(self, placement_id: str) -> dict[str, Any]:
         row = self._placements[placement_id]
+        state = validate_typed_state(row.get("typed_state") or infer_typed_state(
+            kind=row["kind"], reality=row["reality"], verification=row["verification"],
+            source=row.get("source", {}),
+        ))
         eligible = (
             row["address"]["desk"] == "DYNAMIC"
             and row["reusable"]
             and row["verification"] in {"SUPPORTED", "CONFIRMED"}
+            and state["epistemic_status"] in {"SUPPORTED", "CONFIRMED", "CORROBORATED"}
+            and state["execution_status"] in {"NOT_APPLICABLE", "VERIFIED"}
+            and state["temporal_status"] == "CURRENT"
+            and state["scope"] == "record"
             and row["reuse_count"] >= 2
         )
         return {
@@ -380,6 +818,17 @@ class MemoryWorkbench:
                 row["address"]["desk"] = previous
                 row["updated_at"] = previous_updated
                 raise
+        before_record = copy.deepcopy(row)
+        before_record["address"]["desk"] = previous
+        before_record["updated_at"] = previous_updated
+        try:
+            self._append_history("move", placement_id=placement_id, before=before_record, after=row)
+        except BaseException:
+            row["address"]["desk"] = previous
+            row["updated_at"] = previous_updated
+            if desk == "STATIC" and self.store is not None:
+                self.save_static()
+            raise
         return copy.deepcopy(row)
 
     def clear_dynamic(self) -> dict[str, int]:
@@ -400,6 +849,11 @@ class MemoryWorkbench:
             dangling = [link["target"] for link in row["links"] if link["target"] in removed]
             if dangling:
                 raise RuntimeError("dynamic placements are still referenced by static memory")
+        if removed:
+            self._append_history(
+                "clear_dynamic", placement_id=None, before=None, after=None,
+                details={"placement_ids": sorted(removed), "reason": "turn_reset"},
+            )
         for key in removed:
             del self._placements[key]
         self._active_task_id = None
@@ -414,7 +868,23 @@ class MemoryWorkbench:
              "id": row["id"], "verification": row["verification"]}
             for row in self._placements.values()
             if row["address"]["desk"] == "STATIC"
-            and row["kind"] in {"EPISTEMIC_SCHEMA", "INTERPRETATION_SCHEMA", "WORKSPACE_POLICY"}
+            and (row.get("typed_state") or infer_typed_state(
+                kind=row["kind"], reality=row["reality"], verification=row["verification"],
+                source=row.get("source", {}),
+            ))["epistemic_status"] in {"SUPPORTED", "CONFIRMED", "CORROBORATED"}
+            and (row.get("typed_state") or infer_typed_state(
+                kind=row["kind"], reality=row["reality"], verification=row["verification"],
+                source=row.get("source", {}),
+            ))["temporal_status"] == "CURRENT"
+            and (row.get("typed_state") or infer_typed_state(
+                kind=row["kind"], reality=row["reality"], verification=row["verification"],
+                source=row.get("source", {}),
+            ))["scope"] == "record"
+            and row["kind"] in {
+                "EPISTEMIC_SCHEMA", "INTERPRETATION_SCHEMA", "WORKSPACE_POLICY",
+                "TYPE_RELATION_SCHEMA", "SPATIAL_SCHEMA", "COST_COMPUTE_SCHEMA",
+                "SOURCE_CATALOG_SCHEMA", "LOGICAL_VIRTUAL_LINUX_SCHEMA",
+            }
         ]
         current_task = None
         current_workflow = None
@@ -452,6 +922,18 @@ class MemoryWorkbench:
             if row["address"]["desk"] == "DYNAMIC"
             and row["source"].get("kind") == "model_proposal"
             and row["payload"].get("review_status", "PENDING_REVIEW") == "PENDING_REVIEW"
+            and (row.get("typed_state") or infer_typed_state(
+                kind=row["kind"], reality=row["reality"], verification=row["verification"],
+                source=row.get("source", {}),
+            ))["epistemic_status"] in {"UNVERIFIED", "UNKNOWN"}
+            and (row.get("typed_state") or infer_typed_state(
+                kind=row["kind"], reality=row["reality"], verification=row["verification"],
+                source=row.get("source", {}),
+            ))["execution_status"] == "PROPOSED"
+            and (row.get("typed_state") or infer_typed_state(
+                kind=row["kind"], reality=row["reality"], verification=row["verification"],
+                source=row.get("source", {}),
+            ))["temporal_status"] == "CURRENT"
         ]
         current_turn = []
         for row in self._placements.values():
@@ -463,19 +945,51 @@ class MemoryWorkbench:
             if row["kind"] in {"USER_INPUT", "REQUEST_INTENT"}:
                 payload.pop("text", None)
                 payload["text_location"] = "current_prompt"
-            current_turn.append({
+            current_record = {
                 "id": row["id"], "kind": row["kind"], "reality": row["reality"],
                 "interpretation": row["interpretation"], "verification": row["verification"],
                 "payload": payload, "source": copy.deepcopy(row["source"]),
                 "links": copy.deepcopy(row["links"]),
-            })
+            }
+            if row.get("typed_state", {}).get("scope") == "receipt_event_only":
+                current_record["typed_state_scope"] = "receipt_event_only"
+            current_turn.append(current_record)
+        costs = self.desk_costs()
         return {
             "schema_version": 1,
             "axes": {"reality": sorted(REALITIES), "interpretation": sorted(INTERPRETATIONS),
                      "verification": sorted(VERIFICATIONS)},
+            "typed_state_scope_rule": "receipt_event_only means CONFIRMED records input receipt, not truth of claims inside user text",
             "stage_order": list(DEFAULT_STAGES),
-            "desks": {"default": "DYNAMIC", "dynamic_soft_cost": 0,
-                      "static_occupancy_cost": self.desk_costs()["static_storage_cost"]},
+            "desks": {
+                "default": "DYNAMIC",
+                "dynamic_soft_cost": 0,
+                "static_occupancy_cost": costs["static_storage_cost"],
+                "dynamic": {
+                    "usage_bytes": costs["dynamic_usage_bytes"],
+                    "budget_bytes": costs["dynamic_budget_bytes"],
+                    "remaining_bytes": costs["dynamic_remaining_bytes"],
+                    "occupancy": costs["dynamic_occupancy"],
+                    "storage_cost": costs["dynamic_storage_cost"],
+                    "latency": costs["dynamic_read_latency"],
+                },
+                "static": {
+                    "usage_bytes": costs["static_usage_bytes"],
+                    "budget_bytes": costs["static_budget_bytes"],
+                    "remaining_bytes": costs["static_remaining_bytes"],
+                    "occupancy": costs["static_occupancy"],
+                    "storage_cost": costs["static_storage_cost"],
+                    "reward_multiplier": costs["static_reward_multiplier"],
+                    "latency": costs["static_read_latency"],
+                },
+                "selection_guidance": {
+                    "dynamic": "preferred for temporary hypotheses and active work; occupancy is a capacity signal, not a zero-latency guarantee",
+                    "static": "use for verified reusable knowledge; account for persistent occupancy cost and measured read latency",
+                    "latency_is_measured_not_predicted": True,
+                    "latency_sample_window": 64,
+                    "no_samples_means_unknown": True,
+                },
+            },
             "static_schemas": static_schemas,
             "current_turn": current_turn,
             "drives": self.drive_signals(workflow_state=workflow_state),
@@ -507,12 +1021,41 @@ class MemoryWorkbench:
         interpretation: str | None = None,
         checklist: Sequence[Mapping[str, Any]] = (),
         source_task_id: str | None = None,
+        related_placement_ids: Sequence[str] = (),
+        related_history_refs: Sequence[Mapping[str, str]] = (),
     ) -> dict[str, Any]:
         """Accept optional model proposals as unverified placements; never execute them."""
         if interpretation is not None and (not isinstance(interpretation, str) or not interpretation.strip() or len(interpretation) > 1024):
             raise ValueError("predicted interpretation must be a non-empty string up to 1024 characters")
         if not isinstance(checklist, (list, tuple)) or len(checklist) > 8:
             raise ValueError("model checklist proposals must be a sequence of at most 8 items")
+        if not isinstance(related_placement_ids, (list, tuple)) or len(related_placement_ids) > 8:
+            raise ValueError("related_placement_ids must be a sequence of at most 8 exact IDs")
+        if len(set(related_placement_ids)) != len(related_placement_ids):
+            raise ValueError("related_placement_ids must not contain duplicates")
+        if any(not isinstance(key, str) or key not in self._placements for key in related_placement_ids):
+            raise KeyError("related placement does not exist")
+        if not isinstance(related_history_refs, (list, tuple)) or len(related_history_refs) > 8:
+            raise ValueError("related_history_refs must be a sequence of at most 8 verified references")
+        normalized_history_refs: list[dict[str, str]] = []
+        for reference in related_history_refs:
+            if not isinstance(reference, Mapping) or set(reference) != {"placement_id", "event_sha256"}:
+                raise ValueError("each history reference requires exactly placement_id and event_sha256")
+            placement_id = reference["placement_id"]
+            event_sha256 = reference["event_sha256"]
+            if (not isinstance(placement_id, str) or not placement_id
+                    or not isinstance(event_sha256, str) or len(event_sha256) != 64
+                    or any(char not in "0123456789abcdef" for char in event_sha256)):
+                raise ValueError("history reference identity or SHA-256 is invalid")
+            matching_event = self._find_history_event(placement_id, event_sha256)
+            if matching_event is not None and matching_event.get("before") is None and matching_event.get("after") is None:
+                matching_event = None
+            if matching_event is None:
+                raise ValueError("history reference does not match a verified workbench history event")
+            normalized_history_refs.append({
+                "placement_id": placement_id,
+                "event_sha256": event_sha256,
+            })
         pending_count = sum(
             row["address"]["desk"] == "DYNAMIC"
             and row["source"].get("kind") == "model_proposal"
@@ -550,6 +1093,8 @@ class MemoryWorkbench:
             predicted_payload = {"candidate": interpretation.strip(),
                                  "source_task_id": source_task_id,
                                  "actionable": False, "review_status": "PENDING_REVIEW"}
+            if normalized_history_refs:
+                predicted_payload["related_history_refs"] = normalized_history_refs
         added_payloads = ([predicted_payload] if predicted_payload is not None else []) + normalized
         required = sum(_encoded_size(payload) for payload in added_payloads)
         if self._usage("DYNAMIC") + required > self.dynamic_budget_bytes:
@@ -561,6 +1106,7 @@ class MemoryWorkbench:
                 reality="HYPOTHETICAL", interpretation="PREDICTED",
                 verification="UNVERIFIED", confidence=None, reusable=False,
                 source={"kind": "model_proposal", "task_id": source_task_id},
+                links=[{"relation": "challenges", "target": key} for key in related_placement_ids],
             )
         checklist_records = [
             self.put(
@@ -585,9 +1131,17 @@ class MemoryWorkbench:
             raise ValueError("model proposal has already been reviewed")
         if not isinstance(evidence, Mapping) or not evidence:
             raise ValueError("review decision requires non-empty evidence")
+        previous = copy.deepcopy(row)
         row["payload"]["review_status"] = decision
         row["payload"]["review_evidence"] = _json_copy(dict(evidence), name="review evidence")
+        if decision == "ACCEPTED" and "typed_state" in row:
+            row["typed_state"] = dict(row["typed_state"], execution_status="APPROVED")
         row["updated_at"] = time.time()
+        try:
+            self._append_history("review_model_proposal", placement_id=placement_id, before=previous, after=row)
+        except BaseException:
+            self._placements[placement_id] = previous
+            raise
         return copy.deepcopy(row)
 
     def summary(self) -> dict[str, Any]:
@@ -721,7 +1275,12 @@ class MemoryWorkbench:
             "reality": "INTENT",
             "interpretation": "ORIGINAL",
             "verification": "UNVERIFIED",
-            "source": {},
+            "typed_state": {
+                "source": "SYSTEM", "content_type": "PLAN",
+                "epistemic_status": "UNVERIFIED", "execution_status": "PROPOSED",
+                "temporal_status": "CURRENT", "scope": "record",
+            },
+            "source": {"kind": "host_runtime"},
             "confidence": None,
             "reusable": False,
             "reuse_count": 0,

@@ -13,6 +13,28 @@ QUERY = {"subject": "A", "via_relation": "parent_of", "relation": "ancestor_of",
 
 
 class AdaptiveReasoningControllerTests(unittest.TestCase):
+    def test_reasoning_trace_is_persisted_incrementally_and_bound_to_run(self):
+        import tempfile
+        from pathlib import Path
+
+        from src.foundations.execution.reasoning_trace_store import ReasoningTraceStore
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = ReasoningTraceStore(Path(tmp) / "reasoning.jsonl")
+            report = AdaptiveReasoningController(trace_store=store).run(
+                FACTS, QUERY, read_budget=2, max_rounds=8
+            )
+            rows = list(store.iter_events(run_id=report["run_id"]))
+
+        self.assertEqual([row["sequence"] for row in rows], list(range(len(rows))))
+        phases = [row["event"]["phase"] for row in rows]
+        self.assertEqual(phases[0], "plan")
+        self.assertIn("observe", phases)
+        self.assertIn("evaluate", phases)
+        self.assertEqual(phases[-1], "complete")
+        self.assertTrue(all("elapsed_ms" in row["event"] for row in rows if row["event"]["phase"] == "observe"))
+        self.assertNotIn("parent_of", str(rows))
+
     def test_plan_execute_react_stops_on_verified_success(self):
         report = AdaptiveReasoningController().run(FACTS, QUERY, read_budget=2, max_rounds=8)
         self.assertTrue(report["supported"])

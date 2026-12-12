@@ -83,14 +83,26 @@ def compute_reward_advantages(
     exact_matches: list[bool],
     reward_baseline: float,
     progress_rewards: list[float] | None = None,
+    attainment_adjustments: list[float] | None = None,
 ) -> torch.Tensor:
-    """Center outcome rewards; progress bonuses apply only to successful answers."""
+    """Center outcomes; only verified attainment may shape a non-exact partial result.
+
+    Legacy progress_rewards remain gated on exact success. Signed attainment
+    adjustments are trusted host-evaluator outputs and may reward verified partial
+    progress or penalize plateau/regression independently of string exact-match.
+    """
     if len(rewards) != len(exact_matches) or not rewards:
         raise ValueError("rewards and exact_matches must have the same non-zero length")
+    if progress_rewards is not None and attainment_adjustments is not None:
+        raise ValueError("provide progress_rewards or attainment_adjustments, not both")
     if progress_rewards is None:
         progress_rewards = [0.0] * len(rewards)
     if len(progress_rewards) != len(rewards):
         raise ValueError("progress_rewards must match rewards")
+    if attainment_adjustments is None:
+        attainment_adjustments = [0.0] * len(rewards)
+    if len(attainment_adjustments) != len(rewards):
+        raise ValueError("attainment_adjustments must match rewards")
     reward_tensor = torch.tensor(rewards, dtype=torch.float32)
     baseline_tensor = torch.tensor(float(reward_baseline), dtype=torch.float32)
     if not bool(torch.isfinite(reward_tensor).all().item()) or not bool(torch.isfinite(baseline_tensor).item()):
@@ -103,11 +115,24 @@ def compute_reward_advantages(
             or bool((progress_tensor < 0).any().item())
             or bool((progress_tensor > 0.25).any().item())):
         raise ValueError("progress_rewards must be finite and in [0, 0.25]")
-    # Progress (including validation token-loss improvement) raises reward only
-    # for successful rollouts. Failed answers remain failures and cannot receive
-    # a positive advantage from auxiliary progress shaping.
+    # Progress bonuses and positive attainment shaping apply only to successful
+    # rollouts. Negative attainment adjustments (plateau/regression) remain active
+    # for every rollout, so a failed answer cannot earn a bonus but can be penalized.
+    attainment_tensor = torch.tensor(attainment_adjustments, dtype=torch.float32)
+    if (not bool(torch.isfinite(attainment_tensor).all().item())
+            or bool((attainment_tensor < -0.5).any().item())
+            or bool((attainment_tensor > 0.5).any().item())):
+        raise ValueError("attainment_adjustments must be finite and in [-0.5, 0.5]")
+    if bool((progress_tensor > 0).any().item()) and bool((attainment_tensor != 0).any().item()):
+        raise ValueError("progress and attainment shaping cannot be combined")
     success_progress = torch.where(exact_mask, progress_tensor, torch.zeros_like(progress_tensor))
-    return torch.clamp(advantages + success_progress, min=-1.0, max=1.25)
+    positive_attainment = torch.clamp(attainment_tensor, min=0.0)
+    negative_attainment = torch.clamp(attainment_tensor, max=0.0)
+    return torch.clamp(
+        advantages + success_progress + positive_attainment + negative_attainment,
+        min=-1.5,
+        max=1.25,
+    )
 
 
 def reinforce_step(
@@ -123,14 +148,17 @@ def reinforce_step(
     repeat_history: dict[tuple[str, str], tuple[str, int]] | None = None,
     progress_potentials: list[tuple[float | None, float]] | None = None,
     progress_rewards: list[float] | None = None,
+    attainment_adjustments: list[float] | None = None,
     progress_reward_scale: float = 0.05,
     freeze_policy: FeatureFreezeController | None = None,
 ) -> dict[str, Any]:
     """Perform one clipped REINFORCE update.
 
-    Progress potentials/rewards are optional evaluator measurements. They may
-    increase successful-rollout reward, but never alter a failed rollout's label
-    or reward.
+    Progress potentials/rewards are optional evaluator measurements and only
+    increase successful-rollout reward. Signed attainment adjustments must come
+    from the host-evaluated RewardCurveController: verified partial progress and
+    terminal success can reward non-exact strings, while plateau/regression penalties
+    apply to any rollout.
     """
     if not rows:
         raise ValueError("at least one rollout row is required")
@@ -141,8 +169,20 @@ def reinforce_step(
         raise ValueError("progress_potentials must match rollout rows")
     if progress_rewards is not None and len(progress_rewards) != len(rows):
         raise ValueError("progress_rewards must match rollout rows")
+    if attainment_adjustments is not None and len(attainment_adjustments) != len(rows):
+        raise ValueError("attainment_adjustments must match rollout rows")
+    if attainment_adjustments is not None:
+        for adjustment in attainment_adjustments:
+            if (isinstance(adjustment, bool) or not isinstance(adjustment, (int, float))
+                    or not math.isfinite(float(adjustment))
+                    or not -0.5 <= float(adjustment) <= 0.5):
+                raise ValueError("each attainment adjustment must be finite and in [-0.5, 0.5]")
     if progress_potentials is not None and progress_rewards is not None:
         raise ValueError("provide progress_potentials or progress_rewards, not both")
+    if attainment_adjustments is not None and (
+        progress_potentials is not None or progress_rewards is not None
+    ):
+        raise ValueError("attainment_adjustments cannot be combined with progress shaping")
 
     rollouts = [
         sample_rollout(
@@ -158,6 +198,7 @@ def reinforce_step(
     rewards: list[float] = []
     base_rewards: list[float] = []
     applied_progress_rewards: list[float] = []
+    applied_attainment_adjustments: list[float] = []
     repeat_counts = compute_repeated_wrong_counts([item[0] for item in rollouts], rows, repeat_history)
     for index, ((prediction, _, _), row, repeated_wrong_count) in enumerate(zip(rollouts, rows, repeat_counts)):
         base_reward = float(evaluate_model_candidate(
@@ -177,13 +218,26 @@ def reinforce_step(
         exact = prediction.strip() == row["completion"].strip()
         shaped = 1.0 if exact else min(0.0, base_reward)
         applied_progress_rewards.append(progress if exact else 0.0)
+        attainment_adjustment = 0.0
+        if attainment_adjustments is not None:
+            raw_adjustment = attainment_adjustments[index]
+            if (isinstance(raw_adjustment, bool) or not isinstance(raw_adjustment, (int, float))
+                    or not math.isfinite(float(raw_adjustment))
+                    or not -0.5 <= float(raw_adjustment) <= 0.5):
+                raise ValueError("each attainment adjustment must be finite and in [-0.5, 0.5]")
+            attainment_adjustment = float(raw_adjustment)
+        applied_attainment_adjustments.append(attainment_adjustment)
         base_rewards.append(base_reward)
         rewards.append(max(-1.0, min(1.0, shaped)))
 
     exact_matches = [prediction.strip() == row["completion"].strip()
                      for (prediction, _, _), row in zip(rollouts, rows)]
     advantages = compute_reward_advantages(
-        base_rewards, exact_matches, reward_baseline, progress_rewards=applied_progress_rewards
+        base_rewards,
+        exact_matches,
+        reward_baseline,
+        progress_rewards=None if attainment_adjustments is not None else applied_progress_rewards,
+        attainment_adjustments=applied_attainment_adjustments if attainment_adjustments is not None else None,
     )
     reward_tensor = torch.tensor(rewards, dtype=torch.float32)
     policy_terms = []
@@ -218,6 +272,9 @@ def reinforce_step(
         "max_reward": float(reward_tensor.max().item()),
         "reward_baseline": updated_baseline,
         "mean_progress_reward": sum(applied_progress_rewards) / len(applied_progress_rewards),
+        "mean_attainment_adjustment": sum(applied_attainment_adjustments) / len(applied_attainment_adjustments),
+        "mean_attainment_penalty": sum(max(0.0, -value) for value in applied_attainment_adjustments) / len(applied_attainment_adjustments),
+        "mean_attainment_bonus": sum(max(0.0, value) for value in applied_attainment_adjustments) / len(applied_attainment_adjustments),
         "rollouts": len(rollouts),
         "exact_matches": sum(exact_matches),
         "predictions": [prediction for prediction, _, _ in rollouts],

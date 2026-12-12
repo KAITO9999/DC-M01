@@ -30,6 +30,7 @@ LOG = ROOT / "logs" / "html_controls.log"
 PROBLEM_REPORT = ROOT / "reports" / "problem_random_benchmark_latest.json"
 CODEC_REPORT = ROOT / "reports" / "memory_codec_benchmark_latest.json"
 MODEL_EVENTS = ROOT / "logs" / "model_inference_events.jsonl"
+MEMORY_LAYOUT_TRACE = ROOT / "logs" / "memory_layout_reasoning_traces.jsonl"
 MODEL_EVENT_LOCK = threading.Lock()
 MAX_CONTROL_BODY_BYTES = 256 * 1024
 MAX_CHAT_BODY_BYTES = 24 * 1024 * 1024
@@ -267,9 +268,10 @@ def chat_request(payload: dict) -> dict:
                 else:
                     record["vision_status"] = "unsupported_visual_file_extension"
             except (MediaVisionError, OSError, ValueError, RuntimeError) as exc:
+                # Keep the uploaded bytes, but do not fail an otherwise valid text
+                # turn or imply that an invalid/unreadable image was analyzed.
                 record["vision_status"] = "decode_failed"
                 record["vision_error"] = f"{type(exc).__name__}: {exc}"[:500]
-                raise ValueError(f"visual attachment {record['name']} could not be decoded: {exc}") from exc
 
     if vision_images:
         effective_prompt += (
@@ -413,6 +415,9 @@ def control(action: str, payload: dict) -> dict:
         read_budget = _bounded_int(payload, "read_budget", 16, 1, MemoryLayoutReasoner.MAX_FACTS)
         if action == "memory_layout_adaptive":
             from src.adaptive_reasoning_controller import AdaptiveReasoningController
+            from src.foundations.execution.reasoning_trace_store import (
+                ReasoningTraceStore,
+            )
 
             failure_analysis = payload.get("failure_analysis", False)
             if not isinstance(failure_analysis, bool):
@@ -433,7 +438,9 @@ def control(action: str, payload: dict) -> dict:
                 MemoryLayoutReasoner.MAX_FACTS,
             )
             max_rounds = _bounded_int(payload, "max_rounds", 32, 1, 64)
-            report = AdaptiveReasoningController().run(
+            report = AdaptiveReasoningController(
+                trace_store=ReasoningTraceStore(MEMORY_LAYOUT_TRACE)
+            ).run(
                 payload.get("facts"),
                 payload.get("query"),
                 read_budget=read_budget,

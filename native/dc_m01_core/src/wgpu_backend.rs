@@ -6,6 +6,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
+#[cfg(feature = "burn-wgpu-backend")]
+use dc_m01_burn::{BurnWgpuRuntime, WgpuSetup};
+
 const WORKGROUP_SIZE: u32 = 64;
 const MAX_ELEMENTS: usize = 1_048_576;
 
@@ -247,6 +250,10 @@ pub struct WgpuVectorExecutor {
     timestamp_query_supported: bool,
     timestamp_query_enabled: AtomicBool,
     last_device_compute_duration_ns: Mutex<Option<u64>>,
+    #[cfg(feature = "burn-wgpu-backend")]
+    burn_runtime: Option<BurnWgpuRuntime>,
+    #[cfg(feature = "burn-wgpu-backend")]
+    burn_runtime_error: Option<String>,
 }
 
 impl WgpuVectorExecutor {
@@ -348,6 +355,18 @@ impl WgpuVectorExecutor {
             cache: None,
         });
 
+        #[cfg(feature = "burn-wgpu-backend")]
+        let (burn_runtime, burn_runtime_error) = match BurnWgpuRuntime::from_setup(WgpuSetup {
+            instance: instance.clone(),
+            adapter: adapter.clone(),
+            device: device.clone(),
+            queue: queue.clone(),
+            backend: wgpu::Backend::Vulkan,
+        }) {
+            Ok(runtime) => (Some(runtime), None),
+            Err(error) => (None, Some(format!("{error:?}"))),
+        };
+
         Ok(Self {
             _instance: instance,
             device,
@@ -360,6 +379,10 @@ impl WgpuVectorExecutor {
             timestamp_query_supported,
             timestamp_query_enabled: AtomicBool::new(false),
             last_device_compute_duration_ns: Mutex::new(None),
+            #[cfg(feature = "burn-wgpu-backend")]
+            burn_runtime,
+            #[cfg(feature = "burn-wgpu-backend")]
+            burn_runtime_error,
         })
     }
 
@@ -376,6 +399,45 @@ impl WgpuVectorExecutor {
 
     pub fn timestamp_query_supported(&self) -> bool {
         self.timestamp_query_supported
+    }
+
+    /// Wait for all previously submitted queue work without forcing a data readback.
+    pub fn wait_idle(&self) -> Result<(), WgpuBackendError> {
+        self.device
+            .poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: Some(Duration::from_secs(30)),
+            })
+            .map_err(|error| WgpuBackendError::Poll(error.to_string()))?;
+        Ok(())
+    }
+
+    #[cfg(feature = "burn-wgpu-backend")]
+    pub fn burn_backend_name(&self) -> Option<&str> {
+        self.burn_runtime
+            .as_ref()
+            .map(BurnWgpuRuntime::backend_name)
+    }
+
+    #[cfg(feature = "burn-wgpu-backend")]
+    pub fn burn_matmul(
+        &self,
+        left: &[f32],
+        right: &[f32],
+        rows: usize,
+        inner: usize,
+        cols: usize,
+    ) -> Result<Vec<f32>, WgpuBackendError> {
+        match self.burn_runtime.as_ref() {
+            Some(runtime) => runtime
+                .matmul(left, right, rows, inner, cols)
+                .map_err(|error| WgpuBackendError::InvalidInput(format!("{error:?}"))),
+            None => Err(WgpuBackendError::DeviceRequest(
+                self.burn_runtime_error
+                    .clone()
+                    .unwrap_or_else(|| "Burn WGPU runtime unavailable".to_owned()),
+            )),
+        }
     }
 
     pub fn set_timestamp_queries(&self, enabled: bool) -> bool {
@@ -1020,6 +1082,13 @@ mod tests {
     }
 
     #[test]
+    fn burn_wgpu_output_length_is_checked_before_copying_to_ffi_buffer() {
+        assert!(validate_burn_output_length(&[1.0, 2.0], 2).is_ok());
+        assert!(validate_burn_output_length(&[1.0], 2).is_err());
+        assert!(validate_burn_output_length(&[1.0, 2.0, 3.0], 2).is_err());
+    }
+
+    #[test]
     fn encode_f32_is_native_endian_and_contiguous() {
         let bytes = encode_f32(&[1.0, -2.0]);
         assert_eq!(&bytes[0..4], &1.0f32.to_ne_bytes());
@@ -1199,6 +1268,145 @@ pub unsafe extern "C" fn dc_wgpu_last_device_compute_duration_ns(
             0
         }
         None => -2,
+    }
+}
+
+/// # Safety
+/// handle must be a live executor handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dc_wgpu_wait_idle(handle: *const WgpuVectorExecutor) -> i32 {
+    if handle.is_null() {
+        set_wgpu_last_error("null wgpu executor handle");
+        return -1;
+    }
+    let result = catch_unwind(AssertUnwindSafe(|| unsafe { (&*handle).wait_idle() }));
+    match result {
+        Ok(Ok(())) => {
+            set_wgpu_last_error("");
+            0
+        }
+        Ok(Err(error)) => {
+            set_wgpu_last_error(error.to_string());
+            -4
+        }
+        Err(_) => {
+            set_wgpu_last_error("panic while waiting for GPU queue");
+            -5
+        }
+    }
+}
+
+/// # Safety
+/// handle must be a live executor handle.
+#[cfg(feature = "burn-wgpu-backend")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dc_wgpu_burn_available(handle: *const WgpuVectorExecutor) -> i32 {
+    if handle.is_null() {
+        return 0;
+    }
+    let executor = unsafe { &*handle };
+    match executor.burn_runtime.as_ref() {
+        Some(_) => 1,
+        None => {
+            set_wgpu_last_error(
+                executor
+                    .burn_runtime_error
+                    .as_deref()
+                    .unwrap_or("Burn WGPU runtime unavailable"),
+            );
+            0
+        }
+    }
+}
+
+fn validate_burn_output_length(
+    values: &[f32],
+    expected_output: usize,
+) -> Result<(), WgpuBackendError> {
+    if values.len() != expected_output {
+        return Err(WgpuBackendError::InvalidInput(format!(
+            "Burn WGPU returned {} output elements; expected {expected_output}",
+            values.len(),
+        )));
+    }
+    Ok(())
+}
+
+/// # Safety
+/// handle must be live and all tensor pointers must reference valid caller-owned buffers.
+#[cfg(feature = "burn-wgpu-backend")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dc_wgpu_burn_matmul(
+    handle: *const WgpuVectorExecutor,
+    left: *const f32,
+    left_len: usize,
+    right: *const f32,
+    right_len: usize,
+    rows: usize,
+    inner: usize,
+    cols: usize,
+    output: *mut f32,
+    output_capacity: usize,
+) -> i32 {
+    if handle.is_null() || left.is_null() || right.is_null() || output.is_null() {
+        set_wgpu_last_error("null Burn matmul handle or buffer");
+        return -1;
+    }
+    let Some(expected_left) = rows.checked_mul(inner) else {
+        return -1;
+    };
+    let Some(expected_right) = inner.checked_mul(cols) else {
+        return -1;
+    };
+    let Some(expected_output) = rows.checked_mul(cols) else {
+        return -1;
+    };
+    if rows == 0
+        || inner == 0
+        || cols == 0
+        || expected_left > MAX_ELEMENTS
+        || expected_right > MAX_ELEMENTS
+        || expected_output > MAX_ELEMENTS
+        || left_len != expected_left
+        || right_len != expected_right
+        || output_capacity < expected_output
+    {
+        set_wgpu_last_error("invalid Burn matmul shape or buffer length");
+        return -1;
+    }
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let left_values = unsafe { std::slice::from_raw_parts(left, left_len) };
+        let right_values = unsafe { std::slice::from_raw_parts(right, right_len) };
+        if left_values
+            .iter()
+            .chain(right_values)
+            .any(|value| !value.is_finite())
+        {
+            return Err(WgpuBackendError::InvalidInput(
+                "non-finite Burn matmul input".to_owned(),
+            ));
+        }
+        unsafe { &*handle }.burn_matmul(left_values, right_values, rows, inner, cols)
+    }));
+    match result {
+        Ok(Ok(values)) => {
+            if let Err(error) = validate_burn_output_length(&values, expected_output) {
+                set_wgpu_last_error(error.to_string());
+                return -3;
+            }
+            let output_values = unsafe { std::slice::from_raw_parts_mut(output, expected_output) };
+            output_values.copy_from_slice(&values);
+            set_wgpu_last_error("");
+            0
+        }
+        Ok(Err(error)) => {
+            set_wgpu_last_error(error.to_string());
+            -3
+        }
+        Err(_) => {
+            set_wgpu_last_error("panic during Burn WGPU matmul");
+            -4
+        }
     }
 }
 

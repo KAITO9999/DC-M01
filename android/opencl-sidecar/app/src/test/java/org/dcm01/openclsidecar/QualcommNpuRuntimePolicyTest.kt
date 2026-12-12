@@ -52,10 +52,10 @@ class QualcommNpuRuntimePolicyTest {
     }
 
     @Test
-    fun npuOnlyOptionsDoNotAddCpuOrGpuFallback() {
+    fun npuRequestNamesOnlyNpuWithoutClaimingFinalPlacement() {
         assertEquals(
             setOf(Accelerator.NPU),
-            QualcommNpuRuntimePolicy.strictAcceleratorSet(Accelerator.NPU),
+            QualcommNpuRuntimePolicy.requestedAcceleratorSet(Accelerator.NPU),
         )
     }
 

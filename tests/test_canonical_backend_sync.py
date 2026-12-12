@@ -3,6 +3,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import torch
 
@@ -25,8 +26,11 @@ class CanonicalBackendSyncTests(unittest.TestCase):
             self.assertEqual(first_manifest["source_fingerprint"], canonical.snapshot().fingerprint)
             initial_bytes = weights.read_bytes()
             self.assertEqual(first_manifest["weight_file_sha256"], hashlib.sha256(initial_bytes).hexdigest())
-            second = sync_weights_from_canonical(canonical, weights_path=weights, manifest_path=manifest)
+            with patch.object(canonical, "snapshot", wraps=canonical.snapshot) as snapshot:
+                second = sync_weights_from_canonical(canonical, weights_path=weights, manifest_path=manifest)
+                self.assertEqual(snapshot.call_count, 0)
             self.assertFalse(second["updated"])
+            self.assertEqual(second["sync_path"], "version_counter_no_clone")
             self.assertEqual(weights.read_bytes(), initial_bytes)
             damaged = bytearray(initial_bytes)
             damaged[len(damaged) // 2] ^= 0x01

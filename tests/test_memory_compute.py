@@ -46,6 +46,35 @@ class MemoryComputeTests(unittest.TestCase):
                             {"op": "read_ref", "ref": "ref", "as": "v"}, {"op": "emit", "register": "v"}])
         self.assertEqual(result["outputs"], [None])
 
+    def test_calculate_batch_uses_native_in_place_buffers_when_available(self):
+        from src.rust_cpu_executor import RustCPUExecutor
+
+        s = make_space()
+        s.seed_cell("left_a", "input", (1, 0, 0), 2.0)
+        s.seed_cell("left_b", "input", (2, 0, 0), 3.0)
+        s.seed_cell("right_a", "input", (3, 0, 0), 4.0)
+        s.seed_cell("right_b", "input", (4, 0, 0), 5.0)
+        s.seed_cell("out_a", "output", (1, 0, 0), None)
+        s.seed_cell("out_b", "output", (2, 0, 0), None)
+        result = s.execute([{
+            "op": "calculate_batch",
+            "operator": "mul",
+            "left": ["left_a", "left_b"],
+            "right": ["right_a", "right_b"],
+            "target": ["out_a", "out_b"],
+        }])
+        self.assertEqual(s.snapshot()["cells"]["out_a"]["value"], 8.0)
+        self.assertEqual(s.snapshot()["cells"]["out_b"]["value"], 15.0)
+        trace = result["trace"][0]
+        expected_mode = (
+            "rust_in_place" if RustCPUExecutor().implementation == "rust_native"
+            else "python_in_place"
+        )
+        self.assertEqual(trace["buffer_mode"], expected_mode)
+        self.assertEqual(trace["typed_buffer_conversion_bytes"], 32)
+        self.assertEqual(trace["typed_buffer_output_bytes"], 16)
+        self.assertEqual(trace["ffi_buffer_copy"], "none" if expected_mode == "rust_in_place" else "not_applicable")
+
     def test_compare(self):
         s = make_space()
         result = s.execute([{"op": "read", "cell_id": "number", "as": "a"},

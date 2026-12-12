@@ -32,6 +32,10 @@ from src.ai.native.model import (
     HybridByteTokenizer,
     TinyCharGRU,
 )
+from src.ai.native.tokenizer_contract import (
+    tokenizer_manifest,
+    validate_checkpoint_tokenizer,
+)
 from src.elite_snapshots import EliteSnapshotPool
 from src.foundations.evaluation.external_feedback import ExternalFeedbackStore
 from src.foundations.evaluation.model_evaluator import evaluate_model_candidate
@@ -1182,8 +1186,17 @@ def main():
         )
         teacher_dataset = TeacherDataset(ROOT / "data" / "teacher_candidates.jsonl")
         teacher_rows = teacher_dataset.approved_training_pairs()
+        track_rows = teacher_dataset.approved_track_examples()
+        track_counts: dict[str, int] = {}
+        for track_row in track_rows:
+            track = track_row["track_id"]
+            track_counts[track] = track_counts.get(track, 0) + 1
         train_rows, appended = merge_approved_teacher_rows(train_rows, teacher_rows)
-        print(f"Approved teacher rows included: {appended} / {len(teacher_rows)} (duplicates omitted)", flush=True)
+        print(
+            f"Approved teacher rows included in TinyCharGRU SFT: {appended} / {len(teacher_rows)} "
+            f"(duplicates omitted); separate track examples staged={track_counts}",
+            flush=True,
+        )
 
     tool_demo_summary: dict[str, Any] = {
         "enabled": bool(args.include_tool_demos),
@@ -1294,6 +1307,8 @@ def main():
         manual_tokens=approved_token_candidates,
         tokenizer_vocab_size=config.get("tokenizer_vocab_size", 512),
     )
+    if initial_checkpoint is not None:
+        validate_checkpoint_tokenizer(initial_checkpoint, tokenizer)
     used_manual_tokens = list(getattr(tokenizer, "manual_tokens_used", []))
     manual_token_summary = {
         "approved_count": len(approved_token_candidates),
@@ -1929,6 +1944,7 @@ def main():
                     "expert_top_k": expert_top_k if latent_moe_enabled else 2,
                 },
                 "tokenizer_vocab": tokenizer.id_to_char,
+                "tokenizer_manifest": tokenizer_manifest(tokenizer),
                 "tokenizer_algorithm": getattr(tokenizer, "algorithm", "hybrid_byte" if isinstance(tokenizer, HybridByteTokenizer) else "byte" if isinstance(tokenizer, ByteTokenizer) else "char"),
                 "tokenizer_vocab_sha256": hashlib.sha256(json.dumps(tokenizer.id_to_char, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest(),
                 "dataset_fingerprint": dataset_fingerprint,
@@ -2227,6 +2243,7 @@ def main():
                 "external_evaluation": external_feedback_summary,
                 "latent_moe": record.get("latent_moe"),
                 "tokenizer_vocab": tokenizer.id_to_char,
+                "tokenizer_manifest": tokenizer_manifest(tokenizer),
                 "tokenizer_algorithm": getattr(tokenizer, "algorithm", "hybrid_byte" if isinstance(tokenizer, HybridByteTokenizer) else "byte" if isinstance(tokenizer, ByteTokenizer) else "char"),
                 "tokenizer_vocab_sha256": hashlib.sha256(json.dumps(tokenizer.id_to_char, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest(),
                 "dataset_fingerprint": dataset_fingerprint,

@@ -41,7 +41,13 @@ class DashboardChatTests(unittest.TestCase):
                     "name": "picture.png", "type": "image/png",
                     "content_base64": base64.b64encode(raw).decode(),
                 }]})
-                self.assertFalse(result["attachments"][0]["content_included"])
+                attachment = result["attachments"][0]
+                self.assertFalse(attachment["content_included"])
+                self.assertFalse(attachment["vision_included"])
+                self.assertEqual(attachment["vision_status"], "decode_failed")
+                saved = list((root / "data" / "chat_uploads").iterdir())
+                self.assertEqual(len(saved), 1)
+                self.assertEqual(saved[0].read_bytes(), raw)
                 self.assertIn("Do not claim", request.call_args.args[0]["prompt"])
 
     def test_upload_limits_and_missing_input_are_rejected_before_runtime(self):

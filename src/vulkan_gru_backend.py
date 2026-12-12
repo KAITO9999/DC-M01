@@ -6,8 +6,11 @@ the on-disk Vulkan binary is a revisioned derived cache, never the source of tru
 from __future__ import annotations
 
 import json
+import os
+import select
 import struct
 import subprocess
+import threading
 import time
 from collections.abc import Mapping
 from pathlib import Path
@@ -28,6 +31,156 @@ WEIGHT_MANIFEST = ROOT / "build" / "dc_m01_weights.manifest.json"
 MAGIC = 0x44434D31
 WEIGHT_NAMES = ["embedding.weight", "gru.weight_ih_l0", "gru.weight_hh_l0",
                 "gru.bias_ih_l0", "gru.bias_hh_l0", "output.weight", "output.bias"]
+
+_WORKER_LOCK = threading.RLock()
+_WORKER = None
+_WORKER_KEY = None
+_WORKER_UNSUPPORTED_KEY = None
+
+
+class VulkanGRUWorker:
+    """Persistent process retaining the Vulkan instance, device and buffers."""
+
+    def __init__(self, executable: Path = EXECUTABLE, weights: Path = WEIGHTS,
+                 shader: Path = SHADER):
+        self._lock = threading.RLock()
+        self._shutdown_errors: list[str] = []
+        self._process = subprocess.Popen(
+            [str(executable), str(weights), str(shader), "--worker"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, bufsize=1,
+        )
+        try:
+            ready = self._readline(30.0)
+            if not ready.startswith("READY\t"):
+                raise RuntimeError(f"Vulkan worker did not become ready: {ready.strip()}")
+            self.device = ready.rstrip("\r\n").split("\t", 1)[1]
+        except Exception:
+            self.close()
+            raise
+
+    def _readline(self, timeout: float) -> str:
+        stream = self._process.stdout
+        if stream is None:
+            raise RuntimeError("Vulkan worker stdout is unavailable")
+        readable, _, _ = select.select([stream], [], [], timeout)
+        if not readable:
+            if self._process.poll() is not None:
+                error = self._process.stderr.read() if self._process.stderr else ""
+                raise RuntimeError(f"Vulkan worker exited ({self._process.returncode}): {error.strip()}")
+            raise TimeoutError("Vulkan worker response timed out")
+        line = stream.readline()
+        if not line:
+            error = self._process.stderr.read() if self._process.stderr else ""
+            raise RuntimeError(f"Vulkan worker closed stdout: {error.strip()}")
+        return line
+
+    def generate(self, token_ids: list[int], max_new_tokens: int) -> list[int]:
+        with self._lock:
+            if self._process.poll() is not None or self._process.stdin is None:
+                raise RuntimeError("Vulkan worker process is not alive")
+            request = (
+                f"{max(1, min(int(max_new_tokens), 128))}\t"
+                f"{','.join(str(int(x)) for x in token_ids)}\n"
+            )
+            self._process.stdin.write(request)
+            self._process.stdin.flush()
+            response = self._readline(45.0).rstrip("\r\n")
+            if response.startswith("ERR\t"):
+                raise RuntimeError(response.split("\t", 1)[1])
+            if not response.startswith("OK\t"):
+                raise RuntimeError(f"invalid Vulkan worker response: {response}")
+            raw = response.split("\t", 1)[1]
+            return [int(value) for value in raw.split(",") if value]
+
+    def close(self) -> None:
+        with self._lock:
+            process = getattr(self, "_process", None)
+            if process is None:
+                return
+            try:
+                if process.poll() is None and process.stdin is not None:
+                    process.stdin.write("QUIT\n")
+                    process.stdin.flush()
+                    try:
+                        self._readline(2.0)
+                    except (OSError, RuntimeError, TimeoutError) as exc:
+                        self._shutdown_errors.append(f"graceful shutdown: {type(exc).__name__}: {exc}")
+                    process.wait(timeout=2.0)
+            except (OSError, RuntimeError, TimeoutError, subprocess.SubprocessError) as exc:
+                self._shutdown_errors.append(f"graceful shutdown: {type(exc).__name__}: {exc}")
+                try:
+                    process.terminate()
+                    process.wait(timeout=2.0)
+                except (OSError, subprocess.SubprocessError) as terminate_exc:
+                    self._shutdown_errors.append(f"terminate: {type(terminate_exc).__name__}: {terminate_exc}")
+                    try:
+                        process.kill()
+                        process.wait(timeout=2.0)
+                    except (OSError, subprocess.SubprocessError) as kill_exc:
+                        self._shutdown_errors.append(f"kill: {type(kill_exc).__name__}: {kill_exc}")
+            finally:
+                for stream in (process.stdin, process.stdout, process.stderr):
+                    if stream is not None:
+                        try:
+                            stream.close()
+                        except OSError as exc:
+                            self._shutdown_errors.append(f"stream close: {type(exc).__name__}: {exc}")
+
+
+def close_worker() -> None:
+    global _WORKER, _WORKER_KEY
+    with _WORKER_LOCK:
+        try:
+            if _WORKER is not None:
+                _WORKER.close()
+        finally:
+            _WORKER = None
+            _WORKER_KEY = None
+
+
+def _worker_cache_key() -> tuple[Any, ...]:
+    return (
+        str(EXECUTABLE.resolve()), EXECUTABLE.stat().st_size, EXECUTABLE.stat().st_mtime_ns,
+        sha256_file(SHADER), sha256_file(WEIGHTS),
+    )
+
+
+def _get_worker() -> VulkanGRUWorker:
+    global _WORKER, _WORKER_KEY, _WORKER_UNSUPPORTED_KEY
+    with _WORKER_LOCK:
+        key = _worker_cache_key()
+        if os.environ.get("DC_M01_VULKAN_WORKER_RETRY", "0") == "1":
+            _WORKER_UNSUPPORTED_KEY = None
+        if _WORKER is not None and _WORKER_KEY == key:
+            return _WORKER
+        if _WORKER_UNSUPPORTED_KEY == key:
+            raise RuntimeError("resident worker startup previously failed for this executable/weight set")
+        close_worker()
+        try:
+            _WORKER = VulkanGRUWorker()
+        except Exception:
+            _WORKER_UNSUPPORTED_KEY = key
+            raise
+        _WORKER_KEY = key
+        return _WORKER
+
+
+def _generate_one_shot(token_ids: list[int], max_new_tokens: int) -> tuple[list[int], str]:
+    command = [
+        str(EXECUTABLE), str(WEIGHTS), str(SHADER),
+        ",".join(str(x) for x in token_ids), str(max(1, min(max_new_tokens, 128))),
+    ]
+    result = subprocess.run(command, capture_output=True, text=True, timeout=45, check=False)
+    if result.returncode != 0 or "status=OK" not in result.stdout:
+        raise RuntimeError((result.stderr or result.stdout or "Vulkan inference failed").strip())
+    fields = {}
+    for line in result.stdout.splitlines():
+        if "=" in line:
+            key, value = line.split("=", 1)
+            fields[key] = value
+    generated = [int(value) for value in fields.get("ids", "").split(",") if value]
+    return generated, fields.get("device", "unknown")
 
 
 def _load_model():
@@ -93,26 +246,56 @@ def _ensure_kernel() -> None:
 
 def sync_weights_from_canonical(canonical_store: Any, *,
                                 weights_path: str | Path = WEIGHTS,
-                                manifest_path: str | Path = WEIGHT_MANIFEST) -> dict[str, Any]:
-    """Refresh the Vulkan derived buffer only when the canonical fingerprint changes."""
-    snapshot = canonical_store.snapshot()
+                                manifest_path: str | Path = WEIGHT_MANIFEST,
+                                force_refresh: bool = False) -> dict[str, Any]:
+    """Refresh the Vulkan derived buffer only when canonical tensors changed.
+
+    The hot no-change path uses PyTorch tensor version counters to avoid
+    cloning the full state_dict. The small exported artifact is still SHA-256
+    checked on every call; integrity is not traded for a stat-cache shortcut.
+    """
     weights_path, manifest_path = Path(weights_path), Path(manifest_path)
+    if not isinstance(force_refresh, bool):
+        raise TypeError("force_refresh must be a boolean")
+    if callable(getattr(canonical_store, "refresh", None)):
+        refreshed = canonical_store.refresh(force=force_refresh)
+        fingerprint = refreshed["fingerprint"]
+        revision = refreshed["revision"]
+        model_id = getattr(canonical_store, "model_id", "unknown")
+    else:
+        snapshot = canonical_store.snapshot()
+        fingerprint, revision, model_id = snapshot.fingerprint, snapshot.revision, snapshot.model_id
     current_manifest = None
     if manifest_path.is_file() and weights_path.is_file():
-        try: current_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError): current_manifest = None
-    matches = (isinstance(current_manifest, dict)
-               and current_manifest.get("schema_version") == 1
-               and current_manifest.get("source_fingerprint") == snapshot.fingerprint
-               and current_manifest.get("weight_bytes") == weights_path.stat().st_size
-               and current_manifest.get("weight_file_sha256") == sha256_file(weights_path))
+        try:
+            current_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            current_manifest = None
+    matches = (
+        isinstance(current_manifest, dict)
+        and current_manifest.get("schema_version") == 1
+        and current_manifest.get("source_fingerprint") == fingerprint
+        and current_manifest.get("weight_bytes") == weights_path.stat().st_size
+        and current_manifest.get("weight_file_sha256") == sha256_file(weights_path)
+    )
     if not matches:
-        export_weights(snapshot.state_dict, snapshot.model_config,
-                       source_fingerprint=snapshot.fingerprint, source_revision=snapshot.revision,
-                       weights_path=weights_path, manifest_path=manifest_path)
-    return {"updated": not matches, "model_id": snapshot.model_id,
-            "canonical_revision": snapshot.revision, "canonical_fingerprint": snapshot.fingerprint,
-            "weight_bytes": weights_path.stat().st_size, "manifest_path": str(manifest_path)}
+        snapshot = canonical_store.snapshot()
+        fingerprint, revision, model_id = snapshot.fingerprint, snapshot.revision, snapshot.model_id
+        export_weights(
+            snapshot.state_dict, snapshot.model_config,
+            source_fingerprint=fingerprint, source_revision=revision,
+            weights_path=weights_path, manifest_path=manifest_path,
+        )
+    return {
+        "updated": not matches,
+        "model_id": model_id,
+        "canonical_revision": revision,
+        "canonical_fingerprint": fingerprint,
+        "weight_bytes": weights_path.stat().st_size,
+        "manifest_path": str(manifest_path),
+        "sync_path": "version_counter_no_clone" if matches else "snapshot_and_export",
+    }
+
 
 
 def _ensure_ready() -> None:
@@ -151,18 +334,30 @@ def generate(prompt: str, max_new_tokens: int = 24, *, canonical_store: Any | No
         if tokenizer is None:
             _, tokenizer, _ = _load_model()
     token_ids = tokenizer.encode(prompt) + [2]
-    command = [str(EXECUTABLE), str(WEIGHTS), str(SHADER),
-               ",".join(str(x) for x in token_ids), str(max(1, min(max_new_tokens, 128)))]
-    result = subprocess.run(command, capture_output=True, text=True, timeout=20, check=False)
-    if result.returncode != 0 or "status=OK" not in result.stdout:
-        raise RuntimeError((result.stderr or result.stdout or "Vulkan inference failed").strip())
-    fields = {}
-    for line in result.stdout.splitlines():
-        if "=" in line:
-            key, value = line.split("=", 1); fields[key] = value
-    generated = [int(value) for value in fields.get("ids", "").split(",") if value]
-    return tokenizer.decode(generated), {"device": fields.get("device", "unknown"),
-        "status": fields.get("status", "ERROR"), **{key: str(value) for key, value in source_details.items()}}
+    generated = None
+    device = "unknown"
+    execution_mode = "resident_worker"
+    worker_fallback_reason = None
+    if os.environ.get("DC_M01_VULKAN_WORKER", "1") == "1":
+        try:
+            worker = _get_worker()
+            device = worker.device
+            generated = worker.generate(token_ids, max_new_tokens)
+        except (OSError, RuntimeError, TimeoutError, ValueError, subprocess.SubprocessError) as exc:
+            worker_fallback_reason = f"{type(exc).__name__}:{exc}"
+            close_worker()
+    if generated is None:
+        execution_mode = "one_shot_fallback"
+        generated, device = _generate_one_shot(token_ids, max_new_tokens)
+    details = {
+        "device": device,
+        "status": "OK",
+        "execution_mode": execution_mode,
+        **{key: str(value) for key, value in source_details.items()},
+    }
+    if worker_fallback_reason is not None:
+        details["worker_fallback_reason"] = worker_fallback_reason
+    return tokenizer.decode(generated), details
 
 
 def probe_inference(*, repeats: int = 3, minimum_speedup: float = 0.15) -> tuple[bool, str]:

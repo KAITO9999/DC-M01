@@ -5,6 +5,7 @@ import copy
 import json
 import math
 import re
+from array import array
 from collections import deque
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -162,8 +163,8 @@ class MemoryComputeSpace:
         def numeric_executor():
             nonlocal active_executor
             if active_executor is None:
-                from src.foundations.compute.executor import CPUExecutor
-                active_executor = CPUExecutor()
+                from src.rust_cpu_executor import RustCPUExecutor
+                active_executor = RustCPUExecutor()
             return active_executor
 
         # Memory values are validated JSON scalars by _value(), so copying the
@@ -416,16 +417,51 @@ class MemoryComputeSpace:
                 operands = [cell.value for cell in left_cells + right_cells]
                 if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in operands):
                     raise MemoryProgramError("calculate_batch operands must be numeric")
-                values = numeric_executor().vector_binary(
-                    operator, [cell.value for cell in left_cells], [cell.value for cell in right_cells]
-                )
+                executor = numeric_executor()
+                in_place = callable(getattr(executor, "vector_binary_into", None))
+                if in_place:
+                    left_buffer = array("d", (float(cell.value) for cell in left_cells))
+                    right_buffer = array("d", (float(cell.value) for cell in right_cells))
+                    output_buffer = array("d", [0.0]) * len(target_cells)
+                    values = executor.vector_binary_into(
+                        operator, left_buffer, right_buffer, output_buffer
+                    )
+                    values = output_buffer if values is None else values
+                else:
+                    values = executor.vector_binary(
+                        operator, [cell.value for cell in left_cells],
+                        [cell.value for cell in right_cells],
+                    )
                 if len(values) != len(target_cells):
                     raise MemoryProgramError("calculate_batch executor returned an invalid result count")
                 for cell, value in zip(target_cells, values):
                     cell.value = self._value(value)
-                trace.append({"index": i, "op": op, "status": "ok",
-                              "executor": str(getattr(active_executor, "name", type(active_executor).__name__)),
-                              "count": len(values)})
+                native_in_place = (
+                    in_place and (
+                        getattr(executor, "implementation", None) == "rust_native"
+                        or (
+                            getattr(getattr(executor, "reference", None), "implementation", None)
+                            == "rust_native"
+                            and (
+                                len(target_cells) < getattr(executor, "min_vector_size", 1)
+                                or not getattr(executor, "candidates", None)
+                            )
+                        )
+                    )
+                )
+                trace.append({
+                    "index": i, "op": op, "status": "ok",
+                    "executor": str(getattr(executor, "name", type(executor).__name__)),
+                    "count": len(values),
+                    "buffer_mode": (
+                        "rust_in_place" if native_in_place else
+                        "adaptive_output_buffer" if in_place and getattr(executor, "implementation", None) == "adaptive" else
+                        "python_in_place" if in_place else "list_fallback"
+                    ),
+                    "typed_buffer_conversion_bytes": 16 * len(target_cells) if in_place else 0,
+                    "typed_buffer_output_bytes": 8 * len(target_cells) if in_place else 0,
+                    "ffi_buffer_copy": "none" if native_in_place else "not_applicable",
+                })
                 continue
             elif op == "topk":
                 self._keys(ins, {"op", "cell_ids", "limit", "min_value", "as"})

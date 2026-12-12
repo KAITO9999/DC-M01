@@ -126,6 +126,27 @@ class RustWgpuExecutorTests(unittest.TestCase):
         finally:
             executor.close()
 
+    def test_wait_idle_requires_the_native_queue_wait_symbol(self):
+        executor = RustWgpuExecutor.__new__(RustWgpuExecutor)
+        executor._library = object()
+        executor._handle = 1
+        executor._wait_idle_supported = False
+        with self.assertRaisesRegex(RuntimeError, "dc_wgpu_wait_idle"):
+            executor.wait_idle()
+
+    def test_wait_idle_calls_the_native_queue_wait_symbol(self):
+        class Library:
+            def dc_wgpu_wait_idle(self, handle):
+                self.handle = handle
+                return 0
+
+        executor = RustWgpuExecutor.__new__(RustWgpuExecutor)
+        executor._wait_idle_supported = True
+        executor._library = Library()
+        executor._handle = 17
+        executor.wait_idle()
+        self.assertEqual(executor._library.handle, 17)
+
     def test_close_is_idempotent(self):
         with tempfile.TemporaryDirectory() as tmp:
             executor = RustWgpuExecutor(library_path=Path(tmp) / "missing.so")

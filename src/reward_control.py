@@ -179,6 +179,7 @@ class RewardCurveController:
             "rollout_baseline": None,
             "rollout_observations": 0,
             "progress_reserves": {},
+            "attainment_curves": {},
         }
 
     def _load(self) -> dict[str, Any]:
@@ -249,6 +250,103 @@ class RewardCurveController:
                     raise ValueError(f"reward curve progress reserve field {field} is invalid")
         # Existing reserves are never evicted: a configured cap may stop
         # creation of new keys, but cannot erase an earned progress balance.
+        curves = payload.setdefault("attainment_curves", {})
+        if not isinstance(curves, dict):
+            raise ValueError("reward curve attainment_curves must be an object")
+        for key, curve in curves.items():
+            required_curve_fields = {
+                "evaluator_id", "last_attainment", "high_water_attainment",
+                "stagnation_count", "reward_balance", "terminal_success_awarded",
+                "recent_observations",
+            }
+            if (not isinstance(key, str) or not key or len(key) > 256
+                    or not isinstance(curve, dict) or set(curve) != required_curve_fields):
+                raise ValueError("reward curve contains an invalid attainment record")
+            evaluator_id = curve["evaluator_id"]
+            if not isinstance(evaluator_id, str) or not evaluator_id or len(evaluator_id) > 128:
+                raise ValueError("reward curve attainment evaluator identity is invalid")
+            last_attainment = curve["last_attainment"]
+            high_water = curve["high_water_attainment"]
+            balance = curve["reward_balance"]
+            for name, value in (("last_attainment", last_attainment),
+                                ("high_water_attainment", high_water),
+                                ("reward_balance", balance)):
+                upper = 0.25 if name == "reward_balance" else 1.0
+                if (isinstance(value, bool) or not isinstance(value, (int, float))
+                        or not math.isfinite(float(value)) or not 0.0 <= float(value) <= upper):
+                    raise ValueError(f"reward curve attainment {name} is invalid")
+            if float(high_water) < float(last_attainment):
+                raise ValueError("reward curve attainment high-water is below its latest value")
+            stagnation = curve["stagnation_count"]
+            if isinstance(stagnation, bool) or not isinstance(stagnation, int) or stagnation < 0:
+                raise ValueError("reward curve attainment stagnation count is invalid")
+            if not isinstance(curve["terminal_success_awarded"], bool):
+                raise ValueError("reward curve terminal-success flag is invalid")
+            history = curve["recent_observations"]
+            if not isinstance(history, list) or not 1 <= len(history) <= 32:
+                raise ValueError("reward curve attainment observation history is invalid")
+            seen_ids: set[str] = set()
+            for item in history:
+                if not isinstance(item, dict) or set(item) != {"observation_id", "attainment", "result"}:
+                    raise ValueError("reward curve attainment history entry is invalid")
+                observation_id = item["observation_id"]
+                score = item["attainment"]
+                result = item["result"]
+                if (not isinstance(observation_id, str) or not observation_id or len(observation_id) > 128
+                        or observation_id in seen_ids):
+                    raise ValueError("reward curve attainment observation ID is invalid or duplicated")
+                seen_ids.add(observation_id)
+                if (isinstance(score, bool) or not isinstance(score, (int, float))
+                        or not math.isfinite(float(score)) or not 0.0 <= float(score) <= 1.0):
+                    raise ValueError("reward curve attainment history score is invalid")
+                result_fields = {
+                    "key", "evaluator_id", "observation_id", "attainment",
+                    "previous_attainment", "high_water_attainment", "movement",
+                    "progress_reward", "regression_penalty", "plateau_decay_penalty",
+                    "terminal_success_reward", "net_reward_adjustment", "reward_balance",
+                    "stagnation_count", "terminal_success_awarded",
+                }
+                if not isinstance(result, dict) or set(result) != result_fields:
+                    raise ValueError("reward curve attainment history result is invalid")
+                if (result["key"] != key or result["evaluator_id"] != evaluator_id
+                        or result["observation_id"] != observation_id
+                        or result["attainment"] != score
+                        or result["movement"] not in {"baseline", "progress", "plateau", "regression"}
+                        or not isinstance(result["terminal_success_awarded"], bool)):
+                    raise ValueError("reward curve attainment history identity is inconsistent")
+                previous_score = result["previous_attainment"]
+                if previous_score is not None and (
+                    isinstance(previous_score, bool) or not isinstance(previous_score, (int, float))
+                    or not math.isfinite(float(previous_score)) or not 0.0 <= float(previous_score) <= 1.0
+                ):
+                    raise ValueError("reward curve previous attainment is invalid")
+                numeric_result_fields = (
+                    "attainment", "high_water_attainment", "progress_reward",
+                    "regression_penalty", "plateau_decay_penalty",
+                    "terminal_success_reward", "net_reward_adjustment", "reward_balance",
+                )
+                for name in numeric_result_fields:
+                    value = result[name]
+                    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
+                        raise ValueError(f"reward curve attainment result {name} is invalid")
+                if (not 0.0 <= float(result["attainment"]) <= 1.0
+                        or not float(result["attainment"]) <= float(result["high_water_attainment"]) <= 1.0
+                        or not 0.0 <= float(result["reward_balance"]) <= 0.25
+                        or any(float(result[name]) < 0.0 for name in (
+                            "progress_reward", "regression_penalty", "plateau_decay_penalty",
+                            "terminal_success_reward",
+                        ))
+                        or isinstance(result["stagnation_count"], bool)
+                        or not isinstance(result["stagnation_count"], int)
+                        or result["stagnation_count"] < 0):
+                    raise ValueError("reward curve attainment result values are out of range")
+            latest = history[-1]["result"]
+            if (float(curve["last_attainment"]) != float(latest["attainment"])
+                    or float(curve["high_water_attainment"]) != float(latest["high_water_attainment"])
+                    or float(curve["reward_balance"]) != float(latest["reward_balance"])
+                    or curve["stagnation_count"] != latest["stagnation_count"]
+                    or curve["terminal_success_awarded"] != latest["terminal_success_awarded"]):
+                raise ValueError("reward curve attainment state does not match its latest observation")
         return payload
 
     def _save(self) -> None:
@@ -414,6 +512,147 @@ class RewardCurveController:
         self._save()
         return result
 
+    def observe_attainment(
+        self,
+        attainment: float,
+        *,
+        key: str,
+        observation_id: str,
+        evaluator_id: str,
+        progress_power: float = 1.5,
+        regression_power: float = 1.5,
+        progress_scale: float = 0.05,
+        regression_scale: float = 0.05,
+        plateau_decay: float = 0.9,
+        terminal_success_reward: float = 0.05,
+        tolerance: float = 0.002,
+        progress_tolerance: float = 1e-6,
+        balance_cap: float = 0.25,
+    ) -> dict[str, Any]:
+        """Shape verified attainment with progress, plateau decay and regression.
+
+        This channel is deliberately separate from observe_progress(): the latter
+        remains a monotonic high-water reserve. This balance may decay or fall.
+        The caller must supply a stable observation ID and evaluator identity.
+        """
+        numeric = (attainment, progress_power, regression_power, progress_scale,
+                   regression_scale, plateau_decay, terminal_success_reward, tolerance,
+                   progress_tolerance, balance_cap)
+        if any(isinstance(value, bool) or not isinstance(value, (int, float))
+               or not math.isfinite(float(value)) for value in numeric):
+            raise ValueError("attainment and curve parameters must be finite numbers")
+        score = float(attainment)
+        progress_power = float(progress_power)
+        regression_power = float(regression_power)
+        progress_scale = float(progress_scale)
+        regression_scale = float(regression_scale)
+        plateau_decay = float(plateau_decay)
+        terminal_success_reward = float(terminal_success_reward)
+        tolerance = float(tolerance)
+        progress_tolerance = float(progress_tolerance)
+        balance_cap = float(balance_cap)
+        if not 0.0 <= score <= 1.0:
+            raise ValueError("attainment must be in [0, 1]")
+        if not 0.1 <= progress_power <= 4.0 or not 0.1 <= regression_power <= 4.0:
+            raise ValueError("attainment curve powers must be in [0.1, 4]")
+        if not 0.0 <= progress_scale <= 0.25 or not 0.0 <= regression_scale <= 0.25:
+            raise ValueError("attainment reward scales must be in [0, 0.25]")
+        if not 0.0 <= plateau_decay <= 1.0 or not 0.0 <= terminal_success_reward <= 0.25:
+            raise ValueError("plateau_decay must be in [0, 1] and terminal reward in [0, 0.25]")
+        if (not 0.0 <= tolerance <= 0.1 or not 0.0 <= progress_tolerance <= 0.1
+                or not 0.0 <= balance_cap <= 0.25):
+            raise ValueError("attainment tolerance, progress tolerance or balance cap is out of range")
+        if not isinstance(key, str) or not key or len(key) > 256:
+            raise ValueError("attainment key must be non-empty and at most 256 characters")
+        if not isinstance(observation_id, str) or not observation_id or len(observation_id) > 128:
+            raise ValueError("observation_id must be non-empty and at most 128 characters")
+        if not isinstance(evaluator_id, str) or not evaluator_id or len(evaluator_id) > 128:
+            raise ValueError("evaluator_id must be non-empty and at most 128 characters")
+
+        curves = self.state.setdefault("attainment_curves", {})
+        curve = curves.get(key)
+        if curve is None:
+            if len(curves) >= self.max_progress_keys:
+                raise ValueError("attainment curve capacity reached; existing state is retained")
+        elif curve["evaluator_id"] != evaluator_id:
+            raise ValueError("attainment evaluator identity changed; use a new key for a new evaluator")
+
+        if curve is not None:
+            for item in curve["recent_observations"]:
+                if item["observation_id"] == observation_id:
+                    if not math.isclose(float(item["attainment"]), score, rel_tol=0.0, abs_tol=1e-12):
+                        raise ValueError("observation_id was reused with a different attainment")
+                    return {**item["result"], "idempotent_replay": True}
+
+        previous = None if curve is None else float(curve["last_attainment"])
+        previous_balance = 0.0 if curve is None else float(curve["reward_balance"])
+        previous_high_water = 0.0 if curve is None else float(curve["high_water_attainment"])
+        previous_stagnation = 0 if curve is None else int(curve["stagnation_count"])
+        terminal_awarded = False if curve is None else bool(curve["terminal_success_awarded"])
+        movement = "baseline"
+        progress_reward = 0.0
+        regression_penalty = 0.0
+        plateau_decay_penalty = 0.0
+        reward_balance = previous_balance
+        stagnation_count = 0
+        if previous is not None:
+            delta = score - previous
+            # Do not let the broader noise/regression tolerance erase small but
+            # genuine positive gains. A separate, much smaller threshold filters
+            # only numerical jitter; otherwise gradual late-stage improvements
+            # can be mislabeled as plateau and lose their reward signal.
+            if delta > progress_tolerance:
+                movement = "progress"
+                progress_reward = max(0.0, score ** progress_power - previous ** progress_power) * progress_scale
+                reward_balance = min(balance_cap, previous_balance + progress_reward)
+            elif delta < -tolerance:
+                movement = "regression"
+                regression_penalty = max(0.0, (1.0 - score) ** regression_power
+                                         - (1.0 - previous) ** regression_power) * regression_scale
+                reward_balance = max(0.0, previous_balance - regression_penalty)
+            else:
+                movement = "plateau"
+                stagnation_count = previous_stagnation + 1
+                reward_balance = previous_balance * plateau_decay
+                plateau_decay_penalty = previous_balance - reward_balance
+
+        terminal_reward = 0.0
+        if score >= 1.0 and not terminal_awarded:
+            terminal_reward = terminal_success_reward
+            reward_balance = min(balance_cap, reward_balance + terminal_reward)
+            terminal_awarded = True
+        high_water = max(previous_high_water, score)
+        net_adjustment = progress_reward + terminal_reward - regression_penalty - plateau_decay_penalty
+        result = {
+            "key": key,
+            "evaluator_id": evaluator_id,
+            "observation_id": observation_id,
+            "attainment": score,
+            "previous_attainment": previous,
+            "high_water_attainment": high_water,
+            "movement": movement,
+            "progress_reward": progress_reward,
+            "regression_penalty": regression_penalty,
+            "plateau_decay_penalty": plateau_decay_penalty,
+            "terminal_success_reward": terminal_reward,
+            "net_reward_adjustment": net_adjustment,
+            "reward_balance": reward_balance,
+            "stagnation_count": stagnation_count,
+            "terminal_success_awarded": terminal_awarded,
+        }
+        history = [] if curve is None else list(curve["recent_observations"])
+        history.append({"observation_id": observation_id, "attainment": score, "result": result})
+        curves[key] = {
+            "evaluator_id": evaluator_id,
+            "last_attainment": score,
+            "high_water_attainment": high_water,
+            "stagnation_count": stagnation_count,
+            "reward_balance": reward_balance,
+            "terminal_success_awarded": terminal_awarded,
+            "recent_observations": history[-32:],
+        }
+        self._save()
+        return {**result, "idempotent_replay": False}
     def register_rejected_update(self) -> float:
         """Reduce the next policy step after a conservative gate rejection."""
         self.state["lr_scale"] = max(

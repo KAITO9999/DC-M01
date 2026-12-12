@@ -13,6 +13,10 @@ from time import monotonic
 from typing import Any
 
 
+class MemoryPayloadUnavailable(RuntimeError):
+    """A logical memory record exists, but its current payload is unavailable here."""
+
+
 class MemoryTier(str, Enum):
     HOT = "HOT"
     WARM = "WARM"
@@ -28,6 +32,8 @@ class MemoryEntry:
     last_access: float = field(default_factory=monotonic)
     access_count: int = 0
     verified: bool = False
+    payload_available: bool = True
+    payload_resident: bool = True
     backend_handles: dict[str, Any] = field(default_factory=dict)
     cold_ref: str | None = None
 
@@ -66,12 +72,42 @@ class TieredCognitiveMemory:
             entry = self._entries.get(key)
             if entry is None:
                 return None
+            if not entry.payload_available:
+                raise MemoryPayloadUnavailable(f"payload_not_resident:{key}")
             entry.last_access = monotonic()
             entry.access_count += 1
             if promote and entry.tier is not MemoryTier.HOT:
                 entry.tier = MemoryTier.HOT
                 self._enforce_capacity(MemoryTier.HOT, exclude=key)
             return entry.value
+
+    def mark_payload_stale(self, key: str) -> None:
+        """Keep any host backup bytes, but prevent reads as the current generation."""
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is None:
+                raise KeyError(key)
+            entry.payload_available = False
+
+    def payload_state(self, key: str) -> dict[str, bool]:
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is None:
+                return {"available": False, "resident": False}
+            return {
+                "available": entry.payload_available,
+                "resident": entry.payload_resident,
+            }
+
+    def mark_payload_current(self, key: str) -> None:
+        """Explicitly restore a resident host checkpoint after a controlled rollback."""
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is None:
+                raise KeyError(key)
+            if not entry.payload_resident:
+                raise RuntimeError(f"host_checkpoint_not_resident:{key}")
+            entry.payload_available = True
 
     def move(self, key: str, tier: MemoryTier) -> MemoryEntry:
         tier = MemoryTier(tier)
@@ -124,10 +160,12 @@ class TieredCognitiveMemory:
                            for tier in MemoryTier},
                 "entries": [{"key": e.key, "tier": e.tier.value,
                              "access_count": e.access_count, "verified": e.verified,
+                             "payload_available": e.payload_available,
+                             "payload_resident": e.payload_resident,
                              "backend_residency": sorted(e.backend_handles)}
                             for e in sorted(self._entries.values(), key=lambda e: e.key)],
                 "hardware_placement_managed_separately": True,
             }
 
 
-__all__ = ["MemoryEntry", "MemoryTier", "TieredCognitiveMemory"]
+__all__ = ["MemoryEntry", "MemoryPayloadUnavailable", "MemoryTier", "TieredCognitiveMemory"]

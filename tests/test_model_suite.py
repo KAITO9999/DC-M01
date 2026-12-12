@@ -8,21 +8,21 @@ from src.ai.testing.model_suite import ModelTestSuite
 
 class FakeRunner:
     def __init__(self, *args, **kwargs):
-        self.model_sha256 = "model-hash"
+        self.model_sha256 = "a" * 64
         self.runtime_version = "llama.cpp test"
         self.closed = False
 
     def infer(self, prompt, max_new_tokens=8):
         return {"text": "19"}
 
-    def save_state(self, name, slot_id=0):
-        return {"byte_count": 1024, "token_count": 4}
+    def save_state(self, name, slot_id=0, context_fingerprint=None, session_id=None):
+        return {"raw_byte_count": 1024, "stored_byte_count": 512, "token_count": 4}
 
     def erase_slot(self, slot_id=0):
         return {"n_erased": 4}
 
-    def restore_state(self, name, slot_id=0):
-        return {"restore": {"n_restored": 4}}
+    def restore_state(self, name, slot_id=0, context_fingerprint=None):
+        return {"restore": {"n_restored": 4}, "context_verified": True}
 
     def delete_state(self, name):
         return {"deleted": ["roundtrip.bin", "roundtrip.bin.json"]}

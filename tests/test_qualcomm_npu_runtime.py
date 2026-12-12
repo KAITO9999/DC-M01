@@ -8,6 +8,7 @@ from src.foundations.compute.qualcomm_npu_runtime import (
     REQUIRED_QAIRT_FILES,
     QualcommNpuRuntimeError,
     create_runtime_bundle,
+    install_runtime_archive,
 )
 
 
@@ -166,6 +167,42 @@ class QualcommNpuRuntimeBundleTests(unittest.TestCase):
                     source,
                     accept_qualcomm_license=True,
                 )
+
+
+    def test_installs_runtime_tree_atomically_and_preserves_memory_domains(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "dcm01-qairt-v81-runtime.zip"
+            destination = root / "runtime" / EXPECTED_QAIRT_VERSION
+            self._create_sdk_archive(source)
+
+            manifest = install_runtime_archive(source, destination)
+
+            self.assertTrue((destination / "lib/aarch64-android/libQnnHtp.so").is_file())
+            self.assertTrue((destination / "lib/hexagon-v81/unsigned/libQnnHtpV81Skel.so").is_file())
+            self.assertTrue(source.is_file())
+            nodes = manifest["memory_topology"]["logical_allocator_nodes"]
+            self.assertTrue({"HOST_RAM", "GPU0_VRAM", "HTP0", "HTP0_REPACK", "NPU0_VTCM"}.issubset(nodes))
+            self.assertEqual(manifest["memory_topology"]["physical_backing"], "LPDDR5X_SHARED")
+            self.assertIn("do not sum logical allocator budgets", manifest["memory_topology"]["physical_capacity_accounting"])
+
+            repeated = install_runtime_archive(source, destination)
+            self.assertEqual(repeated["archive_sha256"], manifest["archive_sha256"])
+
+    def test_does_not_replace_a_different_existing_runtime_directory(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "dcm01-qairt-v81-runtime.zip"
+            destination = root / "runtime" / EXPECTED_QAIRT_VERSION
+            self._create_sdk_archive(source)
+            destination.mkdir(parents=True)
+            marker = destination / "keep-existing.txt"
+            marker.write_text("preserve", encoding="utf-8")
+
+            with self.assertRaisesRegex(FileExistsError, "preserved"):
+                install_runtime_archive(source, destination)
+
+            self.assertEqual(marker.read_text(encoding="utf-8"), "preserve")
 
 
 if __name__ == "__main__":

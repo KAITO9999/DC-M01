@@ -99,11 +99,30 @@ class ComputeExecutorTests(unittest.TestCase):
             nnapi_factory=lambda **_kwargs: (_ for _ in ()).throw(RuntimeError("no NNAPI accelerator")),
         )
         self.assertIsInstance(executor, AutoMemoryExecutor)
-        self.assertEqual(selection["backend"], "CPU")
+        from src.rust_cpu_executor import RustCPUExecutor
+        expected_backend = (
+            "RUST_CPU" if RustCPUExecutor().implementation == "rust_native" else "CPU"
+        )
+        self.assertEqual(selection["backend"], expected_backend)
         self.assertTrue(selection["fallback"])
-        self.assertEqual(executor.name, "CPU")
+        self.assertEqual(executor.name, expected_backend)
         self.assertEqual(selection["reason"], "no_verified_hardware_accelerators")
         self.assertTrue(software.closed)
+
+    def test_auto_executor_exposes_in_place_cpu_reference_path(self):
+        from array import array
+
+        executor, _selection = create_memory_executor(
+            "AUTO", freeze_policy=type("FrozenPolicy", (), {
+                "is_frozen": lambda self, _feature: True
+            })(),
+        )
+        output = array("d", [0.0, 0.0, 0.0])
+        executor.vector_binary_into(
+            "mul", array("d", [2.0, 3.0, 4.0]),
+            array("d", [5.0, 6.0, 7.0]), output,
+        )
+        self.assertEqual(list(output), [10.0, 18.0, 28.0])
 
     def test_auto_executor_obeys_compute_feature_freezes_before_probing_devices(self):
         class FrozenPolicy:

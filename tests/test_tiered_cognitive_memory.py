@@ -11,6 +11,7 @@ class TieredCognitiveMemoryTests(unittest.TestCase):
         report = memory.describe()
         self.assertEqual(report["counts"]["WARM"], 1)
         self.assertEqual(report["entries"][0]["backend_residency"], ["GPU"])
+        self.assertEqual(memory.payload_state("thought"), {"available": True, "resident": True})
         self.assertTrue(report["hardware_placement_managed_separately"])
 
     def test_promote_and_lru_capacity_eviction(self):

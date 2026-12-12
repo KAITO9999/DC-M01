@@ -24,7 +24,7 @@ class HardFrozenFeatureError(FeatureFrozenError):
 FEATURE_REGISTRY: dict[str, dict[str, Any]] = {
     "agent.autonomous_tools": {
         "default_frozen": True, "hard": False,
-        "description": "Model-selected tool dispatch; host mediation remains required.",
+        "description": "External provider model-selected file, command, and remote tool dispatch; host mediation remains required.",
     },
     "runtime.context.configure": {
         "default_frozen": False, "hard": False,
@@ -32,7 +32,7 @@ FEATURE_REGISTRY: dict[str, dict[str, Any]] = {
     },
     "model.session_state.manage": {
         "default_frozen": True, "hard": False,
-        "description": "Save, restore, erase, or delete opaque model-session state snapshots.",
+        "description": "Host-approved mutation of persistent logical memory and opaque model-session state, including edit, forget, erase, and delete.",
     },
     "tools.files.read": {
         "default_frozen": False, "hard": False,
@@ -57,6 +57,10 @@ FEATURE_REGISTRY: dict[str, dict[str, Any]] = {
     "web.http": {
         "default_frozen": True, "hard": True,
         "description": "Outbound HTTP is hard-frozen for the current development phase.",
+    },
+    "learning.dataset.acquire": {
+        "default_frozen": True, "hard": False,
+        "description": "Host-approved, source-allowlisted, bounded HTTPS acquisition of immutable training-data files only; not a general HTTP capability.",
     },
     "web.search.readonly": {
         "default_frozen": True, "hard": False,
@@ -86,9 +90,37 @@ FEATURE_REGISTRY: dict[str, dict[str, Any]] = {
         "default_frozen": True, "hard": False,
         "description": "Generate or edit 2D scenes, images, and animation representations.",
     },
+    "media.generate_2_5d": {
+        "default_frozen": True, "hard": False,
+        "description": "Generate or edit layered 2.5D scenes with explicit depth and camera relationships.",
+    },
     "media.generate_3d": {
         "default_frozen": True, "hard": False,
         "description": "Generate or edit 3D scene and animation representations.",
+    },
+    "media.decode_pdf": {
+        "default_frozen": True, "hard": False,
+        "description": "Extract bounded PDF text, render pages and perform OCR for model interpretation.",
+    },
+    "media.generate_video": {
+        "default_frozen": True, "hard": False,
+        "description": "Generate or revise bounded video clips from approved media plans and providers.",
+    },
+    "media.generate_animation": {
+        "default_frozen": True, "hard": False,
+        "description": "Generate or revise keyframes, timing, interpolation and animation exports.",
+    },
+    "teacher.inference": {
+        "default_frozen": True, "hard": False,
+        "description": "Call a separately approved external teacher or evaluator model.",
+    },
+    "teacher.output.training_ingest": {
+        "default_frozen": True, "hard": False,
+        "description": "Admit external teacher outputs into a DC-M training candidate after rights and provenance checks.",
+    },
+    "evaluation.external_model": {
+        "default_frozen": True, "hard": False,
+        "description": "Use an external model as a blind evaluation judge under an approved evaluation protocol.",
     },
     "expertise.remote_ingest": {
         "default_frozen": True, "hard": False,
@@ -132,6 +164,8 @@ class FeatureFreezeController:
             frozen = bool(meta["default_frozen"])
             if name == "web.http":
                 reason = "hard freeze: arbitrary outbound HTTP is disabled"
+            elif name == "learning.dataset.acquire":
+                reason = "default frozen: host-approved pinned-source HTTPS only; general web.http remains hard-frozen"
             elif name == "web.search.readonly":
                 reason = "read-only search remains frozen until checklist, model reflection, and security gates pass"
             elif name == "media.snapshot":

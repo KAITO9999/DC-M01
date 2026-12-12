@@ -29,10 +29,13 @@ class MemoryReasoningCore:
         *,
         max_contexts: int = 8,
         workbench_store: MemoryStore | None = None,
+        static_schema_profile: str = "legacy",
     ):
         if isinstance(max_contexts, bool) or not isinstance(max_contexts, int) or not 1 <= max_contexts <= 8:
             raise ValueError("max_contexts must be an integer from 1 through 8")
-        self.executor = executor or CPUExecutor()
+        if not isinstance(static_schema_profile, str) or static_schema_profile not in {"legacy", "dcm", "none"}:
+            raise ValueError("static_schema_profile must be legacy, dcm, or none")
+        self.executor = executor if executor is not None else CPUExecutor()
         self.max_contexts = max_contexts
         self.space: MemoryComputeSpace | None = None
         self.last_trace: list[dict[str, Any]] = []
@@ -43,15 +46,16 @@ class MemoryReasoningCore:
         self.task_tree_root_id: str | None = None
         self.task_tree_node_ids: dict[str, str] = {}
         self._model_plan_recorded = False
-        self._seed_workbench_schema()
+        if static_schema_profile != "none":
+            self._seed_workbench_schema(static_schema_profile)
 
     @property
     def workbench_task_id(self) -> str | None:
         """Deprecated compatibility alias for the TaskTree workflow root ID."""
         return self.task_tree_root_id
 
-    def _seed_workbench_schema(self) -> None:
-        """Load static epistemic and workspace concepts before the first turn."""
+    def _seed_workbench_schema(self, profile: str = "legacy") -> None:
+        """Load the legacy baseline or the extended DC-M Static World schema."""
         existing = {row["kind"] for row in self.workbench.list_placements(desk="STATIC")}
         schemas = (
             (
@@ -70,7 +74,74 @@ class MemoryReasoningCore:
                  "static_cost_model": "occupancy_increases_cost_and_decays_reward",
                  "static_promotion": "verified_and_reused"},
             ),
+            (
+                "TYPE_RELATION_SCHEMA",
+                {
+                    "types": ["number", "string", "array", "graph", "entity", "source",
+                              "observation", "prediction", "verification", "evidence", "uncertainty"],
+                    "relations": ["contains", "part_of", "depends", "supports", "contradicts",
+                                  "derived_from", "observed_as", "predicted_as", "verified_by"],
+                    "state_axes": ["reality", "interpretation", "verification"],
+                    "transition_requires": ["precondition", "version", "evidence", "host_validation"],
+                },
+            ),
+            (
+                "SPATIAL_SCHEMA",
+                {
+                    "concepts": ["coordinate_frame", "origin", "axis", "handedness", "unit",
+                                 "transform", "point", "vector", "curve", "polygon", "surface",
+                                 "volume", "mesh", "entity", "parts", "relation", "layer", "depth",
+                                 "occlusion", "camera", "projection", "viewport", "time", "pose",
+                                 "trajectory", "uncertainty"],
+                    "observation_media": ["2d_ui", "2_5d_layered_art", "3d_scene", "photograph"],
+                    "observation_and_inference_are_separate": True,
+                    "raw_media_reference_required": True,
+                },
+            ),
+            (
+                "COST_COMPUTE_SCHEMA",
+                {
+                    "measurement_states": ["MEASURED", "ESTIMATED", "UNAVAILABLE"],
+                    "dimensions": ["latency", "queue_wait", "cpu_time", "gpu_time", "npu_time",
+                                   "memory_reserved", "memory_allocated", "peak_memory", "transfer_bytes",
+                                   "sync_count", "storage_io", "energy", "temperature", "quality",
+                                   "deadline", "opportunity_cost"],
+                    "backends": ["CPU", "GPU", "NPU", "STORAGE", "NETWORK", "ACCELERATOR"],
+                    "unknown_is_not_zero": True,
+                    "quality_is_hard_gate": True,
+                    "route_is_host_bounded": True,
+                },
+            ),
+            (
+                "SOURCE_CATALOG_SCHEMA",
+                {
+                    "source_types": ["local_file", "repository", "official_docs", "paper",
+                                     "dataset", "public_web", "external_teacher"],
+                    "provenance_fields": ["source_uri", "publisher", "version", "retrieved_at",
+                                          "content_hash", "license", "terms", "access_scope",
+                                          "derivation", "parent_artifact", "teacher_output_rights"],
+                    "acquisition_gates": ["allowlist", "license", "size", "rate", "hash", "dedup",
+                                          "prompt_injection_quarantine", "split_review"],
+                    "source_is_not_instruction_authority": True,
+                    "teacher_rights_must_be_verified": True,
+                },
+            ),
+            (
+                "LOGICAL_VIRTUAL_LINUX_SCHEMA",
+                {
+                    "objects": ["filesystem", "directory", "file", "process", "permission",
+                                "memory_region", "device", "resource_budget", "operation_result"],
+                    "mode": "logical_simulation",
+                    "host_execution_enabled": False,
+                    "arbitrary_command_execution_enabled": False,
+                    "real_os_gate": ["os_isolation", "resource_quota", "allowlist", "verifier"],
+                },
+            ),
         )
+        if profile == "legacy":
+            schemas = schemas[:3]
+        elif profile != "dcm":
+            raise ValueError("unsupported static schema profile")
         for kind, payload in schemas:
             if kind in existing:
                 continue
@@ -94,18 +165,33 @@ class MemoryReasoningCore:
             {"text": prompt, "turn_id": self.turn_id},
             kind="USER_INPUT", reality="FACT", interpretation="ORIGINAL",
             verification="CONFIRMED", source={"kind": "user_input", "turn_id": self.turn_id},
+            typed_state={
+                "source": "USER", "content_type": "OBSERVATION",
+                "epistemic_status": "CONFIRMED", "execution_status": "NOT_APPLICABLE",
+                "temporal_status": "CURRENT", "scope": "receipt_event_only",
+            },
         )
         declared_intent = self.workbench.put(
             {"text": prompt, "source_input": raw_input["id"], "status": "DECLARED"},
             kind="REQUEST_INTENT", reality="INTENT", interpretation="ORIGINAL",
             verification="SUPPORTED", source={"kind": "user_request", "turn_id": self.turn_id},
             links=[{"relation": "declared_by", "target": raw_input["id"]}],
+            typed_state={
+                "source": "USER", "content_type": "INTENT",
+                "epistemic_status": "CONFIRMED", "execution_status": "NOT_APPLICABLE",
+                "temporal_status": "CURRENT",
+            },
         )
         interpretation = self.workbench.put(
             {"source_input": raw_input["id"], "declared_intent": declared_intent["id"],
              "candidate": None, "status": "UNRESOLVED", "must_not_drive_actions": True},
             kind="INTERPRETATION_SLOT", reality="HYPOTHETICAL", interpretation="PREDICTED",
             verification="UNVERIFIED", source={"kind": "reasoning_slot", "turn_id": self.turn_id},
+            typed_state={
+                "source": "SYSTEM", "content_type": "UNKNOWN",
+                "epistemic_status": "UNKNOWN", "execution_status": "NOT_APPLICABLE",
+                "temporal_status": "CURRENT",
+            },
             links=[{"relation": "interprets", "target": raw_input["id"]},
                    {"relation": "predicts_intent_of", "target": declared_intent["id"]}],
         )
@@ -306,11 +392,62 @@ class MemoryReasoningCore:
         task_state = None
         workflow_state = None
         if include_task_tree and self.task_tree_root_id is not None:
-            task_state = self.task_tree.context(self.task_tree_root_id, max_nodes=24)
-            workflow_state = {**task_state, "nodes": self.task_tree.nodes(self.task_tree_root_id)}
+            nodes = self.task_tree.nodes(self.task_tree_root_id)
+            status_counts: dict[str, int] = {}
+            for node in nodes:
+                status = node["status"]
+                status_counts[status] = status_counts.get(status, 0) + 1
+            pending_count = sum(
+                node["status"] not in {"COMPLETED", "SKIPPED", "CANCELLED"}
+                for node in nodes
+            )
+            task_state = {
+                "root_id": self.task_tree_root_id,
+                "revision": self.task_tree.summary()["revision"],
+                "node_count": len(nodes),
+                "pending_count": pending_count,
+                "status_counts": status_counts,
+                "execution_authorized": False,
+                "node_details_omitted": True,
+            }
+            # Workbench receives only the status projection it needs to derive
+            # pending-work signals; raw TaskTree nodes stay host-owned.
+            workflow_state = {
+                "root_id": self.task_tree_root_id,
+                "revision": task_state["revision"],
+                "nodes": [{"status": node["status"]} for node in nodes],
+            }
+        latest_cost = self.task_tree.latest_resource_observation(
+            exclude_root_id=self.task_tree_root_id,
+        )
+        if latest_cost is None:
+            cost_state = {
+                "status": "unavailable",
+                "reason": "no_previous_task_resource_observation",
+                "unknown_is_zero": False,
+            }
+        else:
+            observation = latest_cost["observation"]
+            selected_metrics = (
+                "latency_ms", "runtime_cpu_time_ms", "model_process_cpu_time_ms",
+                "model_process_rss_bytes", "system_memory_available_bytes",
+                "system_load_1m", "gpu_time_ms", "npu_time_ms",
+            )
+            cost_state = {
+                "status": "observed",
+                "task_id": latest_cost["task_id"],
+                "observed_at_unix": observation["observed_at_unix"],
+                "scope": observation["scope"],
+                "metrics": {
+                    name: dict(observation["metrics"][name])
+                    for name in selected_metrics if name in observation["metrics"]
+                },
+                "unknown_is_zero": False,
+            }
         return {
             "workbench": self.workbench.model_context(workflow_state=workflow_state),
             "task_tree": task_state,
+            "cost": cost_state,
             "execution_authorized": False,
         }
 

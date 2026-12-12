@@ -6,7 +6,7 @@ import json
 import os
 import subprocess
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -78,6 +78,109 @@ def sample_repo_balanced(
         if not progressed:
             break
     return selected
+
+
+def sample_repo_balanced_unique(
+    rows: Iterable[dict[str, Any]], *, count: int, max_per_repo: int, seed: int,
+    key_fn: Callable[[dict[str, Any]], Any], seen_keys: set[Any],
+) -> tuple[list[dict[str, Any]], int]:
+    """Sample unique task pairs while preserving per-repository balance.
+
+    ``seen_keys`` is shared across splits. Build holdouts first so exact task-pair
+    duplicates are retained in test/validation rather than leaking into training.
+    The per-repository cap applies to accepted unique rows, not rejected duplicates.
+    """
+    if isinstance(count, bool) or not isinstance(count, int) or count < 1:
+        raise ValueError("count must be a positive integer")
+    if isinstance(max_per_repo, bool) or not isinstance(max_per_repo, int) or max_per_repo < 1:
+        raise ValueError("max_per_repo must be a positive integer")
+    if not callable(key_fn) or not isinstance(seen_keys, set):
+        raise TypeError("key_fn must be callable and seen_keys must be a set")
+    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in rows:
+        repo = row.get("repo_name")
+        problem_id = row.get("problem_id")
+        if not isinstance(repo, str) or not repo or not isinstance(problem_id, str) or not problem_id:
+            raise ValueError("each code row requires repo_name and problem_id")
+        grouped[repo].append(row)
+    repo_order = sorted(
+        grouped,
+        key=lambda repo: hashlib.sha256(f"{seed}:{repo}".encode()).hexdigest(),
+    )
+    queues = {
+        repo: sorted(
+            grouped[repo],
+            key=lambda row: hashlib.sha256(
+                f"{seed}:{repo}:{row['problem_id']}".encode()
+            ).hexdigest(),
+        )
+        for repo in repo_order
+    }
+    positions = {repo: 0 for repo in repo_order}
+    accepted_per_repo = {repo: 0 for repo in repo_order}
+    selected: list[dict[str, Any]] = []
+    duplicates_skipped = 0
+    while len(selected) < count:
+        progressed = False
+        for repo in repo_order:
+            if accepted_per_repo[repo] >= max_per_repo:
+                continue
+            queue = queues[repo]
+            while positions[repo] < len(queue):
+                row = queue[positions[repo]]
+                positions[repo] += 1
+                key = key_fn(row)
+                if key in seen_keys:
+                    duplicates_skipped += 1
+                    continue
+                seen_keys.add(key)
+                selected.append(row)
+                accepted_per_repo[repo] += 1
+                progressed = True
+                break
+            if len(selected) == count:
+                break
+        if not progressed:
+            break
+    if len(selected) < count:
+        raise ValueError(
+            f"requested {count} unique examples but only {len(selected)} are available "
+            f"after duplicate removal and per-repository caps; duplicates skipped: {duplicates_skipped}"
+        )
+    return selected, duplicates_skipped
+
+
+def audit_task_pair_splits(
+    splits: Mapping[str, Sequence[Mapping[str, Any]]],
+) -> dict[str, Any]:
+    """Audit exact prompt/completion duplicates within and across data splits."""
+    hashes: dict[str, set[str]] = {}
+    within_duplicates: dict[str, int] = {}
+    for split, rows in splits.items():
+        current: set[str] = set()
+        duplicate_count = 0
+        for row in rows:
+            prompt, completion = row.get("prompt"), row.get("completion")
+            if not isinstance(prompt, str) or not isinstance(completion, str):
+                raise ValueError(f"{split} rows require prompt and completion text")
+            digest = hashlib.sha256((prompt + "\0" + completion).encode("utf-8")).hexdigest()
+            if digest in current:
+                duplicate_count += 1
+            current.add(digest)
+        hashes[split] = current
+        within_duplicates[split] = duplicate_count
+    cross_split: dict[str, int] = {}
+    names = list(hashes)
+    for index, left in enumerate(names):
+        for right in names[index + 1:]:
+            cross_split[f"{left}:{right}"] = len(hashes[left] & hashes[right])
+    return {
+        "within_split_duplicate_rows": within_duplicates,
+        "cross_split_exact_pair_overlaps": cross_split,
+        "total_within_split_duplicates": sum(within_duplicates.values()),
+        "total_cross_split_overlaps": sum(cross_split.values()),
+        "pair_definition": "sha256(prompt + NUL + completion)",
+    }
 
 
 def split_utf8_code(
@@ -248,16 +351,40 @@ def build_stage_a_code_dataset(
 
     curriculum_records: list[dict[str, Any]] = []
     split_report: dict[str, Any] = {}
+    seen_task_pairs: set[tuple[str, str]] = set()
+    duplicate_skips: dict[str, dict[str, int]] = {}
+    split_priority = ("test", "valid", "train")
     for language, language_rows in rows_by_language.items():
         repo_splits = split_repositories((row["repo_name"] for row in language_rows), language=language, seed=seed)
         split_report[language] = {}
-        for split, repositories in repo_splits.items():
-            available = [row for row in language_rows if row["repo_name"] in set(repositories)]
+        duplicate_skips[language] = {}
+        for split in split_priority:
+            repositories = repo_splits[split]
+            repository_set = set(repositories)
+            available = [row for row in language_rows if row["repo_name"] in repository_set]
             desired = train_per_language if split == "train" else holdout_per_language
-            selected = sample_repo_balanced(available, count=desired, max_per_repo=max_per_repo, seed=seed)
+
+            def task_pair_key(source_row: dict[str, Any]) -> tuple[str, str]:
+                prefix, suffix = split_utf8_code(
+                    source_row["code"], prefix_bytes=prefix_bytes,
+                    completion_bytes=completion_bytes,
+                )
+                prompt = (
+                    f"次の{language}コードの続きを出力せよ。既存コードの構文を保ち、"
+                    f"説明やMarkdownを付けず、コードだけを出力する。\n\n{prefix}"
+                )
+                return prompt, suffix
+
+            selected, skipped = sample_repo_balanced_unique(
+                available, count=desired, max_per_repo=max_per_repo, seed=seed,
+                key_fn=task_pair_key, seen_keys=seen_task_pairs,
+            )
+            duplicate_skips[language][split] = skipped
             split_report[language][split] = {
-                "selected_count": len(selected), "repository_count": len({row["repo_name"] for row in selected}),
+                "selected_count": len(selected),
+                "repository_count": len({row["repo_name"] for row in selected}),
                 "repositories": sorted({row["repo_name"] for row in selected}),
+                "duplicate_task_pairs_skipped": skipped,
             }
             for row in selected:
                 prefix, completion = split_utf8_code(
@@ -275,6 +402,14 @@ def build_stage_a_code_dataset(
                     split=split, task_family="code_next_token", difficulty_band="foundational",
                 ))
 
+    records_by_split = {
+        split: [row for row in curriculum_records if row["split"] == split]
+        for split in ("train", "valid", "test")
+    }
+    pair_integrity = audit_task_pair_splits(records_by_split)
+    if pair_integrity["total_within_split_duplicates"] or pair_integrity["total_cross_split_overlaps"]:
+        raise RuntimeError("Stage-A builder produced duplicate prompt/completion pairs; refusing to write dataset")
+
     output = Path(output_directory).expanduser().resolve()
     split_result = write_curriculum_splits(curriculum_records, output)
     counts = {split: sum(1 for row in curriculum_records if row["split"] == split)
@@ -289,6 +424,12 @@ def build_stage_a_code_dataset(
             split_report[language][split]["selected_count"] for split in ("train", "valid", "test")
         ) for language in LANGUAGE_EXTENSIONS},
         "splits": split_report, "counts": counts,
+        "deduplication": {
+            "policy": "exact prompt+completion pairs across all splits",
+            "precedence": ["test", "valid", "train"],
+            "duplicate_candidates_skipped": duplicate_skips,
+            "integrity_audit": pair_integrity,
+        },
         "parameters": {"seed": seed, "train_per_language": train_per_language,
                        "holdout_per_language": holdout_per_language, "max_per_repo": max_per_repo,
                        "min_code_bytes": min_code_bytes, "max_code_bytes": max_code_bytes,
@@ -302,5 +443,6 @@ def build_stage_a_code_dataset(
             "split_result": split_result, "manifest_path": str(manifest_path), "languages": split_report}
 
 
-__all__ = ["DATASET_NAME", "DATASET_URL", "LANGUAGE_EXTENSIONS", "build_stage_a_code_dataset",
-           "sample_repo_balanced", "select_stage_a_smoke_rows", "split_repositories", "split_utf8_code"]
+__all__ = ["DATASET_NAME", "DATASET_URL", "LANGUAGE_EXTENSIONS", "audit_task_pair_splits",
+           "build_stage_a_code_dataset", "sample_repo_balanced", "sample_repo_balanced_unique",
+           "select_stage_a_smoke_rows", "split_repositories", "split_utf8_code"]

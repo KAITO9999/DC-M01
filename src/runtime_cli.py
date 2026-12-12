@@ -42,6 +42,7 @@ from src.runtime_extensions import route_command as route_extension_command
 from src.self_improvement import SelfTuningConfig
 from src.self_reflection import (
     SelfReflectionController,
+    _format_number,
     resource_status,
     safe_calculate,
 )
@@ -571,7 +572,7 @@ def self_reflection_command(action: str, args: list[str]) -> None:
         candidate = args[1] if len(args) > 1 else ""
         resources = resource_status(memory_budget_bytes=65_536)
         expected_value = safe_calculate(expression)
-        expected = str(int(expected_value)) if isinstance(expected_value, float) and expected_value.is_integer() else str(expected_value)
+        expected = _format_number(expected_value)
         candidate_is_wrong = bool(candidate) and candidate.strip() != expected
         decision = controller.choose_reasoning(
             uncertainty=0.9 if not candidate or candidate_is_wrong else 0.1,

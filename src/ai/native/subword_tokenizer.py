@@ -21,6 +21,18 @@ from src.ai.native.model import (
 
 _BASE = ByteTokenizer().id_to_char
 _RESERVED = {"<pad>", "<eos>", "<sep>", "<unk>"}
+_NATIVE_CORE = None
+
+
+def _native_core():
+    global _NATIVE_CORE
+    if _NATIVE_CORE is None:
+        try:
+            from src.rust_core import RustControlCore
+            _NATIVE_CORE = RustControlCore()
+        except (ImportError, OSError):
+            return None
+    return _NATIVE_CORE
 
 
 def _texts(values: Iterable[str]) -> list[bytes]:
@@ -92,6 +104,13 @@ class ByteBPETokenizer:
             for index, piece in enumerate(self.manual_pieces)
         }
         self.merge_ranks = {pair: rank for rank, pair in enumerate(self.merges)}
+        piece_ids = {bytes([value]): value for value in range(256)}
+        self.native_merge_pairs: list[tuple[int, int]] = []
+        for rank, (left, right) in enumerate(self.merges):
+            if left not in piece_ids or right not in piece_ids:
+                raise ValueError("BPE merge order references an undefined piece")
+            self.native_merge_pairs.append((piece_ids[left], piece_ids[right]))
+            piece_ids[left + right] = 256 + rank
 
     @classmethod
     def train(
@@ -118,35 +137,56 @@ class ByteBPETokenizer:
         active_manual = active_manual[:max(0, vocab_size - SPECIAL_COUNT - 256 - 1)]
         merges: list[tuple[bytes, bytes]] = []
         known = {bytes([value]) for value in range(256)}
-        while SPECIAL_COUNT + 256 + len(merges) + len(active_manual) < vocab_size:
-            counts: Counter[tuple[bytes, bytes]] = Counter()
-            for sequence in sequences:
-                counts.update(pairwise(sequence))
-            eligible = [
-                (pair, count) for pair, count in counts.items()
-                if count >= min_frequency and len(pair[0]) + len(pair[1]) <= max_piece_bytes
-                and pair[0] + pair[1] not in known
-            ]
-            if not eligible:
-                break
-            pair, _ = min(eligible, key=lambda item: (-item[1], item[0][0], item[0][1]))
-            left, right = pair
-            merged = left + right
-            rebuilt = []
-            for sequence in sequences:
-                output: list[bytes] = []
-                index = 0
-                while index < len(sequence):
-                    if index + 1 < len(sequence) and sequence[index] == left and sequence[index + 1] == right:
-                        output.append(merged)
-                        index += 2
-                    else:
-                        output.append(sequence[index])
-                        index += 1
-                rebuilt.append(output)
-            sequences = rebuilt
-            merges.append(pair)
-            known.add(merged)
+        merge_budget = max(0, vocab_size - SPECIAL_COUNT - 256 - len(active_manual))
+        core = _native_core()
+        native_ids = None
+        if core is not None and core.bpe_available and 0 < merge_budget <= 65_536:
+            native_ids = core.bpe_train_merges(
+                raw_rows, max_merges=merge_budget,
+                min_frequency=min_frequency, max_piece_bytes=max_piece_bytes,
+            )
+        if native_ids is not None:
+            pieces = [bytes([value]) for value in range(256)]
+            for left_id, right_id in native_ids:
+                if left_id >= len(pieces) or right_id >= len(pieces):
+                    raise RuntimeError("native BPE trainer returned an invalid piece reference")
+                left, right = pieces[left_id], pieces[right_id]
+                merged = left + right
+                if merged in known or len(merged) > max_piece_bytes:
+                    raise RuntimeError("native BPE trainer violated merge invariants")
+                merges.append((left, right))
+                pieces.append(merged)
+                known.add(merged)
+        else:
+            while SPECIAL_COUNT + 256 + len(merges) + len(active_manual) < vocab_size:
+                counts: Counter[tuple[bytes, bytes]] = Counter()
+                for sequence in sequences:
+                    counts.update(pairwise(sequence))
+                eligible = [
+                    (pair, count) for pair, count in counts.items()
+                    if count >= min_frequency and len(pair[0]) + len(pair[1]) <= max_piece_bytes
+                    and pair[0] + pair[1] not in known
+                ]
+                if not eligible:
+                    break
+                pair, _ = min(eligible, key=lambda item: (-item[1], item[0][0], item[0][1]))
+                left, right = pair
+                merged = left + right
+                rebuilt = []
+                for sequence in sequences:
+                    output: list[bytes] = []
+                    index = 0
+                    while index < len(sequence):
+                        if index + 1 < len(sequence) and sequence[index] == left and sequence[index + 1] == right:
+                            output.append(merged)
+                            index += 2
+                        else:
+                            output.append(sequence[index])
+                            index += 1
+                    rebuilt.append(output)
+                sequences = rebuilt
+                merges.append(pair)
+                known.add(merged)
         if not merges and not active_manual:
             raise ValueError("BPE training found no mergeable byte pairs at the configured frequency")
         return cls(merges, active_manual)
@@ -184,6 +224,11 @@ class ByteBPETokenizer:
         return tokenizer
 
     def _encode_bpe_segment(self, data: bytes) -> list[int]:
+        core = _native_core()
+        if core is not None and core.bpe_available and len(self.native_merge_pairs) <= 65_536:
+            native_ids = core.bpe_encode_segment(data, self.native_merge_pairs)
+            if native_ids is not None:
+                return [SPECIAL_COUNT + token_id for token_id in native_ids]
         sequence = [bytes([value]) for value in data]
         while len(sequence) > 1:
             candidates = [

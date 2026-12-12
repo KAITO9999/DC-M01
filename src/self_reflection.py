@@ -1,64 +1,20 @@
 """Bounded self-reflection, arithmetic tool use, and explicit logical memory moves."""
 from __future__ import annotations
 
-import ast
-import math
 import os
 import time
 from pathlib import Path
 from typing import Any
 
+from src.foundations.compute.calculator import format_calculation_value, safe_calculate
 from src.foundations.evaluation.model_evaluator import evaluate_model_candidate
 from src.foundations.evaluation.tool_evaluator import verify_tool_result
 
-_ALLOWED_BINOPS = {
-    ast.Add: lambda a, b: a + b,
-    ast.Sub: lambda a, b: a - b,
-    ast.Mult: lambda a, b: a * b,
-    ast.Div: lambda a, b: a / b,
-    ast.FloorDiv: lambda a, b: a // b,
-    ast.Mod: lambda a, b: a % b,
-    ast.Pow: lambda a, b: a ** b,
-}
-_ALLOWED_UNARY = {ast.UAdd: lambda x: x, ast.USub: lambda x: -x}
 
-
-def safe_calculate(expression: str) -> int | float:
-    """Evaluate a small arithmetic expression without eval/exec or names/calls."""
-    if not isinstance(expression, str) or not expression.strip() or len(expression) > 160:
-        raise ValueError("expression must be a non-empty string of at most 160 characters")
-    try:
-        tree = ast.parse(expression, mode="eval")
-    except SyntaxError as exc:
-        raise ValueError("invalid arithmetic expression") from exc
-
-    def visit(node: ast.AST) -> int | float:
-        if isinstance(node, ast.Expression):
-            return visit(node.body)
-        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
-            value = node.value
-        elif isinstance(node, ast.BinOp) and type(node.op) in _ALLOWED_BINOPS:
-            left, right = visit(node.left), visit(node.right)
-            if isinstance(node.op, ast.Pow) and (abs(right) > 12 or abs(left) > 100_000):
-                raise ValueError("exponentiation exceeds the safe bound")
-            if isinstance(node.op, (ast.Div, ast.FloorDiv, ast.Mod)) and right == 0:
-                raise ValueError("division by zero")
-            value = _ALLOWED_BINOPS[type(node.op)](left, right)
-        elif isinstance(node, ast.UnaryOp) and type(node.op) in _ALLOWED_UNARY:
-            value = _ALLOWED_UNARY[type(node.op)](visit(node.operand))
-        else:
-            raise ValueError("only numeric constants and basic arithmetic operators are allowed")
-        if not isinstance(value, (int, float)) or not math.isfinite(float(value)) or abs(value) > 1_000_000_000:
-            raise ValueError("arithmetic result is outside the safe bound")
-        return value
-
-    return visit(tree)
-
-
-def _format_number(value: float) -> str:
-    if isinstance(value, float) and value.is_integer():
-        return str(int(value))
-    return str(value)
+def _format_number(value: Any) -> str:
+    if isinstance(value, float):
+        return str(int(value)) if value.is_integer() else format(value, ".15g")
+    return format_calculation_value(value)
 
 
 class SelfReflectionController:

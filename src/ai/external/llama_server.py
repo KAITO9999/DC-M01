@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import base64
 import json
-import os
 import re
 import shutil
 import socket
@@ -11,11 +10,14 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
+import uuid
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from src.ai.external.llama_snapshot_store import SnapshotBlobStore
 from src.foundations.integrity import sha256_file
+from src.foundations.compute.llama_hexagon_runtime import QualcommHexagonRuntime
 
 _GPU_DEVICE_PATTERN = re.compile(
     r"adreno|mali|radeon|geforce|nvidia|intel.*(?:gpu|graphics)|apple.*(?:gpu|metal)|vulkan.*gpu|\bgpu\b",
@@ -29,13 +31,25 @@ _SOFTWARE_DEVICE_PATTERN = re.compile(
 
 def resolve_llama_backend(
     requested: str, device_listing: str, *, gpu_allowed: bool = True,
+    npu_allowed: bool = True,
 ) -> dict[str, Any]:
     """Resolve llama.cpp layer offload from reported physical devices, never model choice."""
     requested = str(requested).upper()
     if requested not in {"AUTO", "CPU", "GPU", "NPU"}:
         raise ValueError("backend must be AUTO, CPU, GPU, or NPU")
     if requested == "NPU":
-        raise RuntimeError("NPU executor is not integrated for llama.cpp; refusing an NPU label")
+        if not npu_allowed:
+            raise RuntimeError("NPU execution is blocked by compute.npu.execute feature freeze")
+        npu_devices = QualcommHexagonRuntime.htp_device_ids(device_listing)
+        if not npu_devices:
+            raise RuntimeError("no compatible hardware NPU HTP device was reported by the native llama.cpp runtime")
+        return {
+            "backend_requested": requested,
+            "backend_actual": "NPU",
+            "device_ids": npu_devices,
+            "devices": [{"id": device_id, "description": "Qualcomm Hexagon HTP"} for device_id in npu_devices],
+            "reason": "explicit_hexagon_htp_device_detected",
+        }
 
     devices: list[dict[str, str]] = []
     in_device_list = False
@@ -153,29 +167,41 @@ class LlamaServerRunner:
         self.startup_timeout = max(5.0, min(float(startup_timeout), 90.0))
         if not self.model_path.is_file():
             raise FileNotFoundError(f"GGUF model not found: {self.model_path}")
-        self.executable = shutil.which("llama-server")
-        if not self.executable:
-            raise FileNotFoundError("llama-server executable was not found")
-        self.model_sha256 = sha256_file(self.model_path)
-        self.runtime_version = self._read_version()
         requested_backend = str(backend).upper()
         from src.foundations.runtime.feature_freeze import FeatureFreezeController
-        gpu_allowed = not FeatureFreezeController().is_frozen("compute.gpu.execute")
+        freeze_policy = FeatureFreezeController()
+        gpu_allowed = not freeze_policy.is_frozen("compute.gpu.execute")
+        npu_allowed = not freeze_policy.is_frozen("compute.npu.execute")
+        self.hexagon_runtime: QualcommHexagonRuntime | None = None
+        self.process_environment: dict[str, str] | None = None
         device_listing = ""
-        if gpu_allowed and requested_backend in {"AUTO", "GPU"}:
-            try:
-                listed = subprocess.run(
-                    [self.executable, "--list-devices"], capture_output=True,
-                    text=True, timeout=15, check=False, shell=False,
-                )
-                device_listing = (listed.stdout or "") + "\n" + (listed.stderr or "")
-                if listed.returncode != 0:
+        if requested_backend == "NPU":
+            if not npu_allowed:
+                resolve_llama_backend(requested_backend, "", npu_allowed=False)
+            self.hexagon_runtime = QualcommHexagonRuntime.discover()
+            self.executable = str(self.hexagon_runtime.server_executable)
+            self.process_environment = self.hexagon_runtime.environment()
+            device_listing = self.hexagon_runtime.list_devices()
+        else:
+            self.executable = shutil.which("llama-server")
+            if not self.executable:
+                raise FileNotFoundError("llama-server executable was not found")
+            if gpu_allowed and requested_backend in {"AUTO", "GPU"}:
+                try:
+                    listed = subprocess.run(
+                        [self.executable, "--list-devices"], capture_output=True,
+                        text=True, timeout=15, check=False, shell=False,
+                    )
+                    device_listing = (listed.stdout or "") + "\n" + (listed.stderr or "")
+                    if listed.returncode != 0:
+                        device_listing = ""
+                except (OSError, subprocess.TimeoutExpired):
                     device_listing = ""
-            except (OSError, subprocess.TimeoutExpired):
-                device_listing = ""
+        self.model_sha256 = sha256_file(self.model_path)
         self.backend_selection = resolve_llama_backend(
-            requested_backend, device_listing, gpu_allowed=gpu_allowed,
+            requested_backend, device_listing, gpu_allowed=gpu_allowed, npu_allowed=npu_allowed,
         )
+        self.runtime_version = self._read_version()
         self.backend_requested = self.backend_selection["backend_requested"]
         self.backend_actual = self.backend_selection["backend_actual"]
         self.state_dir.mkdir(parents=True, exist_ok=True)
@@ -208,13 +234,13 @@ class LlamaServerRunner:
                 "--parallel", str(parallel_slots),
                 "--slot-save-path", str(self.state_dir),
                 "--threads", str(self.threads),
-                "-ngl", "all" if getattr(self, "backend_actual", "CPU") == "GPU" else "0", "--no-webui",
+                "-ngl", "all" if getattr(self, "backend_actual", "CPU") in {"GPU", "NPU"} else "0", "--no-webui",
                 "--load-mode", self.load_mode,
                 "--reasoning", self.reasoning_mode,
             ]
             backend_selection = getattr(self, "backend_selection", {"device_ids": []})
             device_ids = backend_selection.get("device_ids", [])
-            if getattr(self, "backend_actual", "CPU") == "GPU" and device_ids:
+            if getattr(self, "backend_actual", "CPU") in {"GPU", "NPU"} and device_ids:
                 command.extend(["--device", ",".join(device_ids)])
             if parallel_slots > 1:
                 command.extend(["--kv-unified-per-slot", str(self.context_size)])
@@ -238,6 +264,7 @@ class LlamaServerRunner:
                 stdout=self._log,
                 stderr=subprocess.STDOUT,
                 close_fds=True,
+                env=getattr(self, "process_environment", None),
             )
             self._wait_ready()
         except BaseException:
@@ -282,7 +309,8 @@ class LlamaServerRunner:
 
     def _read_version(self) -> str:
         result = subprocess.run(
-            [self.executable, "--version"], capture_output=True, text=True, timeout=10, check=False
+            [self.executable, "--version"], capture_output=True, text=True,
+            timeout=10, check=False, env=getattr(self, "process_environment", None),
         )
         return (result.stdout or result.stderr).strip().splitlines()[0][:300] if result.returncode == 0 else "unknown"
 
@@ -559,46 +587,74 @@ class LlamaServerRunner:
             raise ValueError("snapshot path escaped state directory")
         return state_path, state_path.with_suffix(state_path.suffix + ".json")
 
-    def save_state(self, name: str, *, slot_id: int = 0) -> dict[str, Any]:
-        slot_id = self._bounded_int(slot_id, "slot_id", 0, 1024)
-        state_path, metadata_path = self._snapshot_paths(name)
-        result = self._request(
-            f"/slots/{slot_id}?action=save", {"filename": state_path.name}, method="POST"
-        )
-        if not isinstance(result, dict) or not result.get("n_written"):
-            raise RuntimeError("llama-server did not confirm a non-empty slot state save")
-        if not state_path.is_file() or state_path.stat().st_size <= 0:
-            raise RuntimeError("llama-server reported a slot save but the snapshot file is missing or empty")
-        snapshot_size = state_path.stat().st_size
-        reported_size = result.get("n_written")
-        if isinstance(reported_size, int) and not isinstance(reported_size, bool) and reported_size != snapshot_size:
-            raise RuntimeError("llama-server slot save byte count does not match the snapshot file")
-        metadata = {
-            "schema_version": 2,
-            "filename": state_path.name,
-            "model_path": str(self.model_path),
+    def _snapshot_compatibility(self, slot_id: int) -> dict[str, Any]:
+        return {
             "model_sha256": self.model_sha256,
             "mmproj_sha256": getattr(self, "mmproj_sha256", None),
             "runtime_version": self.runtime_version,
             "context_size": self.context_size,
             "slot_id": slot_id,
-            "token_count": result.get("n_saved"),
-            "byte_count": snapshot_size,
-            "snapshot_file_size": snapshot_size,
-            "snapshot_sha256": sha256_file(state_path),
-            "created_at_unix": time.time(),
-            "state_kind": "llama.cpp opaque slot prompt/KV cache state",
         }
-        temporary = metadata_path.with_suffix(metadata_path.suffix + ".tmp")
-        with temporary.open("w", encoding="utf-8") as stream:
-            stream.write(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        temporary.replace(metadata_path)
-        return metadata
 
-    def restore_state(self, name: str, *, slot_id: int = 0) -> dict[str, Any]:
+    def save_state(
+        self, name: str, *, slot_id: int = 0,
+        context_fingerprint: str | None = None, session_id: str | None = None,
+    ) -> dict[str, Any]:
         slot_id = self._bounded_int(slot_id, "slot_id", 0, 1024)
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        raw_name = f"dcm-save-{uuid.uuid4().hex}.bin"
+        raw_path = self.state_dir / raw_name
+        try:
+            result = self._request(
+                f"/slots/{slot_id}?action=save", {"filename": raw_name}, method="POST"
+            )
+            if not isinstance(result, dict) or not result.get("n_written"):
+                raise RuntimeError("llama-server did not confirm a non-empty slot state save")
+            if not raw_path.is_file() or raw_path.stat().st_size <= 0:
+                raise RuntimeError("llama-server reported a slot save but the snapshot file is missing or empty")
+            snapshot_size = raw_path.stat().st_size
+            reported_size = result.get("n_written")
+            if (isinstance(reported_size, int) and not isinstance(reported_size, bool)
+                    and reported_size != snapshot_size):
+                raise RuntimeError("llama-server slot save byte count does not match the snapshot file")
+            return SnapshotBlobStore(self.state_dir).save(
+                name=name, raw_path=raw_path,
+                compatibility=self._snapshot_compatibility(slot_id),
+                context_fingerprint=context_fingerprint, session_id=session_id,
+                token_count=result.get("n_saved"),
+            )
+        finally:
+            raw_path.unlink(missing_ok=True)
+
+    def restore_state(
+        self, name: str, *, slot_id: int = 0,
+        context_fingerprint: str | None = None,
+    ) -> dict[str, Any]:
+        slot_id = self._bounded_int(slot_id, "slot_id", 0, 1024)
+        store = SnapshotBlobStore(self.state_dir)
+        if store.has_snapshot(name):
+            materialized_name = f"dcm-restore-{uuid.uuid4().hex}.bin"
+            materialized_path = self.state_dir / materialized_name
+            try:
+                metadata = store.materialize(
+                    name=name, output_path=materialized_path,
+                    compatibility=self._snapshot_compatibility(slot_id),
+                    context_fingerprint=context_fingerprint,
+                )
+                result = self._request(
+                    f"/slots/{slot_id}?action=restore",
+                    {"filename": materialized_name}, method="POST",
+                )
+                if not isinstance(result, dict) or not result.get("n_restored"):
+                    raise RuntimeError("llama-server did not confirm slot state restoration")
+                return {
+                    "metadata": metadata, "restore": result,
+                    "integrity_verified": True, "context_verified": True,
+                }
+            finally:
+                materialized_path.unlink(missing_ok=True)
+
+        # Backward-compatible restore for pre-schema-v3 raw snapshots.
         state_path, metadata_path = self._snapshot_paths(name)
         if not state_path.is_file() or not metadata_path.is_file():
             raise FileNotFoundError("snapshot or its compatibility metadata is missing")
@@ -608,13 +664,7 @@ class LlamaServerRunner:
             raise ValueError("snapshot compatibility metadata is malformed or unreadable") from exc
         if not isinstance(metadata, dict) or metadata.get("schema_version") not in {1, 2}:
             raise ValueError("snapshot compatibility metadata has an unsupported schema")
-        expected = {
-            "model_sha256": self.model_sha256,
-            "mmproj_sha256": getattr(self, "mmproj_sha256", None),
-            "runtime_version": self.runtime_version,
-            "context_size": self.context_size,
-            "slot_id": slot_id,
-        }
+        expected = self._snapshot_compatibility(slot_id)
         mismatches = [key for key, value in expected.items() if metadata.get(key) != value]
         if mismatches:
             raise ValueError(f"snapshot is incompatible with current runtime: {', '.join(mismatches)}")
@@ -622,17 +672,11 @@ class LlamaServerRunner:
         if metadata["schema_version"] == 2:
             expected_size = metadata.get("snapshot_file_size")
             expected_hash = metadata.get("snapshot_sha256")
-            if (
-                isinstance(expected_size, bool)
-                or not isinstance(expected_size, int)
-                or expected_size <= 0
-                or not isinstance(expected_hash, str)
-                or not re.fullmatch(r"[0-9a-f]{64}", expected_hash)
-            ):
+            if (isinstance(expected_size, bool) or not isinstance(expected_size, int)
+                    or expected_size <= 0 or not isinstance(expected_hash, str)
+                    or not re.fullmatch(r"[0-9a-f]{64}", expected_hash)):
                 raise ValueError("snapshot integrity metadata is malformed")
-            actual_size = state_path.stat().st_size
-            actual_hash = sha256_file(state_path)
-            if actual_size != expected_size or actual_hash != expected_hash:
+            if state_path.stat().st_size != expected_size or sha256_file(state_path) != expected_hash:
                 raise ValueError("snapshot integrity check failed")
             integrity_verified = True
         result = self._request(
@@ -640,7 +684,20 @@ class LlamaServerRunner:
         )
         if not isinstance(result, dict) or not result.get("n_restored"):
             raise RuntimeError("llama-server did not confirm slot state restoration")
-        return {"metadata": metadata, "restore": result, "integrity_verified": integrity_verified}
+        return {
+            "metadata": metadata, "restore": result,
+            "integrity_verified": integrity_verified, "context_verified": False,
+        }
+
+    def find_state(
+        self, *, context_fingerprint: str, slot_id: int = 0,
+        session_id: str | None = None,
+    ) -> dict[str, Any] | None:
+        slot_id = self._bounded_int(slot_id, "slot_id", 0, 1024)
+        return SnapshotBlobStore(self.state_dir).find(
+            compatibility=self._snapshot_compatibility(slot_id),
+            context_fingerprint=context_fingerprint, session_id=session_id,
+        )
 
     def erase_slot(self, slot_id: int = 0) -> dict[str, Any]:
         slot_id = self._bounded_int(slot_id, "slot_id", 0, 1024)
@@ -650,8 +707,8 @@ class LlamaServerRunner:
         return result
 
     def delete_state(self, name: str) -> dict[str, Any]:
+        removed = SnapshotBlobStore(self.state_dir).delete(name)["deleted"]
         state_path, metadata_path = self._snapshot_paths(name)
-        removed = []
         for path in (state_path, metadata_path):
             if path.exists():
                 path.unlink()

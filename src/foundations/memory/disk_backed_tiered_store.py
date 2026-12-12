@@ -12,6 +12,7 @@ from typing import Any
 
 from src.foundations.memory.tiered_store import (
     MemoryEntry,
+    MemoryPayloadUnavailable,
     MemoryTier,
     TieredCognitiveMemory,
 )
@@ -81,6 +82,7 @@ class DiskBackedTieredCognitiveMemory(TieredCognitiveMemory):
         self._atomic_write(path, self._encode_payload(entry.value))
         entry.cold_ref = str(path.relative_to(self.root))
         entry.value = None
+        entry.payload_resident = False
 
     def _read_cold(self, entry: MemoryEntry) -> Any:
         path = self._cold_file(entry)
@@ -119,6 +121,8 @@ class DiskBackedTieredCognitiveMemory(TieredCognitiveMemory):
                 last_access=float(row.get("last_access", time())),
                 access_count=int(row.get("access_count", 0)),
                 verified=bool(row.get("verified", False)),
+                payload_available=bool(row.get("payload_available", True)),
+                payload_resident=False,
                 cold_ref=cold_ref,
             )
             self._entries[entry.key] = entry
@@ -131,6 +135,7 @@ class DiskBackedTieredCognitiveMemory(TieredCognitiveMemory):
                 "last_access": entry.last_access,
                 "access_count": entry.access_count,
                 "verified": entry.verified,
+                "payload_available": entry.payload_available,
                 "cold_ref": entry.cold_ref,
             }
             for entry in sorted(self._entries.values(), key=lambda item: item.key)
@@ -151,6 +156,23 @@ class DiskBackedTieredCognitiveMemory(TieredCognitiveMemory):
                 entry.last_access = time()  # durable ordering must survive monotonic-clock resets
                 self._write_cold(entry)
         self._persist_manifest()
+
+    def mark_payload_stale(self, key: str) -> None:
+        with self._lock:
+            super().mark_payload_stale(key)
+            self._persist_manifest()
+
+    def mark_payload_current(self, key: str) -> None:
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is None:
+                raise KeyError(key)
+            if entry.tier is MemoryTier.COLD and entry.cold_ref:
+                entry.payload_available = True
+                entry.payload_resident = False
+                self._persist_manifest()
+                return
+        super().mark_payload_current(key)
 
     def put(self, key: str, value: Any, *, tier: MemoryTier = MemoryTier.HOT,
             verified: bool = False) -> MemoryEntry:
@@ -177,12 +199,16 @@ class DiskBackedTieredCognitiveMemory(TieredCognitiveMemory):
                 return None
             if entry.tier is not MemoryTier.COLD:
                 return super().get(key, promote=promote)
+            if not entry.payload_available:
+                raise MemoryPayloadUnavailable(f"payload_not_current:{key}")
             value = self._read_cold(entry)
             entry.last_access = time()
             entry.access_count += 1
             if promote:
                 old_ref = entry.cold_ref
                 entry.value = value
+                entry.payload_available = True
+                entry.payload_resident = True
                 entry.cold_ref = None
                 entry.tier = MemoryTier.HOT
                 if old_ref:
@@ -208,6 +234,8 @@ class DiskBackedTieredCognitiveMemory(TieredCognitiveMemory):
                 value = self._read_cold(entry)
                 old_ref = entry.cold_ref
                 entry.value = value
+                entry.payload_available = True
+                entry.payload_resident = True
                 entry.cold_ref = None
                 if old_ref:
                     self._cold_file(MemoryEntry(key, None, MemoryTier.COLD, cold_ref=old_ref)).unlink(missing_ok=True)
@@ -251,6 +279,8 @@ class DiskBackedTieredCognitiveMemory(TieredCognitiveMemory):
             )[:max_scan]
             matches = []
             for entry in cold:
+                if not entry.payload_available:
+                    continue
                 value = self._read_cold(entry)
                 text = json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False)
                 score = float(scorer(text, query))

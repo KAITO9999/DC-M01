@@ -17,6 +17,7 @@ BACKEND_CODES = {"CPU": 1, "GPU": 2, "NPU": 3}
 CODE_BACKENDS = {value: key for key, value in BACKEND_CODES.items()}
 TASK_CAPABILITIES = {
     "model_inference": {"CPU", "GPU"},
+    "compiled_tensor_graph": {"CPU", "GPU", "NPU"},
     "state_observation": {"CPU"},
     "snapshot_sampling": {"CPU"},
     "arithmetic_tool": {"CPU"},
@@ -54,35 +55,92 @@ def make_route_profile_id(model_fingerprint: str, task_family: str, *, input_tok
     return f"{model_fingerprint}:in{input_bucket}:out{max_new_tokens}:batch{batch_size}"
 
 class BackendCapabilityRegistry:
-    """Capabilities are declared separately from physical device detection."""
+    """Capabilities are declared separately from physical device detection.
+
+    The legacy GRU model-inference route and LiteRT compiled-graph route are
+    separate task families. LiteRT NPU readiness never promotes NPU to a
+    general TinyCharGRU/Qwen model-inference backend.
+    """
+
     def describe(self, status: Mapping[str, str] | None = None) -> list[dict[str, Any]]:
         status = dict(status or {})
         cpu_detected = status.get("Termux_CPU", "OK") == "OK"
         gpu_detected = status.get("Vulkan_GPU", "404_error") == "OK"
-        # No integrated NPU executor exists yet: OpenCL device presence is not enough.
-        cpu_tasks = sorted(task for task, backends in TASK_CAPABILITIES.items() if "CPU" in backends)
-        gpu_tasks = sorted(task for task, backends in TASK_CAPABILITIES.items() if "GPU" in backends)
+        litert_cpu_ready = status.get("LiteRT_CPU") == "OK"
+        litert_gpu_ready = status.get("LiteRT_GPU") == "OK"
+        litert_npu_ready = status.get("LiteRT_NPU") == "OK"
+
+        cpu_tasks = sorted(
+            task for task, backends in TASK_CAPABILITIES.items()
+            if "CPU" in backends and (
+                (task == "compiled_tensor_graph" and litert_cpu_ready)
+                or (task != "compiled_tensor_graph" and cpu_detected)
+            )
+        )
+        gpu_tasks = sorted(
+            task for task, backends in TASK_CAPABILITIES.items()
+            if "GPU" in backends and (
+                (task == "model_inference" and gpu_detected)
+                or (task == "compiled_tensor_graph" and litert_gpu_ready)
+            )
+        )
+        npu_tasks = ["compiled_tensor_graph"] if litert_npu_ready else []
+        cpu_available = cpu_detected or litert_cpu_ready
+        gpu_available = bool(gpu_tasks)
+        npu_available = bool(npu_tasks)
         return [
-            {"backend": "CPU", "code": BACKEND_CODES["CPU"], "available": cpu_detected,
-             "supports": cpu_tasks if cpu_detected else [],
-             "executor": "pytorch_cpu_gru", "reason": "ready" if cpu_detected else "cpu_runtime_unavailable",
-             "speed_evidence": "must_be_measured_per_task"},
-            {"backend": "GPU", "code": BACKEND_CODES["GPU"], "available": gpu_detected,
-             "supports": gpu_tasks if gpu_detected else [], "executor": "native_vulkan_gru",
-             "reason": "ready_after_vulkan_compute_probe" if gpu_detected else "vulkan_compute_probe_not_ok",
-             "speed_evidence": "must_be_measured_per_task"},
-            {"backend": "NPU", "code": BACKEND_CODES["NPU"], "available": False,
-             "supports": [], "executor": None,
-             "reason": "executor_not_integrated (device detection alone is insufficient)",
-             "detected_status": status.get("NPU_Runtime", "not_integrated"),
-             "speed_evidence": "unmeasured"},
+            {
+                "backend": "CPU",
+                "code": BACKEND_CODES["CPU"],
+                "available": cpu_available,
+                "supports": cpu_tasks if cpu_available else [],
+                "executor": "pytorch_cpu_gru" if cpu_detected else "litert_cpu_sidecar" if litert_cpu_ready else None,
+                "executor_by_task": {
+                    **({"model_inference": "pytorch_cpu_gru", "state_observation": "python_cpu",
+                        "snapshot_sampling": "python_cpu", "arithmetic_tool": "python_cpu"}
+                       if cpu_detected else {}),
+                    **({"compiled_tensor_graph": "litert_cpu_sidecar"} if litert_cpu_ready else {}),
+                },
+                "reason": "ready" if cpu_available else "cpu_runtime_unavailable",
+                "speed_evidence": "must_be_measured_per_task",
+            },
+            {
+                "backend": "GPU",
+                "code": BACKEND_CODES["GPU"],
+                "available": gpu_available,
+                "supports": gpu_tasks,
+                "executor": "native_vulkan_gru" if gpu_detected else "litert_gpu_sidecar",
+                "executor_by_task": {
+                    **({"model_inference": "native_vulkan_gru"} if gpu_detected else {}),
+                    **({"compiled_tensor_graph": "litert_gpu_sidecar"} if litert_gpu_ready else {}),
+                },
+                "reason": "ready_after_workload_specific_probe" if gpu_available else "no_verified_gpu_executor",
+                "speed_evidence": "must_be_measured_per_task",
+            },
+            {
+                "backend": "NPU",
+                "code": BACKEND_CODES["NPU"],
+                "available": npu_available,
+                "supports": npu_tasks,
+                "executor": "litert_npu_sidecar" if npu_available else None,
+                "executor_by_task": {"compiled_tensor_graph": "litert_npu_sidecar"} if npu_available else {},
+                "reason": (
+                    "litert_npu_runtime_enumerated; workload execution and parity still required"
+                    if npu_available
+                    else "executor_not_integrated_for_this_task (legacy NPU_Runtime is not sufficient)"
+                ),
+                "detected_status": status.get("NPU_Runtime", "not_integrated"),
+                "litert_status": status.get("LiteRT_NPU", "not_ready"),
+                "speed_evidence": "unmeasured",
+            },
         ]
 
     def available_backends(self, task_family: str, status: Mapping[str, str] | None = None) -> list[str]:
         if task_family not in TASK_CAPABILITIES:
             raise KeyError(f"unknown task family: {task_family}")
         supports = TASK_CAPABILITIES[task_family]
-        return [row["backend"] for row in self.describe(status) if row["backend"] in supports and row["available"]]
+        return [row["backend"] for row in self.describe(status)
+                if row["backend"] in supports and row["available"] and task_family in row["supports"]]
 
 
 class BackendRewardRouter:

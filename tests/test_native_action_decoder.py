@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from src.ai.native.action_decoder import PROTOCOL_SAMPLE, NativeActionDecoder
-from src.ai.native.model import ByteTokenizer, CharTokenizer
+from src.ai.native.model import ByteTokenizer, CharTokenizer, HybridByteTokenizer, SPECIAL_COUNT
 from src.foundations.execution.trace_store import VerifiedToolTraceStore
 
 
@@ -58,6 +58,28 @@ class NativeActionDecoderTests(unittest.TestCase):
             self.assertTrue(result["protocol_supported"])
             self.assertTrue(result["prompt_supported"])
             self.assertFalse(result["execution_performed"])
+            self.assertEqual(model.calls, 0)
+            self.assertFalse(trace_path.exists())
+
+    def test_hybrid_byte_tokenizer_preserves_source_tokens_and_covers_japanese_prompt(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source = CharTokenizer.from_texts([PROTOCOL_SAMPLE + "日本語の状態確認"])
+            tokenizer = HybridByteTokenizer(
+                retained_tokens=source.id_to_char[SPECIAL_COUNT:]
+            )
+            for token in source.id_to_char[:SPECIAL_COUNT]:
+                self.assertIn(token, tokenizer.char_to_id)
+            for token in source.id_to_char[SPECIAL_COUNT:]:
+                self.assertEqual(tokenizer.decode(tokenizer.encode(token)), token)
+            model = FakeModel(json.dumps(self._proposal()))
+            trace_path = Path(temp) / "traces.jsonl"
+            decoder = NativeActionDecoder(
+                model, tokenizer, VerifiedToolTraceStore(trace_path)
+            )
+            result = decoder.diagnose("日本語の依頼を確認してください")
+            self.assertEqual(result["status"], "ready")
+            self.assertTrue(result["protocol_supported"])
+            self.assertTrue(result["prompt_supported"])
             self.assertEqual(model.calls, 0)
             self.assertFalse(trace_path.exists())
 

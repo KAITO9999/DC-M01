@@ -144,5 +144,46 @@ class ReinforceFineTuneTests(unittest.TestCase):
         self.assertTrue(any(not torch.equal(before[name], after[name]) for name in before))
 
 
+    def test_verified_attainment_progress_and_regression_apply_to_non_exact_rollouts(self):
+        advantages = compute_reward_advantages(
+            [-0.1, -0.1], [False, False], -0.1,
+            attainment_adjustments=[0.05, -0.05],
+        )
+        self.assertAlmostEqual(float(advantages[0]), 0.05)
+        self.assertAlmostEqual(float(advantages[1]), -0.05)
+
+    def test_terminal_attainment_reward_is_not_lost_to_string_exact_match(self):
+        from src.reward_control import RewardCurveController
+
+        with tempfile.TemporaryDirectory() as tmp:
+            controller = RewardCurveController(Path(tmp) / "curve.json", dataset_fingerprint="dataset")
+            completed = controller.observe_attainment(
+                1.0, key="task", observation_id="complete", evaluator_id="host-eval"
+            )
+            advantages = compute_reward_advantages(
+                [-0.1], [False], -0.1,
+                attainment_adjustments=[completed["net_reward_adjustment"]],
+            )
+            self.assertAlmostEqual(float(advantages[0]), 0.05)
+
+    def test_attainment_adjustments_reject_non_finite_out_of_range_and_double_counting(self):
+        with self.assertRaises(ValueError):
+            compute_reward_advantages([-0.1], [False], 0.0, attainment_adjustments=[float("nan")])
+        with self.assertRaises(ValueError):
+            compute_reward_advantages([-0.1], [False], 0.0, attainment_adjustments=[-0.6])
+        with self.assertRaises(ValueError):
+            compute_reward_advantages([-0.1], [False], 0.0, progress_rewards=[0.01],
+                                      attainment_adjustments=[-0.01])
+
+    def test_reinforce_step_accepts_signed_attainment_adjustments(self):
+        optimizer = torch.optim.AdamW(self.model.parameters(), lr=1e-4)
+        result = reinforce_step(
+            self.model, optimizer, self.rows, self.tokenizer,
+            attainment_adjustments=[-0.03, 0.02], max_new_tokens=2,
+            freeze_policy=self.policy,
+        )
+        self.assertTrue(math.isfinite(result["mean_attainment_adjustment"]))
+        self.assertGreaterEqual(result["mean_attainment_penalty"], 0.0)
+
 if __name__ == "__main__":
     unittest.main()

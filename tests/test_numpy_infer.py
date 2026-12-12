@@ -76,13 +76,61 @@ class NumpyInferTests(unittest.TestCase):
             with self.assertRaises(NumpyExportError):
                 export_checkpoint(checkpoint)
 
+    def test_numpy_generation_stops_on_long_exact_cycle(self):
+        with tempfile.TemporaryDirectory() as raw:
+            checkpoint = make_checkpoint(Path(raw))
+            data = torch.load(checkpoint, weights_only=False)
+            state = data["model_state_dict"]
+            state["output.weight"].zero_()
+            state["output.bias"].fill_(-1.0)
+            repeated_id = VOCAB.index("a") if "a" in VOCAB else VOCAB.index("答")
+            state["output.bias"][repeated_id] = 1.0
+            torch.save(data, checkpoint)
+            export = export_checkpoint(checkpoint)
+            candidate = NumpyTinyCharGRU.load(export, checkpoint_path=checkpoint)
+
+            output = candidate.generate("prompt", max_new_tokens=300)
+
+            self.assertEqual(output, VOCAB[repeated_id] * 256)
+            self.assertEqual(
+                candidate.last_generation_stop_reason["reason"],
+                "pathological_exact_token_cycle",
+            )
+            self.assertFalse(candidate.last_generation_stop_reason["logit_penalty_applied"])
+
+    def test_numpy_cycle_guard_preserves_repeated_multiline_output(self):
+        with tempfile.TemporaryDirectory() as raw:
+            directory = Path(raw)
+            vocab = VOCAB + ["\n"]
+            settings = {"vocab_size": len(vocab), "embedding_dim": 8, "hidden_dim": 16}
+            model = TinyCharGRU(**settings)
+            state = model.state_dict()
+            state["output.weight"].zero_()
+            state["output.bias"].fill_(-1.0)
+            newline_id = vocab.index("\n")
+            state["output.bias"][newline_id] = 1.0
+            model.load_state_dict(state)
+            checkpoint = directory / "multiline.pt"
+            torch.save({
+                "model_config": settings,
+                "model_state_dict": model.state_dict(),
+                "tokenizer_vocab": vocab,
+            }, checkpoint)
+            export = export_checkpoint(checkpoint)
+            candidate = NumpyTinyCharGRU.load(export, checkpoint_path=checkpoint)
+
+            output = candidate.generate("prompt", max_new_tokens=300)
+
+            self.assertEqual(output, "\n" * 300)
+            self.assertIsNone(candidate.last_generation_stop_reason)
+
     def test_module_does_not_import_torch(self):
         code = (
             "import sys; import src.ai.native.numpy_infer as m; "
             "assert 'torch' not in sys.modules, 'torch was imported'"
         )
         result = subprocess.run(
-            [sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True
+            [sys.executable, "-c", code], check=False, cwd=ROOT, capture_output=True, text=True
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 

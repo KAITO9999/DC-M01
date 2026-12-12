@@ -91,5 +91,73 @@ class ComputePlacementTests(unittest.TestCase):
         self.assertEqual(result["decision"]["selected_backend"], "CPU")
 
 
+    def test_litert_npu_tensor_graph_is_selected_only_after_verified_measurements(self):
+        with tempfile.TemporaryDirectory() as temp:
+            workload = WorkloadDescriptor(
+                operation="compiled_tensor_graph",
+                task_family="compiled_tensor_graph",
+                operation_type="matrix",
+                operation_count=128,
+                estimated_flops=4096,
+                input_bytes=4096,
+                output_bytes=2048,
+                temporary_bytes=1024,
+                parallelism=4,
+                dtype="fp32",
+                shape=(1, 1024),
+                layout="contiguous",
+                subgraph_id="masked_diffusion.decode.block0",
+            )
+            ledger = WorkloadPerformanceLedger(Path(temp) / "tensor-graph-ledger.json")
+            for _ in range(3):
+                ledger.observe(workload, ExecutionMeasurement(
+                    backend="CPU", completed=True, output_equivalent=True,
+                    end_to_end_ms=12.0, compute_ms=11.0, transfer_ms=0.0, sync_ms=0.0,
+                    cpu_time_ms=11.0, peak_host_memory_bytes=4096,
+                    peak_device_memory_bytes=0, bytes_transferred=0,
+                    energy_mj=12.0, cpu_utilization_pct=90.0,
+                ))
+                ledger.observe(workload, ExecutionMeasurement(
+                    backend="NPU", completed=True, output_equivalent=True,
+                    end_to_end_ms=3.0, compute_ms=2.0, transfer_ms=0.5, sync_ms=0.5,
+                    cpu_time_ms=1.0, peak_host_memory_bytes=4096,
+                    peak_device_memory_bytes=2048, bytes_transferred=4096,
+                    energy_mj=4.0, cpu_utilization_pct=20.0,
+                ))
+
+            class UnfrozenPolicy:
+                @staticmethod
+                def is_frozen(_feature):
+                    return False
+
+            scheduler = WorkloadAwareScheduler(
+                ledger,
+                BackendCapabilityRegistry(),
+                freeze_policy=UnfrozenPolicy(),
+            )
+            result = scheduler.dispatch(
+                workload,
+                {
+                    "CPU": lambda: {"next_state": [1.0, 2.0]},
+                    "NPU": lambda: {"next_state": [1.0, 2.0]},
+                },
+                backend_status={
+                    "Termux_CPU": "OK",
+                    "Vulkan_GPU": "404_error",
+                    "NPU_Runtime": "NOT_INTEGRATED",
+                    "LiteRT_CPU": "OK",
+                    "LiteRT_NPU": "OK",
+                },
+                output_equivalent={
+                    "NPU": lambda output: output == {"next_state": [1.0, 2.0]},
+                },
+            )
+
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["decision"]["selected_backend"], "NPU")
+        self.assertEqual(result["decision"]["selection_source"], "evidence_policy")
+        self.assertEqual(result["output"], {"next_state": [1.0, 2.0]})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -79,6 +79,31 @@ class MemoryLayoutDashboardTests(unittest.TestCase):
         self.assertEqual(report["failure_diagnosis"]["category"], "no_verified_path_in_provided_facts")
         self.assertEqual(event["mode"], "memory_layout_adaptive")
 
+    def test_adaptive_reasoning_api_persists_redacted_react_trace(self):
+        from src.foundations.execution.reasoning_trace_store import ReasoningTraceStore
+
+        facts = [
+            {"subject": "A", "relation": "parent_of", "object": "B"},
+            {"subject": "B", "relation": "parent_of", "object": "C"},
+        ]
+        query = {
+            "subject": "A", "via_relation": "parent_of",
+            "relation": "ancestor_of", "object": "C",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            trace_path = Path(directory) / "reasoning.jsonl"
+            with patch("src.benchmark_dashboard.MEMORY_LAYOUT_TRACE", trace_path):
+                report = control("memory_layout_adaptive", {
+                    "facts": facts, "query": query, "read_budget": 2,
+                    "max_read_budget": 4, "layout_budget": 3, "max_layouts": 5,
+                })
+            rows = list(ReasoningTraceStore(trace_path).iter_events(run_id=report["run_id"]))
+
+        self.assertEqual(rows[0]["event"]["phase"], "plan")
+        self.assertEqual(rows[-1]["event"]["phase"], "complete")
+        self.assertTrue(any(row["event"]["phase"] == "observe" for row in rows))
+        self.assertNotIn("parent_of", str(rows))
+
     def test_adaptive_reasoning_api_unlocks_nine_only_for_failure_analysis(self):
         facts = [{"subject": "A", "relation": "parent_of", "object": "B"}]
         query = {

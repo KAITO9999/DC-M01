@@ -142,6 +142,7 @@ def load_model_profile(
     tool_calls_enabled = memory.get("tool_calls_enabled", True)
     max_tool_calls = memory.get("max_tool_calls", 3)
     storage_cache_bytes = memory.get("storage_cache_bytes", 256 * 1024 * 1024)
+    reasoning_executor = memory.get("reasoning_executor", "CPU")
     preallocation = memory.get("preallocation", {})
     if isinstance(max_history, bool) or not isinstance(max_history, int) or not 1 <= max_history <= 8:
         raise ValueError("memory.max_history must be an integer in [1, 8]")
@@ -153,6 +154,8 @@ def load_model_profile(
         raise ValueError("memory.max_tool_calls must be an integer in [1, 4]")
     if isinstance(storage_cache_bytes, bool) or not isinstance(storage_cache_bytes, int) or not 0 <= storage_cache_bytes <= 8 * 1024**3:
         raise ValueError("memory.storage_cache_bytes must be an integer in [0, 8 GiB]")
+    if not isinstance(reasoning_executor, str) or reasoning_executor not in {"CPU", "RUST"}:
+        raise ValueError("memory.reasoning_executor must be CPU or RUST; accelerator routing remains separately gated")
     if not isinstance(preallocation, dict):
         raise TypeError("memory.preallocation must be an object")
     preallocation_enabled = preallocation.get("enabled", False)
@@ -185,6 +188,7 @@ def load_model_profile(
         "tool_calls_enabled": tool_calls_enabled,
         "max_tool_calls": max_tool_calls,
         "storage_cache_bytes": storage_cache_bytes,
+        "reasoning_executor": reasoning_executor,
         "preallocation": {
             "enabled": preallocation_enabled,
             "scope": preallocation_scope,

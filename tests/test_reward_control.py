@@ -228,6 +228,118 @@ class RewardCurveControllerTests(unittest.TestCase):
             self.assertEqual(archived["observations"], 1)
 
 
+    def test_attainment_progress_is_convex_and_full_success_has_a_terminal_reward(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            controller = RewardCurveController(Path(tmp) / "curve.json", dataset_fingerprint="dataset")
+            controller.observe_attainment(0.2, key="low", observation_id="low-1", evaluator_id="host-eval")
+            low = controller.observe_attainment(0.3, key="low", observation_id="low-2", evaluator_id="host-eval")
+            controller.observe_attainment(0.8, key="high", observation_id="high-1", evaluator_id="host-eval")
+            high = controller.observe_attainment(0.9, key="high", observation_id="high-2", evaluator_id="host-eval")
+            self.assertGreater(high["progress_reward"], low["progress_reward"])
+            complete = controller.observe_attainment(1.0, key="complete", observation_id="done-1", evaluator_id="host-eval")
+            self.assertAlmostEqual(complete["terminal_success_reward"], 0.05)
+            self.assertGreater(complete["net_reward_adjustment"], 0.0)
+            repeated = controller.observe_attainment(1.0, key="complete", observation_id="done-2", evaluator_id="host-eval")
+            self.assertEqual(repeated["terminal_success_reward"], 0.0)
+
+    def test_small_positive_improvements_after_long_plateau_are_still_rewarded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            controller = RewardCurveController(Path(tmp) / "curve.json", dataset_fingerprint="dataset")
+            controller.observe_attainment(0.90, key="task", observation_id="a", evaluator_id="host-eval")
+            progress = controller.observe_attainment(
+                0.94, key="task", observation_id="b", evaluator_id="host-eval"
+            )
+            for index in range(20):
+                plateau = controller.observe_attainment(
+                    0.94, key="task", observation_id=f"plateau-{index}", evaluator_id="host-eval"
+                )
+            self.assertGreater(plateau["stagnation_count"], 0)
+            self.assertLess(plateau["reward_balance"], progress["reward_balance"])
+            small_progress = controller.observe_attainment(
+                0.941, key="task", observation_id="c", evaluator_id="host-eval"
+            )
+            self.assertEqual(small_progress["movement"], "progress")
+            self.assertGreater(small_progress["progress_reward"], 0.0)
+            self.assertGreater(small_progress["net_reward_adjustment"], 0.0)
+            self.assertEqual(small_progress["plateau_decay_penalty"], 0.0)
+            self.assertEqual(small_progress["stagnation_count"], 0)
+
+    def test_plateau_decays_reward_and_regression_penalty_grows_farther_below_goal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            controller = RewardCurveController(Path(tmp) / "curve.json", dataset_fingerprint="dataset")
+            controller.observe_attainment(0.6, key="task", observation_id="a", evaluator_id="host-eval")
+            progress = controller.observe_attainment(0.9, key="task", observation_id="b", evaluator_id="host-eval")
+            plateau = controller.observe_attainment(0.9, key="task", observation_id="c", evaluator_id="host-eval")
+            self.assertGreater(progress["reward_balance"], 0.0)
+            self.assertLess(plateau["reward_balance"], progress["reward_balance"])
+            self.assertGreater(plateau["plateau_decay_penalty"], 0.0)
+            self.assertEqual(plateau["stagnation_count"], 1)
+            small_drop = controller.observe_attainment(0.8, key="task", observation_id="d", evaluator_id="host-eval")
+            large_drop = controller.observe_attainment(0.6, key="task", observation_id="e", evaluator_id="host-eval")
+            self.assertGreater(large_drop["regression_penalty"], small_drop["regression_penalty"])
+            self.assertLess(large_drop["reward_balance"], small_drop["reward_balance"])
+            self.assertEqual(large_drop["high_water_attainment"], 0.9)
+
+    def test_attainment_observation_is_idempotent_and_conflicting_reuse_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            controller = RewardCurveController(Path(tmp) / "curve.json", dataset_fingerprint="dataset")
+            first = controller.observe_attainment(0.5, key="task", observation_id="stable-id", evaluator_id="host-eval")
+            before = json.loads(json.dumps(controller.state))
+            replay = controller.observe_attainment(0.5, key="task", observation_id="stable-id", evaluator_id="host-eval")
+            self.assertTrue(replay["idempotent_replay"])
+            self.assertEqual(replay["net_reward_adjustment"], first["net_reward_adjustment"])
+            self.assertEqual(controller.state, before)
+            with self.assertRaisesRegex(ValueError, "different attainment"):
+                controller.observe_attainment(0.6, key="task", observation_id="stable-id", evaluator_id="host-eval")
+
+    def test_attainment_state_persists_across_restart_and_evaluator_identity_is_fixed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "curve.json"
+            first = RewardCurveController(path, dataset_fingerprint="dataset")
+            first.observe_attainment(0.7, key="task", observation_id="a", evaluator_id="host-eval")
+            progress = first.observe_attainment(0.85, key="task", observation_id="b", evaluator_id="host-eval")
+            restored = RewardCurveController(path, dataset_fingerprint="dataset")
+            replay = restored.observe_attainment(0.85, key="task", observation_id="b", evaluator_id="host-eval")
+            self.assertTrue(replay["idempotent_replay"])
+            self.assertEqual(replay["reward_balance"], progress["reward_balance"])
+            with self.assertRaisesRegex(ValueError, "evaluator identity changed"):
+                restored.observe_attainment(0.9, key="task", observation_id="c", evaluator_id="other-eval")
+
+    def test_attainment_rejects_invalid_scores_and_identifiers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            controller = RewardCurveController(Path(tmp) / "curve.json", dataset_fingerprint="dataset")
+            for value in (True, -0.1, 1.1, float("nan")):
+                with self.subTest(value=value), self.assertRaises((TypeError, ValueError)):
+                    controller.observe_attainment(value, key="task", observation_id="a", evaluator_id="host-eval")
+            with self.assertRaisesRegex(ValueError, "observation_id"):
+                controller.observe_attainment(0.5, key="task", observation_id="", evaluator_id="host-eval")
+
+
+    def test_legacy_curve_state_without_attainment_section_loads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "curve.json"
+            initial = RewardCurveController(path, dataset_fingerprint="dataset")
+            initial.observe(0.0)
+            state = json.loads(path.read_text(encoding="utf-8"))
+            state.pop("attainment_curves", None)
+            path.write_text(json.dumps(state), encoding="utf-8")
+            restored = RewardCurveController(path, dataset_fingerprint="dataset")
+            self.assertEqual(restored.state["attainment_curves"], {})
+            result = restored.observe_attainment(
+                1.0, key="task", observation_id="first", evaluator_id="host-eval"
+            )
+            self.assertEqual(result["terminal_success_reward"], 0.05)
+
+    def test_corrupt_attainment_curve_state_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "curve.json"
+            controller = RewardCurveController(path, dataset_fingerprint="dataset")
+            state = dict(controller.state)
+            state["attainment_curves"] = {"task": {"unexpected": True}}
+            path.write_text(json.dumps(state), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "invalid attainment record"):
+                RewardCurveController(path, dataset_fingerprint="dataset")
+
 class RewardReserveTests(unittest.TestCase):
     @staticmethod
     def checkpoint(epoch, weight):

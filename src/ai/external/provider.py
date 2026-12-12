@@ -22,6 +22,7 @@ from src.foundations.runtime.feature_freeze import (
     FeatureFreezeController,
     FeatureFrozenError,
 )
+from src.markdown_history_cache import MarkdownHistoryCache
 
 
 class ExternalProviderSession:
@@ -54,8 +55,18 @@ class ExternalProviderSession:
         except FeatureFrozenError as exc:
             raise ToolAuthorizationError(str(exc)) from exc
 
+    def _require_host_session_state_management(self, host_authorized: bool) -> None:
+        if not host_authorized:
+            raise ToolAuthorizationError(
+                "persistent memory and model-session state mutation are trusted-host operations"
+            )
+        try:
+            self.freeze_policy.require_enabled("model.session_state.manage")
+        except FeatureFrozenError as exc:
+            raise ToolAuthorizationError(str(exc)) from exc
+
     def handle(self, request: dict[str, Any]) -> dict[str, Any]:
-        """Handle model-dispatched requests; autonomous tool calls remain frozen."""
+        """Handle model-dispatched requests; external autonomous dispatch remains frozen."""
         return self._handle(request, host_authorized=False)
 
     def handle_host(self, request: dict[str, Any]) -> dict[str, Any]:
@@ -125,6 +136,17 @@ class ExternalProviderSession:
             file_policy = self.file_tools.freeze_policy if self.file_tools is not None else None
             command_configured = bool(self.command_tools.allowed_commands)
             remote_policy = self.remote_tools.freeze_policy if self.remote_tools is not None else None
+            in_process_tool_loop = getattr(self.runtime, "tool_calls_enabled", False)
+            if not isinstance(in_process_tool_loop, bool):
+                in_process_tool_loop = False
+            in_process_tool_limit = getattr(self.runtime, "max_tool_calls", 0)
+            if (isinstance(in_process_tool_limit, bool)
+                    or not isinstance(in_process_tool_limit, int)
+                    or in_process_tool_limit < 0):
+                in_process_tool_limit = 0
+            in_process_tool_loop_configured = in_process_tool_loop
+            in_process_tool_loop = in_process_tool_loop and in_process_tool_limit > 0
+            external_dispatch_enabled = not self.freeze_policy.is_frozen("agent.autonomous_tools")
             return {
                 "file_tools": self.file_tools is not None,
                 "file_read_enabled": file_policy is not None and not file_policy.is_frozen("tools.files.read"),
@@ -137,7 +159,12 @@ class ExternalProviderSession:
                 "remote_tools_enabled": remote_policy is not None and not remote_policy.is_frozen("tools.remote.mcp"),
                 "remote_capabilities": sorted(self.remote_tools.granted_capabilities)
                 if self.remote_tools is not None else [],
-                "autonomous_model_invocation": not self.freeze_policy.is_frozen("agent.autonomous_tools"),
+                "autonomous_model_invocation": external_dispatch_enabled,
+                "external_autonomous_tool_dispatch_enabled": external_dispatch_enabled,
+                "in_process_tool_loop_configured": in_process_tool_loop_configured,
+                "in_process_tool_loop_enabled": in_process_tool_loop,
+                "in_process_tool_call_limit": in_process_tool_limit,
+                "in_process_tool_loop_scope": "DCM01MemoryRuntime allowlist only",
                 "host_file_read_available": file_policy is not None and not file_policy.is_frozen("tools.files.read"),
                 "host_file_write_available": file_policy is not None and not file_policy.is_frozen("tools.files.write"),
                 "host_file_delete_available": file_policy is not None and not file_policy.is_frozen("tools.files.delete"),
@@ -218,26 +245,35 @@ class ExternalProviderSession:
                 raise ValueError("provider does not expose direct logical memory management")
             return {"memory": operation()}
         if action == "memory_edit":
+            self._require_host_session_state_management(host_authorized)
             operation = getattr(self.runtime, "memory_edit", None)
             if not callable(operation):
                 raise ValueError("provider does not expose direct logical memory management")
             return operation(request.get("turn"), prompt=request.get("prompt"), answer=request.get("answer"))
         if action == "memory_forget":
+            self._require_host_session_state_management(host_authorized)
             operation = getattr(self.runtime, "memory_forget", None)
             if not callable(operation):
                 raise ValueError("provider does not expose direct logical memory management")
             return operation(request.get("turn"))
-        if action in {"state_save", "state_restore", "state_erase", "state_delete"}:
-            if not host_authorized:
-                raise ToolAuthorizationError("model-session state management is a trusted-host operation")
-            try:
-                self.freeze_policy.require_enabled("model.session_state.manage")
-            except FeatureFrozenError as exc:
-                raise ToolAuthorizationError(str(exc)) from exc
+        if action in {"state_save", "state_restore", "state_find", "state_erase", "state_delete"}:
+            self._require_host_session_state_management(host_authorized)
             if action == "state_save":
-                return {"snapshot": self.runner.save_state(request.get("name", "session"), slot_id=request.get("slot_id", 0))}
+                return {"snapshot": self.runner.save_state(
+                    request.get("name", "session"), slot_id=request.get("slot_id", 0),
+                    context_fingerprint=request.get("context_fingerprint"),
+                    session_id=request.get("session_id"),
+                )}
             if action == "state_restore":
-                return self.runner.restore_state(request.get("name", "session"), slot_id=request.get("slot_id", 0))
+                return self.runner.restore_state(
+                    request.get("name", "session"), slot_id=request.get("slot_id", 0),
+                    context_fingerprint=request.get("context_fingerprint"),
+                )
+            if action == "state_find":
+                return {"snapshot": self.runner.find_state(
+                    context_fingerprint=request.get("context_fingerprint"),
+                    slot_id=request.get("slot_id", 0), session_id=request.get("session_id"),
+                )}
             if action == "state_erase":
                 return self.runner.erase_slot(request.get("slot_id", 0))
             return self.runner.delete_state(request.get("name", "session"))
@@ -293,14 +329,31 @@ def create_session(*, settings: dict[str, Any], root: str | Path) -> ExternalPro
             speculative_draft_max=runtime_options.get("speculative_draft_max", 3),
             backend=requested_backend,
         )
+        from src.foundations.compute.executor import create_memory_executor
+        from src.foundations.execution.resource_cost import (
+            read_process_resource_snapshot,
+        )
+        memory_executor = None
         try:
+            memory_executor, memory_executor_selection = create_memory_executor(
+                profile["memory"].get("reasoning_executor", "CPU"),
+            )
             runtime = DCM01MemoryRuntime(
                 chat=runner.chat,
                 memory_root=project / "memory" / "qwen35_memory_runtime",
                 profile=profile,
                 token_counter=runner.count_chat_tokens,
+                history_cache=MarkdownHistoryCache(project / "memory" / "md_cache"),
+                memory_executor=memory_executor,
+                memory_executor_selection=memory_executor_selection,
+                resource_observation_provider=lambda: read_process_resource_snapshot(
+                    runner.process.pid if runner.process is not None else None,
+                ),
             )
         except BaseException:
+            close_executor = getattr(memory_executor, "close", None)
+            if callable(close_executor):
+                close_executor()
             runner.close()
             raise
         session = ExternalProviderSession(

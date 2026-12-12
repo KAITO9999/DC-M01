@@ -13,10 +13,12 @@ class OpenCLSidecarSecurityTests(unittest.TestCase):
         ).getroot()
         application = manifest.find("application")
         self.assertIsNotNone(application)
-        library = application.find("uses-native-library")
-        self.assertIsNotNone(library)
-        self.assertEqual(library.get(ANDROID_NS + "name"), "libOpenCL.so")
-        self.assertEqual(library.get(ANDROID_NS + "required"), "false")
+        libraries = {
+            item.get(ANDROID_NS + "name"): item.get(ANDROID_NS + "required")
+            for item in application.findall("uses-native-library")
+        }
+        self.assertEqual(libraries.get("libOpenCL.so"), "false")
+        self.assertEqual(libraries.get("libcdsprpc.so"), "false")
 
         queries = manifest.find("queries")
         self.assertIsNotNone(queries)
@@ -50,12 +52,19 @@ class OpenCLSidecarSecurityTests(unittest.TestCase):
         self.assertIn("MAX_MODEL_BYTES", source)
         self.assertIn("MAX_TENSOR_ELEMENTS", source)
         self.assertIn("MAX_FRAME_BYTES", source)
-        self.assertIn("CompiledModel.Options(Accelerator.NPU)", source)
+        self.assertIn("OP_RUN -> writeResponse(output, 0, runModel(payload, Accelerator.NPU))", source)
+        self.assertIn("Accelerator.NPU -> CompiledModel.Options(", source)
+        npu_branch = source.split("Accelerator.NPU -> CompiledModel.Options(", 1)[1].split(
+            "Accelerator.GPU ->", 1,
+        )[0]
+        self.assertIn("QualcommNpuRuntimePolicy.requestedAcceleratorSet(Accelerator.NPU)", npu_branch)
+        policy = (
+            ROOT / "android/opencl-sidecar/app/src/main/java/org/dcm01/openclsidecar/QualcommNpuRuntimePolicy.kt"
+        ).read_text(encoding="utf-8")
+        self.assertIn("fun requestedAcceleratorSet(accelerator: Accelerator): Set<Accelerator> = setOf(accelerator)", policy)
         self.assertIn("PowerManager", source)
         self.assertIn("getThermalHeadroom", source)
         self.assertNotIn("java.net.ServerSocket", source)
-        self.assertNotIn("Accelerator.CPU", source)
-        self.assertNotIn("Accelerator.GPU", source)
 
         gradle = (ROOT / "android/opencl-sidecar/app/build.gradle.kts").read_text(encoding="utf-8")
         self.assertIn("com.google.ai.edge.litert:litert:2.3.2", gradle)

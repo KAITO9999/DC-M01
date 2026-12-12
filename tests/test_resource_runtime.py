@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 from src.foundations.execution.cpu_thread_budget import CPUThreadBudget
 from src.foundations.execution.resource_runtime import ResourceAwareExecutionController
@@ -17,7 +18,8 @@ class ResourceAwareExecutionControllerTests(unittest.TestCase):
             },
             clock=lambda: 1.0,
         )
-        with controller.execution_slot() as result:
+        with patch("src.foundations.execution.cpu_core_policy.os.sched_getaffinity", return_value={0, 1, 2, 3}), \
+             controller.execution_slot() as result:
             self.assertEqual(result["recommended_worker_slots"], 3)
             self.assertTrue(result["admission_limit_applied"])
             self.assertEqual(budget.max_threads, 3)
@@ -37,7 +39,8 @@ class ResourceAwareExecutionControllerTests(unittest.TestCase):
             },
             clock=lambda: 1.0,
         )
-        with controller.execution_slot() as result:
+        with patch("src.foundations.execution.cpu_core_policy.os.sched_getaffinity", return_value={0, 1, 2, 3}), \
+             controller.execution_slot() as result:
             self.assertEqual(result["recommended_cpu_core_equivalents"], 1.0)
             self.assertEqual(result["recommended_worker_slots"], 1)
             self.assertEqual(result["recommended_cpu_distribution_cores"], 3)
@@ -64,7 +67,8 @@ class ResourceAwareExecutionControllerTests(unittest.TestCase):
             },
             clock=lambda: 1.0,
         )
-        with controller.execution_slot() as result:
+        with patch("src.foundations.execution.cpu_core_policy.os.sched_getaffinity", return_value={0, 1, 2, 3}), \
+             controller.execution_slot() as result:
             self.assertEqual(result["android_thermal_scale"], 0.5)
             self.assertEqual(result["recommended_worker_slots"], 2)
             self.assertEqual(result["android_thermal_status"], 2)

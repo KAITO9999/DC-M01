@@ -1,13 +1,20 @@
+import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
 
+import numpy as np
 import torch
 
+from src.ai.native.numpy_infer import export_checkpoint
+from src.foundations.runtime.feature_freeze import (
+    FeatureFreezeController,
+    FeatureFrozenError,
+)
 from src.model import CharTokenizer, TinyCharGRU
 from src.online_learning import OnlineLearningController
 from src.qat import unpack_model_state_dict
-from src.foundations.runtime.feature_freeze import FeatureFreezeController, FeatureFrozenError
 
 
 class OnlineLearningTests(unittest.TestCase):
@@ -70,6 +77,23 @@ class OnlineLearningTests(unittest.TestCase):
             for value in packed.values():
                 self.assertTrue(torch.isfinite(value).all())
             self.assertFalse(list(root.glob("*.tmp")))
+
+    def test_online_update_refreshes_existing_numpy_inference_export(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            model, tokenizer, checkpoint = self.make_checkpoint(root)
+            export = export_checkpoint(checkpoint)
+            learner = self.make_learner(root, model, tokenizer, checkpoint)
+
+            result = learner.learn("Q: 1", "2")
+
+            self.assertTrue(result["updated"])
+            with np.load(export, allow_pickle=False) as data:
+                metadata = json.loads(str(data["meta"]))
+            digest = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
+            self.assertEqual(metadata["source_sha256"], digest)
+            self.assertEqual(result["inference_export"]["status"], "refreshed")
+            self.assertEqual(result["inference_export"]["source_sha256"], digest)
 
     def test_cumulative_learning_weight_scales_effective_learning_rate(self):
         with tempfile.TemporaryDirectory() as directory:

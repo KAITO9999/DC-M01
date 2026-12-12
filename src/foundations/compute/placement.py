@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Any, ClassVar
 
 from src.capability_routing import BackendCapabilityRegistry, BackendRewardRouter
@@ -19,6 +20,7 @@ class ComputePlacementPlanner:
     }
     OPERATION_FAMILIES: ClassVar[dict[str, str]] = {
         "model_inference": "model_inference",
+        "compiled_tensor_graph": "compiled_tensor_graph",
         "text_generation": "model_inference",
         "scene_render_2d": "arithmetic_tool",
         "scene_render_3d": "video_analysis",
@@ -116,6 +118,183 @@ class ComputePlacementPlanner:
             resource_snapshot=resource_snapshot,
             resource_now=resource_now,
         )
+
+    def _qualify_task_graph(
+        self,
+        tasks: Any,
+        *,
+        backend_status: Mapping[str, str] | None = None,
+        resource_limits: Mapping[str, float] | None = None,
+        resource_snapshot: Mapping[str, Any] | None = None,
+        resource_now: float | None = None,
+    ) -> dict[str, Any]:
+        """Apply the Host capability/parity/resource gate without scheduling."""
+        from src.foundations.compute.starpu_darts import TaskSpec
+
+        if self.workload_scheduler is None:
+            return {
+                "status": "unavailable",
+                "reason": "workload_scheduler_not_configured",
+                "tasks": [],
+                "allowed_backends": {},
+                "host_backend_gates": {},
+            }
+        task_rows = list(tasks)
+        task_specs = [
+            task if isinstance(task, TaskSpec) else getattr(task, "spec", None)
+            for task in task_rows
+        ]
+        if any(not isinstance(spec, TaskSpec) for spec in task_specs):
+            raise TypeError("tasks must be TaskSpec values or expose a TaskSpec .spec")
+        allowed: dict[str, list[str]] = {}
+        host_gates: dict[str, dict[str, Any]] = {}
+        effective_specs: list[TaskSpec] = []
+        task_cost_evidence: dict[str, dict[str, Any]] = {}
+        for spec in task_specs:
+            gate = self.workload_scheduler.plan_local(
+                spec.workload,
+                backend_status=backend_status,
+                resource_limits=resource_limits,
+                resource_snapshot=resource_snapshot,
+                resource_now=resource_now,
+            )
+            candidates = list(gate.get("eligible_backends", ()))
+            selected = gate.get("selected_backend")
+            if selected == "CPU" and "CPU" not in candidates:
+                candidates.append("CPU")
+            allowed[spec.task_id] = candidates
+            host_gates[spec.task_id] = gate
+
+            # Reuse only the ledger's verified compute medians. Directional data
+            # transfer remains the DARTS TransferProfile's responsibility.
+            estimates = dict(spec.estimated_compute_ms)
+            evidence_rows = gate.get("evidence", {})
+            cost_sources: dict[str, dict[str, Any]] = {}
+            for backend in candidates:
+                record = evidence_rows.get(backend, {})
+                median = record.get("median", {})
+                measured_compute = median.get("compute_ms") if isinstance(median, Mapping) else None
+                if (isinstance(measured_compute, (int, float))
+                        and not isinstance(measured_compute, bool)
+                        and measured_compute > 0):
+                    estimates[backend] = float(measured_compute)
+                    source = "verified_workload_ledger_median"
+                else:
+                    source = "declared_task_estimate"
+                cost_sources[backend] = {
+                    "source": source,
+                    "compute_ms": estimates.get(backend),
+                    "verified_samples": int(record.get("verified_samples", 0)),
+                }
+            effective_specs.append(replace(spec, estimated_compute_ms=estimates))
+            task_cost_evidence[spec.task_id] = cost_sources
+
+        return {
+            "status": "qualified",
+            "tasks": task_rows,
+            "task_specs": effective_specs,
+            "allowed_backends": allowed,
+            "host_backend_gates": host_gates,
+            "task_cost_evidence": task_cost_evidence,
+        }
+
+    def plan_task_graph(
+        self,
+        tasks: Any,
+        handles: Mapping[str, Any],
+        task_scheduler: Any,
+        *,
+        backend_status: Mapping[str, str] | None = None,
+        resource_limits: Mapping[str, float] | None = None,
+        resource_snapshot: Mapping[str, Any] | None = None,
+        resource_now: float | None = None,
+    ) -> dict[str, Any]:
+        """Plan a StarPU/DARTS-style DAG after Host backend qualification.
+
+        WorkloadAwareScheduler remains the capability/parity/resource gate. The
+        task scheduler optimizes locality only inside that approved candidate set.
+        """
+        from src.foundations.compute.starpu_darts import DartsTaskScheduler
+
+        if not isinstance(task_scheduler, DartsTaskScheduler):
+            raise TypeError("task_scheduler must be a DartsTaskScheduler")
+        qualified = self._qualify_task_graph(
+            tasks,
+            backend_status=backend_status,
+            resource_limits=resource_limits,
+            resource_snapshot=resource_snapshot,
+            resource_now=resource_now,
+        )
+        if qualified["status"] != "qualified":
+            return {
+                "status": qualified["status"],
+                "reason": qualified["reason"],
+                "tasks": [],
+                "host_backend_gates": {},
+                "physical_memory_moved": False,
+            }
+        result = task_scheduler.plan(
+            qualified["task_specs"], handles,
+            allowed_backends=qualified["allowed_backends"],
+        )
+        result["host_backend_gates"] = qualified["host_backend_gates"]
+        result["task_cost_evidence"] = qualified["task_cost_evidence"]
+        result["placement_authority"] = "host_qualified_candidates_then_darts_locality"
+        return result
+
+    def execute_task_graph(
+        self,
+        tasks: Any,
+        handles: Mapping[str, Any],
+        buffers: Mapping[str, Any],
+        task_scheduler: Any,
+        burn_executor: Any,
+        *,
+        backend_status: Mapping[str, str] | None = None,
+        resource_limits: Mapping[str, float] | None = None,
+        resource_snapshot: Mapping[str, Any] | None = None,
+        resource_now: float | None = None,
+    ) -> dict[str, Any]:
+        """Execute a supported tensor DAG only after Host qualification.
+
+        BurnDartsExecutor performs the second, backend-availability filter and
+        DARTS schedule. This is an explicit matrix-DAG route, not a replacement
+        for generic model/tool dispatch or a claim of upstream StarPU runtime.
+        """
+        from src.foundations.compute.burn_executor import BurnDartsExecutor
+        from src.foundations.compute.starpu_darts import DartsTaskScheduler
+
+        if not isinstance(task_scheduler, DartsTaskScheduler):
+            raise TypeError("task_scheduler must be a DartsTaskScheduler")
+        if not isinstance(burn_executor, BurnDartsExecutor):
+            raise TypeError("burn_executor must be a BurnDartsExecutor")
+        qualified = self._qualify_task_graph(
+            tasks,
+            backend_status=backend_status,
+            resource_limits=resource_limits,
+            resource_snapshot=resource_snapshot,
+            resource_now=resource_now,
+        )
+        if qualified["status"] != "qualified":
+            return {
+                "status": qualified["status"],
+                "reason": qualified["reason"],
+                "plan": None,
+                "buffers": {key: list(value) for key, value in buffers.items()},
+                "completed_tasks": [],
+                "host_backend_gates": {},
+                "physical_memory_moved": False,
+            }
+        result = burn_executor.execute(
+            qualified["tasks"], handles, buffers, task_scheduler,
+            allowed_backends=qualified["allowed_backends"],
+            task_specs={spec.task_id: spec for spec in qualified["task_specs"]},
+        )
+        result["host_backend_gates"] = qualified["host_backend_gates"]
+        result["task_cost_evidence"] = qualified["task_cost_evidence"]
+        result["placement_authority"] = "host_qualified_candidates_then_darts_locality"
+        result["host_qualification_status"] = "qualified"
+        return result
 
     def plan(
         self,

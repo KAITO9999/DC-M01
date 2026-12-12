@@ -4,8 +4,10 @@ from __future__ import annotations
 import ctypes
 import math
 import sys
+from collections import OrderedDict
 from collections.abc import Iterable
 from pathlib import Path
+from threading import RLock
 from typing import Self
 
 
@@ -56,6 +58,14 @@ class ResidentVectorBuffer:
     def read(self, length: int | None = None) -> list[float]:
         return self._owner._resident_read(self, length)
 
+    def release(self) -> bool:
+        """Return this allocation to the owner's bounded reuse pool.
+
+        The current lease becomes invalid immediately; a later allocation receives
+        a new Python wrapper around the same native handle.
+        """
+        return self._owner._release_resident(self)
+
     def close(self) -> None:
         self._owner._destroy_resident(self)
 
@@ -103,8 +113,19 @@ class RustWgpuExecutor:
         self.error = ""
         self.adapter_info: dict[str, object] = {}
         self.timestamp_query_supported = False
+        self._wait_idle_supported = False
+        self._burn_matmul_function = None
+        self._burn_available_function = None
         self.last_device_compute_duration_ns: int | None = None
         self._resident_buffers: dict[int, ResidentVectorBuffer] = {}
+        self._resident_buffer_pool: OrderedDict[int, list[int]] = OrderedDict()
+        self._resident_buffer_cache_bytes = 0
+        self._resident_buffer_cache_limit_bytes = 16 * 1024 * 1024
+        self._resident_buffer_cache_stats = {
+            "hits": 0, "misses": 0, "evictions": 0,
+            "allocations": 0, "releases": 0,
+        }
+        self._resident_cache_lock = RLock()
         self._transfer_metrics = {"host_upload_count": 0, "host_upload_bytes": 0,
                                   "readback_count": 0, "readback_bytes": 0}
         self._load_and_create()
@@ -150,6 +171,27 @@ class RustWgpuExecutor:
                 ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint64),
             ]
             library.dc_wgpu_last_device_compute_duration_ns.restype = ctypes.c_int32
+            wait_idle_function = getattr(library, "dc_wgpu_wait_idle", None)
+            if callable(wait_idle_function):
+                wait_idle_function.argtypes = [ctypes.c_void_p]
+                wait_idle_function.restype = ctypes.c_int32
+                self._wait_idle_supported = True
+            burn_matmul_function = getattr(library, "dc_wgpu_burn_matmul", None)
+            if callable(burn_matmul_function):
+                burn_matmul_function.argtypes = [
+                    ctypes.c_void_p,
+                    ctypes.POINTER(ctypes.c_float), ctypes.c_size_t,
+                    ctypes.POINTER(ctypes.c_float), ctypes.c_size_t,
+                    ctypes.c_size_t, ctypes.c_size_t, ctypes.c_size_t,
+                    ctypes.POINTER(ctypes.c_float), ctypes.c_size_t,
+                ]
+                burn_matmul_function.restype = ctypes.c_int32
+                self._burn_matmul_function = burn_matmul_function
+            burn_available_function = getattr(library, "dc_wgpu_burn_available", None)
+            if callable(burn_available_function):
+                burn_available_function.argtypes = [ctypes.c_void_p]
+                burn_available_function.restype = ctypes.c_int32
+                self._burn_available_function = burn_available_function
             library.dc_wgpu_resident_create.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
             library.dc_wgpu_resident_create.restype = ctypes.c_void_p
             library.dc_wgpu_resident_destroy.argtypes = [ctypes.c_void_p]
@@ -287,6 +329,68 @@ class RustWgpuExecutor:
         self._transfer_metrics["readback_bytes"] += count * ctypes.sizeof(ctypes.c_float)
         return output
 
+    @property
+    def max_elements(self) -> int:
+        """Maximum elements accepted by the native WGPU FFI contract."""
+        return _MAX_ELEMENTS
+
+    @property
+    def burn_available(self) -> bool:
+        if not self.available or self._burn_matmul_function is None:
+            return False
+        if self._burn_available_function is None:
+            return True
+        return bool(self._burn_available_function(self._handle))
+
+    def burn_matmul(
+        self,
+        left: Iterable[float],
+        right: Iterable[float],
+        *,
+        rows: int,
+        inner: int,
+        cols: int,
+    ) -> list[float]:
+        if not self.available:
+            raise RuntimeError(self.error or "native wgpu Vulkan backend is unavailable")
+        if self._burn_matmul_function is None:
+            raise RuntimeError("native library lacks dc_wgpu_burn_matmul; rebuild with burn-wgpu-backend")
+        if not self.burn_available:
+            raise RuntimeError(self._read_last_error() or "Burn WGPU runtime is unavailable")
+        dimensions = (rows, inner, cols)
+        if any(isinstance(value, bool) or not isinstance(value, int) or value <= 0 for value in dimensions):
+            raise ValueError("matrix dimensions must be positive integers")
+        left_count = rows * inner
+        right_count = inner * cols
+        output_count = rows * cols
+        if max(left_count, right_count, output_count) > _MAX_ELEMENTS:
+            raise ValueError(f"matrix element count exceeds {_MAX_ELEMENTS}")
+        lhs = [float(value) for value in left]
+        rhs = [float(value) for value in right]
+        if len(lhs) != left_count or len(rhs) != right_count:
+            raise ValueError("matrix buffer lengths do not match their dimensions")
+        if any(not math.isfinite(value) for value in lhs + rhs):
+            raise ValueError("matrix inputs must be finite")
+        left_array = (ctypes.c_float * left_count)(*lhs)
+        right_array = (ctypes.c_float * right_count)(*rhs)
+        output_array = (ctypes.c_float * output_count)()
+        status = int(self._burn_matmul_function(
+            self._handle, left_array, left_count, right_array, right_count,
+            rows, inner, cols, output_array, output_count,
+        ))
+        if status != 0:
+            message = self._read_last_error()
+            raise RuntimeError(message or f"Burn WGPU matmul failed: {status}")
+        output = list(output_array)
+        if any(not math.isfinite(value) for value in output):
+            raise ArithmeticError("Burn WGPU returned a non-finite result")
+        self._transfer_metrics["host_upload_count"] += 2
+        self._transfer_metrics["host_upload_bytes"] += (left_count + right_count) * ctypes.sizeof(ctypes.c_float)
+        self._transfer_metrics["readback_count"] += 1
+        self._transfer_metrics["readback_bytes"] += output_count * ctypes.sizeof(ctypes.c_float)
+        self.last_device_compute_duration_ns = None
+        return output
+
     def create_resident_buffer(self, capacity_elements: int) -> ResidentVectorBuffer:
         if isinstance(capacity_elements, bool) or not isinstance(capacity_elements, int):
             raise TypeError("capacity_elements must be an integer")
@@ -298,8 +402,108 @@ class RustWgpuExecutor:
         if not handle:
             raise RuntimeError(self._read_last_error() or "resident buffer allocation failed")
         buffer = ResidentVectorBuffer(self, int(handle), capacity_elements)
-        self._resident_buffers[int(handle)] = buffer
+        with self._resident_cache_lock:
+            self._resident_buffers[int(handle)] = buffer
+            self._resident_buffer_cache_stats["allocations"] += 1
         return buffer
+
+    @staticmethod
+    def _resident_allocation_bytes(capacity_elements: int) -> int:
+        # Each resident allocation owns a storage buffer and a readback buffer.
+        return capacity_elements * ctypes.sizeof(ctypes.c_float) * 2
+
+    def create_reusable_resident_buffer(self, capacity_elements: int) -> ResidentVectorBuffer:
+        """Reuse an exact-capacity allocation after the caller promises a full overwrite."""
+        if isinstance(capacity_elements, bool) or not isinstance(capacity_elements, int):
+            raise TypeError("capacity_elements must be an integer")
+        if not 1 <= capacity_elements <= _MAX_ELEMENTS:
+            raise ValueError(f"capacity_elements must be in 1..={_MAX_ELEMENTS}")
+        if not self.available:
+            raise RuntimeError(self.error or "native wgpu Vulkan backend is unavailable")
+        with self._resident_cache_lock:
+            handles = self._resident_buffer_pool.get(capacity_elements)
+            if handles:
+                handle = handles.pop(0)
+                self._resident_buffer_cache_bytes -= self._resident_allocation_bytes(capacity_elements)
+                if handles:
+                    self._resident_buffer_pool.move_to_end(capacity_elements)
+                else:
+                    del self._resident_buffer_pool[capacity_elements]
+                self._resident_buffer_cache_stats["hits"] += 1
+                buffer = ResidentVectorBuffer(self, handle, capacity_elements)
+                self._resident_buffers[handle] = buffer
+                return buffer
+            self._resident_buffer_cache_stats["misses"] += 1
+        return self.create_resident_buffer(capacity_elements)
+
+    def _evict_oldest_resident_buffer(self) -> bool:
+        if not self._resident_buffer_pool:
+            return False
+        capacity, handles = next(iter(self._resident_buffer_pool.items()))
+        handle = handles.pop(0)
+        if handles:
+            self._resident_buffer_pool.move_to_end(capacity)
+        else:
+            del self._resident_buffer_pool[capacity]
+        self._resident_buffer_cache_bytes -= self._resident_allocation_bytes(capacity)
+        self._resident_buffer_cache_stats["evictions"] += 1
+        if self._library is not None:
+            self._library.dc_wgpu_resident_destroy(handle)
+        return True
+
+    def _release_resident(self, buffer: ResidentVectorBuffer) -> bool:
+        with self._resident_cache_lock:
+            self._validate_resident_owner(buffer)
+            handle = buffer._handle
+            buffer._handle = None
+            self._resident_buffers.pop(handle, None)
+            self._resident_buffer_cache_stats["releases"] += 1
+            allocation_bytes = self._resident_allocation_bytes(buffer.capacity_elements)
+            if (self._resident_buffer_cache_limit_bytes <= 0
+                    or allocation_bytes > self._resident_buffer_cache_limit_bytes):
+                if self._library is not None:
+                    self._library.dc_wgpu_resident_destroy(handle)
+                return False
+            while (self._resident_buffer_cache_bytes + allocation_bytes
+                   > self._resident_buffer_cache_limit_bytes):
+                if not self._evict_oldest_resident_buffer():
+                    break
+            self._resident_buffer_pool.setdefault(buffer.capacity_elements, []).append(handle)
+            self._resident_buffer_pool.move_to_end(buffer.capacity_elements)
+            self._resident_buffer_cache_bytes += allocation_bytes
+            return True
+
+    def resident_buffer_cache_metrics(self) -> dict[str, int | str]:
+        with self._resident_cache_lock:
+            return {
+                **self._resident_buffer_cache_stats,
+                "entries": sum(len(handles) for handles in self._resident_buffer_pool.values()),
+                "cached_bytes": self._resident_buffer_cache_bytes,
+                "limit_bytes": self._resident_buffer_cache_limit_bytes,
+                "scope": "released Rust wgpu resident storage+readback allocations; excludes driver-internal caches",
+            }
+
+    def set_resident_buffer_cache_limit(self, limit_bytes: int) -> dict[str, int | str]:
+        if isinstance(limit_bytes, bool) or not isinstance(limit_bytes, int):
+            raise TypeError("limit_bytes must be an integer")
+        if not 0 <= limit_bytes <= 512 * 1024 * 1024:
+            raise ValueError("limit_bytes must be in 0..=512 MiB")
+        with self._resident_cache_lock:
+            self._resident_buffer_cache_limit_bytes = limit_bytes
+            while self._resident_buffer_cache_bytes > limit_bytes:
+                if not self._evict_oldest_resident_buffer():
+                    break
+            return self.resident_buffer_cache_metrics()
+
+    def purge_resident_buffer_cache(self) -> int:
+        with self._resident_cache_lock:
+            handles = [handle for bucket in self._resident_buffer_pool.values() for handle in bucket]
+            self._resident_buffer_pool.clear()
+            self._resident_buffer_cache_bytes = 0
+            if self._library is not None:
+                for handle in handles:
+                    self._library.dc_wgpu_resident_destroy(handle)
+            return len(handles)
 
     def _resident_upload(self, target: ResidentVectorBuffer, values: Iterable[float]) -> None:
         self._validate_resident_owner(target)
@@ -413,13 +617,14 @@ class RustWgpuExecutor:
             raise RuntimeError("resident buffer or owning executor is closed")
 
     def _destroy_resident(self, buffer: ResidentVectorBuffer) -> None:
-        handle = buffer._handle
-        if handle is None:
-            return
-        buffer._handle = None
-        self._resident_buffers.pop(handle, None)
-        if self._library is not None:
-            self._library.dc_wgpu_resident_destroy(handle)
+        with self._resident_cache_lock:
+            handle = buffer._handle
+            if handle is None:
+                return
+            buffer._handle = None
+            self._resident_buffers.pop(handle, None)
+            if self._library is not None:
+                self._library.dc_wgpu_resident_destroy(handle)
 
     def reset_transfer_metrics(self) -> None:
         for name in self._transfer_metrics:
@@ -436,6 +641,16 @@ class RustWgpuExecutor:
             raise RuntimeError("GPU timestamp queries are not supported by this adapter")
         if status != 0:
             raise RuntimeError(self._read_last_error() or f"timestamp query toggle failed: {status}")
+
+    def wait_idle(self) -> None:
+        """Wait for all submitted Vulkan work without reading resident buffers back."""
+        if not self.available:
+            raise RuntimeError(self.error or "native wgpu Vulkan backend is unavailable")
+        if not self._wait_idle_supported:
+            raise RuntimeError("native library lacks dc_wgpu_wait_idle; rebuild the Rust core")
+        status = int(self._library.dc_wgpu_wait_idle(self._handle))
+        if status != 0:
+            raise RuntimeError(self._read_last_error() or f"Vulkan queue wait failed: {status}")
 
     def device_execution_metrics(self) -> dict[str, int | bool | str | None]:
         return {
@@ -480,6 +695,7 @@ class RustWgpuExecutor:
     def close(self) -> None:
         for resident in list(self._resident_buffers.values()):
             resident._close_from_owner()
+        self.purge_resident_buffer_cache()
         if self._library is not None and self._handle is not None:
             try:
                 self._library.dc_wgpu_destroy_vulkan(self._handle)

@@ -4,8 +4,10 @@ import unittest
 from pathlib import Path
 
 from src.ai.native.code_corpus import (
+    audit_task_pair_splits,
     build_stage_a_code_dataset,
     sample_repo_balanced,
+    sample_repo_balanced_unique,
     select_stage_a_smoke_rows,
     split_repositories,
     split_utf8_code,
@@ -37,6 +39,36 @@ class CodeCorpusTests(unittest.TestCase):
         self.assertEqual(counts, {"a": 4, "b": 4, "c": 4})
         with self.assertRaisesRegex(ValueError, "only 12"):
             sample_repo_balanced(rows, count=13, max_per_repo=4, seed=1)
+
+    def test_unique_sampling_skips_pairs_reserved_by_higher_priority_splits(self):
+        rows = [
+            {"repo_name": "org/a", "problem_id": "a-duplicate", "pair": "holdout"},
+            {"repo_name": "org/a", "problem_id": "a-unique", "pair": "train-a"},
+            {"repo_name": "org/a", "problem_id": "a-extra", "pair": "train-a-extra"},
+            {"repo_name": "org/b", "problem_id": "b-duplicate", "pair": "holdout"},
+            {"repo_name": "org/b", "problem_id": "b-unique", "pair": "train-b"},
+            {"repo_name": "org/b", "problem_id": "b-extra", "pair": "train-b-extra"},
+        ]
+        seen = {"holdout"}
+        selected, skipped = sample_repo_balanced_unique(
+            rows, count=4, max_per_repo=2, seed=1,
+            key_fn=lambda row: row["pair"], seen_keys=seen,
+        )
+        self.assertEqual({row["pair"] for row in selected}, {"train-a", "train-a-extra", "train-b", "train-b-extra"})
+        self.assertGreaterEqual(skipped, 1)
+        self.assertEqual(len(seen), 5)
+
+    def test_task_pair_audit_detects_within_and_cross_split_duplicates(self):
+        pair = {"prompt": "same prompt", "completion": "same completion"}
+        report = audit_task_pair_splits({
+            "train": [pair, pair],
+            "valid": [pair],
+            "test": [{"prompt": "other", "completion": "answer"}],
+        })
+        self.assertEqual(report["within_split_duplicate_rows"]["train"], 1)
+        self.assertEqual(report["cross_split_exact_pair_overlaps"]["train:valid"], 1)
+        self.assertEqual(report["total_within_split_duplicates"], 1)
+        self.assertEqual(report["total_cross_split_overlaps"], 1)
 
     def test_utf8_split_never_breaks_multibyte_characters(self):
         prefix, suffix = split_utf8_code("a" * 65 + "日本語" * 30, prefix_bytes=67, completion_bytes=80)
@@ -96,6 +128,13 @@ class CodeCorpusTests(unittest.TestCase):
             self.assertFalse(repos["valid"] & repos["test"])
             self.assertTrue((output / "evaluation" / "valid.jsonl").is_file())
             self.assertTrue((output / "dataset_manifest.json").is_file())
+            pairs = {
+                split: {(row["prompt"], row["completion"]) for row in data}
+                for split, data in (("train", train), ("valid", valid), ("test", test))
+            }
+            self.assertFalse(pairs["train"] & pairs["valid"])
+            self.assertFalse(pairs["train"] & pairs["test"])
+            self.assertFalse(pairs["valid"] & pairs["test"])
 
 
 if __name__ == "__main__":

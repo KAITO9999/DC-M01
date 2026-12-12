@@ -4,9 +4,9 @@
     "id": "qwen35-0.8b-weight-space-programming-iq4_nl",
     "architecture": "qwen35",
     "path": "/storage/emulated/0/Download/AI_models/Qwen3.5-0.8B-weight-space-programming.IQ4_NL.gguf",
-    "sha256": "f2a562044067cff305142aeb6c4bb81e1c83b8abc04cb858b576a680f633cf90",
+    "sha256": "764f10341af2f2ef3f5e204a0ac5cd4a063baff13307d648b33f0a55db76e833",
     "quantization": "IQ4_NL",
-    "source": "DC-M01 direct BF16-master conversion; llama.cpp quantizer",
+    "source": "DC-M01 direct immutable BF16 Safetensors -> BF16 GGUF -> IQ4_NL mixed-precision conversion; edited FFN down projections in layers 15 and 19 retained as BF16",
     "source_checkpoint": "RikiyaT/Qwen3.5-0.8B-weight-space-programming",
     "source_parameter_count": 873438784,
     "architecture_facts": {
@@ -37,7 +37,7 @@
       "note": "Architecture/tensor metadata is model identity, not episodic memory or latent expert data."
     },
     "master_checkpoint": {
-      "path": "/storage/emulated/0/Download/AI_models/model.safetensors-00001-of-00001.safetensors",
+      "path": "/storage/emulated/0/Download/AI_models/Qwen3.5-0.8B-weight-space-programming.model.safetensors-00001-of-00001.safetensors",
       "format": "safetensors",
       "precision": "BF16",
       "sha256": "fd1e42acdd118ac1b300d37500fd2885e75f5a09de3a33010d802bf7f737b553",
@@ -48,9 +48,9 @@
       "path": "/storage/emulated/0/Download/AI_models/Qwen3.5-0.8B-weight-space-programming.IQ4_NL.gguf",
       "format": "GGUF",
       "quantization": "IQ4_NL",
-      "sha256": "f2a562044067cff305142aeb6c4bb81e1c83b8abc04cb858b576a680f633cf90",
+      "sha256": "764f10341af2f2ef3f5e204a0ac5cd4a063baff13307d648b33f0a55db76e833",
       "role": "active_dc_m01_inference_text_vision_mtp",
-      "notes": "Directly quantized from the immutable BF16 Safetensors master through a BF16 GGUF intermediate. llama.cpp default quantizer retains higher-precision Q5_K for selected tensors; effective size is about 5.36 bpw. Vision projector is a separate F16 GGUF."
+      "notes": "Rebuilt 2026-11-28 from the immutable BF16 Safetensors master through a BF16 GGUF intermediate. 335 tensors: 164 IQ4_NL, 28 Q5_K, 1 Q6_K, 140 F32, and 2 BF16. The weight-space-programming edits in blk.15.ffn_down.weight and blk.19.ffn_down.weight are explicitly retained as BF16; the default high-precision mixed tensor policy is preserved. The separate F16 vision projector is unchanged and SHA-256 verified."
     },
     "architecture_config": {
       "source_repository": "Qwen/Qwen3.5-0.8B",
@@ -122,13 +122,13 @@
       "enabled": true,
       "max_pending": 4
     },
-    "threads": 2,
+    "threads": 4,
     "backend": "AUTO",
     "load_mode": "auto",
     "vision_enabled": true,
     "mmproj_path": "/storage/emulated/0/Download/AI_models/Qwen3.5-0.8B-weight-space-programming.mmproj-F16.gguf",
     "mmproj_sha256": "9bd15c9802dd3540cbfcb56278976d55478301e1a433cd02721355a8debe4956",
-    "speculative_type": "draft-mtp",
+    "speculative_type": "none",
     "speculative_draft_max": 3,
     "request_timeout_seconds": 180,
     "image_min_tokens": 1024
@@ -139,6 +139,7 @@
     "tool_calls_enabled": true,
     "max_tool_calls": 3,
     "storage_cache_bytes": 268435456,
+    "reasoning_executor": "CPU",
     "preallocation": {
       "enabled": true,
       "unit_bytes": 536870912,

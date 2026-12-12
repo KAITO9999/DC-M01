@@ -95,24 +95,17 @@ int main(int argc, char** argv) {
     VkDescriptorPool descriptor_pool = VK_NULL_HANDLE; VkCommandPool command_pool = VK_NULL_HANDLE;
     Buffer weights_buffer, hidden_buffer, next_buffer, output_buffer;
     try {
-        if (argc != 5) throw std::runtime_error("usage: vulkan_gru_infer weights.bin shader.spv comma_separated_token_ids max_new_tokens");
+        const bool worker_mode = argc == 4 && std::string(argv[3]) == "--worker";
+        if (!worker_mode && argc != 5)
+            throw std::runtime_error("usage: vulkan_gru_infer weights.bin shader.spv token_ids max_new_tokens | --worker");
         std::ifstream f(argv[1], std::ios::binary);
         if (!f) throw std::runtime_error("weights file missing");
         uint32_t header[4]{}; f.read(reinterpret_cast<char*>(header), sizeof(header));
         if (!f || header[0] != 0x44434d31u) throw std::runtime_error("invalid weights header");
         const uint32_t V = header[1], E = header[2], H = header[3];
-        const uint32_t max_new = std::max(1u, std::min(128u, static_cast<uint32_t>(std::stoul(argv[4]))));
         std::vector<float> weights(static_cast<size_t>(V) * E + 3ull * H * E + 3ull * H * H + 6ull * H + static_cast<size_t>(V) * H + V);
         f.read(reinterpret_cast<char*>(weights.data()), static_cast<std::streamsize>(weights.size() * sizeof(float)));
         if (!f) throw std::runtime_error("truncated weights file");
-        std::vector<uint32_t> prompt; std::string token_text(argv[3]); size_t start = 0;
-        while (start < token_text.size()) {
-            size_t comma = token_text.find(',', start);
-            std::string part = token_text.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
-            if (!part.empty()) prompt.push_back(static_cast<uint32_t>(std::stoul(part)));
-            if (comma == std::string::npos) break; start = comma + 1;
-        }
-        if (prompt.empty()) throw std::runtime_error("empty token sequence");
         VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO}; app.pApplicationName = "DC-M01 Vulkan GRU"; app.apiVersion = VK_API_VERSION_1_1;
         VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO}; ici.pApplicationInfo = &app;
         vkcheck(vkCreateInstance(&ici, nullptr, &instance), "vkCreateInstance");
@@ -167,24 +160,82 @@ int main(int argc, char** argv) {
         VkCommandPoolCreateInfo cpi{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO}; cpi.queueFamilyIndex = family; cpi.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
         vkcheck(vkCreateCommandPool(device, &cpi, nullptr, &command_pool), "vkCreateCommandPool");
         Params params{0, 0, V, E, H};
-        for (uint32_t token : prompt) {
-            if (token >= V) throw std::runtime_error("prompt token out of range");
-            params.mode = 0; params.token_id = token;
-            dispatch(device, queue, command_pool, pipeline, pipeline_layout, descriptor, hidden_buffer, next_buffer, params, H);
+        auto run_request = [&](const std::string& token_text, uint32_t requested_max_new) {
+            std::vector<uint32_t> prompt;
+            size_t start = 0;
+            while (start < token_text.size()) {
+                size_t comma = token_text.find(',', start);
+                std::string part = token_text.substr(
+                    start, comma == std::string::npos ? std::string::npos : comma - start
+                );
+                if (!part.empty()) prompt.push_back(static_cast<uint32_t>(std::stoul(part)));
+                if (comma == std::string::npos) break;
+                start = comma + 1;
+            }
+            if (prompt.empty()) throw std::runtime_error("empty token sequence");
+            const uint32_t max_new = std::max(1u, std::min(128u, requested_max_new));
+            std::memset(hidden_buffer.mapped, 0, H * sizeof(float));
+            std::memset(next_buffer.mapped, 0, H * sizeof(float));
+            for (uint32_t token : prompt) {
+                if (token >= V) throw std::runtime_error("prompt token out of range");
+                params.mode = 0;
+                params.token_id = token;
+                dispatch(device, queue, command_pool, pipeline, pipeline_layout,
+                         descriptor, hidden_buffer, next_buffer, params, H);
+            }
+            std::vector<uint32_t> generated;
+            for (uint32_t step = 0; step < max_new; ++step) {
+                params.mode = 1;
+                dispatch(device, queue, command_pool, pipeline, pipeline_layout,
+                         descriptor, hidden_buffer, next_buffer, params, V);
+                const float* logits = static_cast<const float*>(output_buffer.mapped);
+                uint32_t best = 0;
+                for (uint32_t i = 1; i < V; ++i)
+                    if (logits[i] > logits[best]) best = i;
+                if (best == 1) break;
+                generated.push_back(best);
+                params.mode = 0;
+                params.token_id = best;
+                dispatch(device, queue, command_pool, pipeline, pipeline_layout,
+                         descriptor, hidden_buffer, next_buffer, params, H);
+            }
+            std::string encoded;
+            for (size_t i = 0; i < generated.size(); ++i) {
+                if (i) encoded.push_back(',');
+                encoded += std::to_string(generated[i]);
+            }
+            return encoded;
+        };
+
+        if (worker_mode) {
+            std::cout << "READY\t" << properties.deviceName << std::endl;
+            std::string line;
+            while (std::getline(std::cin, line)) {
+                if (line == "QUIT") {
+                    std::cout << "BYE" << std::endl;
+                    break;
+                }
+                const size_t separator = line.find('\t');
+                if (separator == std::string::npos) {
+                    std::cout << "ERR\tinvalid_request_format" << std::endl;
+                    continue;
+                }
+                try {
+                    const auto requested = static_cast<uint32_t>(
+                        std::stoul(line.substr(0, separator))
+                    );
+                    const auto ids = run_request(line.substr(separator + 1), requested);
+                    std::cout << "OK\t" << ids << std::endl;
+                } catch (const std::exception& error) {
+                    std::cout << "ERR\t" << error.what() << std::endl;
+                }
+            }
+        } else {
+            const uint32_t max_new = static_cast<uint32_t>(std::stoul(argv[4]));
+            const std::string ids = run_request(argv[3], max_new);
+            std::cout << "device=" << properties.deviceName << "\nids=" << ids
+                      << "\nstatus=OK\n";
         }
-        std::vector<uint32_t> generated;
-        for (uint32_t step = 0; step < max_new; ++step) {
-            params.mode = 1;
-            dispatch(device, queue, command_pool, pipeline, pipeline_layout, descriptor, hidden_buffer, next_buffer, params, V);
-            const float* logits = static_cast<const float*>(output_buffer.mapped);
-            uint32_t best = 0; for (uint32_t i = 1; i < V; ++i) if (logits[i] > logits[best]) best = i;
-            if (best == 1) break;
-            generated.push_back(best); params.mode = 0; params.token_id = best;
-            dispatch(device, queue, command_pool, pipeline, pipeline_layout, descriptor, hidden_buffer, next_buffer, params, H);
-        }
-        std::cout << "device=" << properties.deviceName << "\nids=";
-        for (size_t i = 0; i < generated.size(); ++i) { if (i) std::cout << ','; std::cout << generated[i]; }
-        std::cout << "\nstatus=OK\n";
         vkDeviceWaitIdle(device);
         destroy_buffer(device, output_buffer); destroy_buffer(device, next_buffer); destroy_buffer(device, hidden_buffer); destroy_buffer(device, weights_buffer);
         vkDestroyCommandPool(device, command_pool, nullptr); vkDestroyDescriptorPool(device, descriptor_pool, nullptr);

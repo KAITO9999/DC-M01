@@ -14,9 +14,9 @@ import torch
 import torch.nn.functional as F
 
 from src.ai.native.model import EOS_ID, SEP_ID, CharTokenizer, TinyCharGRU
-from src.qat import pack_model_state_dict
 from src.foundations.learning.evidence_weighting import estimate_meta_sample_weights
 from src.foundations.runtime.feature_freeze import FeatureFreezeController
+from src.qat import pack_model_state_dict
 
 
 class OnlineLearningController:
@@ -67,7 +67,7 @@ class OnlineLearningController:
         seen = {(prompt, correction)}
         for row in replay_examples or []:
             if not isinstance(row, dict) or not isinstance(row.get("prompt"), str) or not isinstance(row.get("completion"), str):
-                raise ValueError("replay examples must contain string prompt/completion fields")  # noqa: TRY004 -- preserve established ValueError validation API.
+                raise TypeError("replay examples must contain string prompt/completion fields")
             replay_prompt, replay_completion = row["prompt"].strip(), row["completion"].strip()
             if not replay_prompt or not replay_completion or (replay_prompt, replay_completion) in seen:
                 continue
@@ -102,7 +102,7 @@ class OnlineLearningController:
             if (not isinstance(row, dict)
                     or not isinstance(row.get("prompt"), str)
                     or not isinstance(row.get("completion"), str)):
-                raise ValueError("verified meta examples must contain string prompt/completion fields")
+                raise TypeError("verified meta examples must contain string prompt/completion fields")
             meta_prompt, meta_completion = row["prompt"].strip(), row["completion"].strip()
             key = (meta_prompt, meta_completion)
             if not meta_prompt or not meta_completion or key in meta_seen:
@@ -233,6 +233,26 @@ class OnlineLearningController:
             finally:
                 if temporary.exists():
                     temporary.unlink()
+            inference_export: dict[str, Any] = {"status": "not_configured"}
+            export_path = self.checkpoint_path.with_suffix(".numpy.npz")
+            if export_path.is_file():
+                try:
+                    from src.ai.native.numpy_infer import (
+                        _file_sha256,
+                        export_checkpoint,
+                    )
+                    export_checkpoint(self.checkpoint_path, export_path)
+                    inference_export = {
+                        "status": "refreshed",
+                        "path": str(export_path),
+                        "source_sha256": _file_sha256(self.checkpoint_path),
+                    }
+                except Exception as export_error:  # noqa: BLE001 - checkpoint is already committed; inference fails closed.
+                    inference_export = {
+                        "status": "refresh_failed",
+                        "path": str(export_path),
+                        "error": type(export_error).__name__,
+                    }
             self.updates = next_updates
             self.model.eval()
             return {"updated": True, "loss": float(loss.detach().item()), "updates_this_session": self.updates,
@@ -241,6 +261,7 @@ class OnlineLearningController:
                     "replay_examples": len(examples) - 1,
                     "verified_meta_examples": len(meta_examples),
                     "sample_weighting": sample_weighting,
+                    "inference_export": inference_export,
                     "checkpoint": str(self.checkpoint_path)}
         except Exception:
             self.model.load_state_dict(before)

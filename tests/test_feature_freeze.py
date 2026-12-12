@@ -20,10 +20,31 @@ class FeatureFreezeTests(unittest.TestCase):
             self.assertTrue(state["features"]["agent.autonomous_tools"]["frozen"])
             self.assertTrue(state["features"]["tools.command.execute"]["frozen"])
             self.assertTrue(state["features"]["tools.remote.mcp"]["frozen"])
+            self.assertTrue(state["features"]["learning.dataset.acquire"]["frozen"])
+            self.assertFalse(state["features"]["learning.dataset.acquire"]["hard"])
             self.assertFalse(state["features"]["tools.files.read"]["frozen"])
             with self.assertRaises(FeatureFrozenError):
                 policy.require_enabled("tools.command.execute")
             self.assertIsNone(policy.require_enabled("tools.files.read"))
+
+    def test_media_pdf_generation_and_external_teacher_capabilities_start_frozen(self):
+        with tempfile.TemporaryDirectory() as directory:
+            policy = FeatureFreezeController(Path(directory) / "freeze.json")
+            state = policy.status()
+            features = (
+                "media.decode_pdf",
+                "media.generate_2_5d",
+                "media.generate_video",
+                "media.generate_animation",
+                "teacher.inference",
+                "teacher.output.training_ingest",
+                "evaluation.external_model",
+            )
+            for feature in features:
+                with self.subTest(feature=feature):
+                    self.assertTrue(state["features"][feature]["frozen"])
+                    with self.assertRaises(FeatureFrozenError):
+                        policy.require_enabled(feature)
 
     def test_persisted_policy_matches_registry_hard_freeze_classification(self):
         # The checked-in policy must not accidentally turn a host-approvable
@@ -34,6 +55,8 @@ class FeatureFreezeTests(unittest.TestCase):
         self.assertTrue(state["features"]["model.weight_mutation"]["frozen"])
         self.assertTrue(state["features"]["web.http"]["hard"])
         self.assertTrue(state["features"]["web.http"]["frozen"])
+        self.assertFalse(state["features"]["learning.dataset.acquire"]["hard"])
+        self.assertTrue(state["features"]["learning.dataset.acquire"]["frozen"])
 
     def test_soft_freeze_can_be_toggled_and_persists(self):
         with tempfile.TemporaryDirectory() as directory:

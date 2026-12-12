@@ -79,7 +79,7 @@ class MemoryWorkbenchTests(unittest.TestCase):
         target = workbench.put("temporary", kind="SCRATCH")
         source = workbench.put("derived", kind="KNOWLEDGE", reusable=True,
                                links=[{"relation": "derived_from", "target": target["id"]}])
-        workbench.update_verification(source["id"], "CONFIRMED")
+        workbench.update_verification(source["id"], "CONFIRMED", expected_sha256=workbench.fingerprint(source["id"]), evidence={"kind": "deterministic_check", "check": "unit_test_fixture"})
         workbench.mark_reused(source["id"])
         workbench.mark_reused(source["id"])
         with self.assertRaises(PermissionError):
@@ -165,7 +165,7 @@ class MemoryWorkbenchTests(unittest.TestCase):
         record = workbench.put("speculative", kind="KNOWLEDGE", reusable=True)
         result = workbench.promotion_candidate(record["id"])
         self.assertFalse(result["eligible"])
-        workbench.update_verification(record["id"], "CONFIRMED")
+        workbench.update_verification(record["id"], "CONFIRMED", expected_sha256=workbench.fingerprint(record["id"]), evidence={"kind": "deterministic_check", "check": "unit_test_fixture"})
         workbench.mark_reused(record["id"])
         workbench.mark_reused(record["id"])
         result = workbench.promotion_candidate(record["id"])
@@ -185,6 +185,22 @@ class MemoryWorkbenchTests(unittest.TestCase):
             restored = MemoryWorkbench(store=store)
             self.assertEqual(restored.read(persistent["id"])["payload"], "validated")
             self.assertEqual(restored.list_placements(desk="DYNAMIC"), [])
+
+    def test_mark_reused_persists_static_metadata_and_history(self):
+        with tempfile.TemporaryDirectory() as temp:
+            store = MemoryStore(Path(temp) / "memory")
+            workbench = MemoryWorkbench(store=store)
+            record = workbench.put(
+                "validated reusable knowledge", kind="KNOWLEDGE", desk="STATIC",
+                reality="FACT", interpretation="ORIGINAL", verification="CONFIRMED",
+            )
+            workbench.save_static()
+            workbench.mark_reused(record["id"])
+
+            restored = MemoryWorkbench(store=store)
+            self.assertEqual(restored.read(record["id"])["reuse_count"], 1)
+            events = restored.history(placement_id=record["id"], limit=10)
+            self.assertEqual(events[-1]["operation"], "mark_reused")
 
     def test_resource_reward_penalizes_consumption_without_progress(self):
         idle = WorkspaceEconomics.score(
@@ -339,7 +355,11 @@ class MemoryWorkbenchTests(unittest.TestCase):
         self.assertGreater(signals["curiosity_drive"], 0.0)
         self.assertGreater(signals["skepticism_drive"], 0.0)
 
-        workbench.update_verification(workbench.list_placements(desk="DYNAMIC")[0]["id"], "CONFIRMED")
+        record_id = workbench.list_placements(desk="DYNAMIC")[0]["id"]
+        workbench.update_verification(
+            record_id, "CONFIRMED", expected_sha256=workbench.fingerprint(record_id),
+            evidence={"kind": "deterministic_check", "check": "unit_test_fixture"},
+        )
         # The active task remains the source of completion drive, but uncertainty drives fall.
         checked = workbench.drive_signals()
         self.assertEqual(checked["curiosity_drive"], 0.0)
@@ -584,6 +604,113 @@ class MemoryWorkbenchTests(unittest.TestCase):
                 )
             self.assertEqual(workbench.fingerprint(record["id"]), original_hash)
             self.assertEqual(workbench.read(record["id"])["payload"], {"value": "before"})
+
+
+    def test_model_context_exposes_both_desk_occupancy_and_measured_access_latency(self):
+        workbench = MemoryWorkbench(static_budget_bytes=4096, dynamic_budget_bytes=2048)
+        dynamic = workbench.put({"value": "temporary"}, kind="SCRATCH")
+        static = workbench.put(
+            {"value": "reference"}, kind="REFERENCE", desk="STATIC",
+            reality="FACT", interpretation="ORIGINAL", verification="CONFIRMED",
+        )
+        workbench.read(dynamic["id"])
+        workbench.read(static["id"])
+
+        context = workbench.model_context()
+        desks = context["desks"]
+        self.assertEqual(desks["default"], "DYNAMIC")
+        self.assertIn("dynamic", desks)
+        self.assertIn("static", desks)
+        self.assertGreater(desks["dynamic"]["occupancy"], 0)
+        self.assertGreater(desks["static"]["occupancy"], 0)
+        self.assertEqual(desks["dynamic"]["latency"]["sample_count"], 1)
+        self.assertEqual(desks["static"]["latency"]["sample_count"], 1)
+        self.assertGreaterEqual(desks["dynamic"]["latency"]["p50_ms"], 0)
+        self.assertGreaterEqual(desks["static"]["latency"]["p95_ms"], 0)
+
+    def test_audit_history_is_hash_chained_persistent_and_contains_correction_snapshots(self):
+        with tempfile.TemporaryDirectory() as temp:
+            store = MemoryStore(Path(temp) / "memory")
+            workbench = MemoryWorkbench(store=store)
+            original = workbench.put(
+                {"claim": "incorrect"}, kind="MODEL_INTERPRETATION",
+                reality="HYPOTHETICAL", interpretation="PREDICTED",
+                verification="UNVERIFIED", source={"kind": "model"},
+            )
+            workbench.edit(
+                original["id"], {"claim": "corrected"},
+                source={"kind": "user_correction", "id": "correction-1"},
+                expected_sha256=workbench.fingerprint(original["id"]),
+            )
+
+            events = workbench.history(limit=10)
+            edit = next(event for event in events if event["operation"] == "edit")
+            self.assertEqual(edit["before"]["payload"]["claim"], "incorrect")
+            self.assertEqual(edit["after"]["payload"]["claim"], "corrected")
+            self.assertEqual(edit["after"]["verification"], "UNVERIFIED")
+            self.assertEqual(edit["previous_sha256"], workbench._record_fingerprint(edit["before"]))
+            self.assertEqual(edit["current_sha256"], workbench.fingerprint(original["id"]))
+
+            restored = MemoryWorkbench(store=store)
+            restored_events = restored.history(limit=10)
+            self.assertEqual([event["event_sha256"] for event in restored_events],
+                             [event["event_sha256"] for event in events])
+
+    def test_audit_history_rejects_tampered_hash_chain(self):
+        with tempfile.TemporaryDirectory() as temp:
+            store = MemoryStore(Path(temp) / "memory")
+            workbench = MemoryWorkbench(store=store)
+            workbench.put({"claim": "original"}, kind="FACT")
+            history_path = store.root / "workbench_history.jsonl"
+            lines = history_path.read_text(encoding="utf-8").splitlines()
+            self.assertTrue(lines)
+            lines[0] = lines[0].replace('"operation":"put"', '"operation":"forget"')
+            history_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "history"):
+                MemoryWorkbench(store=store)
+
+
+    def test_model_proposal_can_reference_cleared_dynamic_memory_by_verified_history_hash(self):
+        with tempfile.TemporaryDirectory() as temp:
+            store = MemoryStore(Path(temp) / "memory")
+            workbench = MemoryWorkbench(store=store)
+            original = workbench.put(
+                {"claim": "old dynamic assumption"}, kind="MODEL_INTERPRETATION",
+                reality="HYPOTHETICAL", interpretation="PREDICTED",
+                verification="UNVERIFIED", source={"kind": "model"},
+            )
+            original_event = next(
+                event for event in workbench.history(limit=10, placement_id=original["id"])
+                if event["operation"] == "put"
+            )
+            for index in range(260):
+                workbench.put({"index": index}, kind="SCRATCH")
+            workbench.clear_dynamic()
+            self.assertEqual(workbench.list_placements(desk="DYNAMIC"), [])
+            self.assertTrue(any(
+                event["operation"] == "clear_dynamic"
+                for event in workbench.history(limit=10, placement_id=original["id"])
+            ))
+
+            proposal = workbench.add_model_proposals(
+                interpretation="The prior assumption is being challenged.",
+                related_history_refs=[{
+                    "placement_id": original["id"],
+                    "event_sha256": original_event["event_sha256"],
+                }],
+            )["interpretation"]
+            self.assertEqual(proposal["payload"]["related_history_refs"], [{
+                "placement_id": original["id"],
+                "event_sha256": original_event["event_sha256"],
+            }])
+            self.assertEqual(proposal["verification"], "UNVERIFIED")
+            with self.assertRaisesRegex(ValueError, "history reference"):
+                workbench.add_model_proposals(
+                    interpretation="invalid historical reference",
+                    related_history_refs=[{
+                        "placement_id": original["id"], "event_sha256": "0" * 64,
+                    }],
+                )
 
 
 if __name__ == "__main__":

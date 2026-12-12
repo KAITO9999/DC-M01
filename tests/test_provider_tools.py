@@ -59,6 +59,25 @@ class ExternalProviderToolsTests(unittest.TestCase):
                 session.handle_host({"action": "file_delete", "path": "notes.txt"})
             session.handle_host({"action": "file_delete", "path": "notes.txt", "confirmed": True})
 
+    def test_tool_status_distinguishes_in_process_allowlist_from_external_dispatch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            policy = FeatureFreezeController(Path(temp) / "feature-freeze.json")
+            runtime = _Runtime()
+            runtime.tool_calls_enabled = True
+            runtime.max_tool_calls = 3
+            session = ExternalProviderSession(_Runner(), runtime, "test", freeze_policy=policy)
+            status = session.handle({"action": "tool_status"})
+            self.assertFalse(status["external_autonomous_tool_dispatch_enabled"])
+            self.assertFalse(status["autonomous_model_invocation"])
+            self.assertTrue(status["in_process_tool_loop_configured"])
+            self.assertTrue(status["in_process_tool_loop_enabled"])
+            self.assertEqual(status["in_process_tool_call_limit"], 3)
+            self.assertEqual(status["in_process_tool_loop_scope"], "DCM01MemoryRuntime allowlist only")
+            runtime.max_tool_calls = 0
+            status = session.handle({"action": "tool_status"})
+            self.assertTrue(status["in_process_tool_loop_configured"])
+            self.assertFalse(status["in_process_tool_loop_enabled"])
+
     def test_autonomous_dispatch_freeze_blocks_even_read_only_provider_tools(self):
         with tempfile.TemporaryDirectory() as temp:
             policy = FeatureFreezeController(Path(temp) / "feature-freeze.json")
@@ -119,9 +138,13 @@ class ExternalProviderToolsTests(unittest.TestCase):
             def __init__(self):
                 self.calls = []
 
-            def save_state(self, name, slot_id=0):
+            def save_state(self, name, slot_id=0, context_fingerprint=None, session_id=None):
                 self.calls.append(("save", name, slot_id))
                 return {"name": name, "slot_id": slot_id}
+
+            def find_state(self, *, context_fingerprint, slot_id=0, session_id=None):
+                self.calls.append(("find", context_fingerprint, slot_id, session_id))
+                return {"snapshot_uuid": "snapshot-id"}
 
         with tempfile.TemporaryDirectory() as directory:
             policy = FeatureFreezeController(Path(directory) / "freeze.json")
@@ -137,6 +160,12 @@ class ExternalProviderToolsTests(unittest.TestCase):
             result = session.handle_host({"action": "state_save", "name": "model-state", "slot_id": 2})
             self.assertEqual(result["snapshot"]["slot_id"], 2)
             self.assertEqual(runner.calls, [("save", "model-state", 2)])
+            found = session.handle_host({
+                "action": "state_find", "context_fingerprint": "a" * 64,
+                "slot_id": 2, "session_id": "session-a",
+            })
+            self.assertEqual(found["snapshot"]["snapshot_uuid"], "snapshot-id")
+            self.assertEqual(runner.calls[-1], ("find", "a" * 64, 2, "session-a"))
             with self.assertRaises(ToolAuthorizationError):
                 session.handle({"action": "state_save", "name": "model-state"})
 

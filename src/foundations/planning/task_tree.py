@@ -86,7 +86,47 @@ class TaskTree:
             raise TaskTreeError(f"duplicate graph edge for task node {node_id}")
         if not isinstance(node.get("approved"), bool) or not isinstance(node.get("evidence"), list):
             raise TaskTreeError(f"invalid approval/evidence state for task node {node_id}")
+        observations = node.get("resource_observations", [])
+        if not isinstance(observations, list) or len(observations) > 16:
+            raise TaskTreeError(f"invalid resource observations for task node {node_id}")
+        for observation in observations:
+            self._validate_resource_observation(observation)
         _json_copy(node, "task node")
+
+    @staticmethod
+    def _validate_resource_observation(observation: Any) -> None:
+        if not isinstance(observation, dict) or observation.get("schema_version") != 1:
+            raise TaskTreeError("resource observation has an unsupported schema")
+        observed_at = observation.get("observed_at_unix")
+        if (isinstance(observed_at, bool) or not isinstance(observed_at, (int, float))
+                or not math.isfinite(float(observed_at)) or observed_at < 0):
+            raise TaskTreeError("resource observation timestamp is invalid")
+        if observation.get("scope") != "host_observed_turn_cost" or observation.get("unknown_is_zero") is not False:
+            raise TaskTreeError("resource observation provenance/scope is invalid")
+        metrics = observation.get("metrics")
+        if not isinstance(metrics, dict) or not 1 <= len(metrics) <= 32:
+            raise TaskTreeError("resource observation metrics are invalid")
+        for name, metric in metrics.items():
+            if not isinstance(name, str) or not name or len(name) > 64 or not isinstance(metric, dict):
+                raise TaskTreeError("resource observation metric identity is invalid")
+            status = metric.get("status")
+            if not isinstance(status, str) or status not in {"MEASURED", "ESTIMATED", "UNAVAILABLE"}:
+                raise TaskTreeError(f"resource metric {name} has an invalid measurement status")
+            value = metric.get("value")
+            if status == "UNAVAILABLE":
+                if value is not None:
+                    raise TaskTreeError(f"unavailable resource metric {name} must not have a value")
+            elif (isinstance(value, bool) or not isinstance(value, (int, float))
+                  or not math.isfinite(float(value)) or value < 0):
+                raise TaskTreeError(f"resource metric {name} must have a finite non-negative value")
+            for field in ("unit", "source", "scope"):
+                field_value = metric.get(field)
+                if not isinstance(field_value, str) or not field_value or len(field_value) > 96:
+                    raise TaskTreeError(f"resource metric {name} has invalid {field}")
+            reason = metric.get("reason")
+            if reason is not None and (not isinstance(reason, str) or len(reason) > 160):
+                raise TaskTreeError(f"resource metric {name} has an invalid unavailable reason")
+        _json_copy(observation, "resource observation")
 
     def _load_snapshot(self, snapshot: dict[str, Any]) -> None:
         if snapshot.get("schema_version") != self.SCHEMA_VERSION:
@@ -102,6 +142,9 @@ class TaskTree:
         if not isinstance(events, list) or len(events) > self.MAX_EVENTS:
             raise TaskTreeError("invalid task-tree audit events")
         self._nodes = copy.deepcopy(nodes)
+        for node in self._nodes.values():
+            if isinstance(node, dict):
+                node.setdefault("resource_observations", [])
         for node_id, node in self._nodes.items():
             self._validate_node(node_id, node)
         for node_id, node in self._nodes.items():
@@ -500,6 +543,7 @@ class TaskTree:
                 "title": title.strip(), "goal": goal.strip(), "success_criteria": criteria,
                 "status": "PLANNED", "stage": stage, "priority": priority, "risk": risk,
                 "estimated_cost": estimated, "actual_cost": 0.0, "evidence": [],
+                "resource_observations": [],
                 "block_reason": None, "manual_block_reason": None, "attempts": 0,
                 "revision": 1, "approved": approved, "approval_evidence": None,
                 "reality": reality, "interpretation": interpretation, "source_kind": source_kind,
@@ -755,6 +799,42 @@ class TaskTree:
             node["updated_at"] = time.time()
         return self.get(node_id)
 
+    def record_resource_observation(self, node_id: str, observation: dict[str, Any]) -> dict[str, Any]:
+        """Attach one host-measured cost vector without changing task authorization/state."""
+        prepared = _json_copy(observation, "resource observation")
+        self._validate_resource_observation(prepared)
+        with self._mutation(
+            "resource_observed", node_id=node_id,
+            details={"metric_count": len(prepared["metrics"]), "schema_version": prepared["schema_version"]},
+        ):
+            node = self._node(node_id)
+            rows = list(node.get("resource_observations", []))
+            rows.append(prepared)
+            node["resource_observations"] = rows[-16:]
+            node["revision"] += 1
+            node["updated_at"] = time.time()
+        return self.get(node_id)
+
+    def latest_resource_observation(self, *, exclude_root_id: str | None = None) -> dict[str, Any] | None:
+        """Return the latest host cost vector, excluding a just-created current turn if requested."""
+        with self._lock:
+            candidates: list[tuple[float, str, dict[str, Any]]] = []
+            for node_id, node in self._nodes.items():
+                if exclude_root_id is not None and node.get("tree_id") == exclude_root_id:
+                    continue
+                for observation in node.get("resource_observations", []):
+                    candidates.append((float(observation["observed_at_unix"]), node_id, observation))
+            if not candidates:
+                return None
+            _observed_at, node_id, observation = max(candidates, key=lambda row: (row[0], row[1]))
+            node = self._node(node_id)
+            return {
+                "task_id": node_id,
+                "tree_id": node["tree_id"],
+                "task_title": node["title"],
+                "observation": copy.deepcopy(observation),
+            }
+
     def context(self, root_id: str, *, max_nodes: int = 64) -> dict[str, Any]:
         if isinstance(max_nodes, bool) or not isinstance(max_nodes, int) or not 1 <= max_nodes <= 256:
             raise ValueError("max_nodes must be in [1, 256]")
@@ -770,8 +850,11 @@ class TaskTree:
                     "id", "parent_id", "children", "depends_on", "title", "goal",
                     "success_criteria", "status", "stage", "priority", "risk",
                     "approved", "reality", "interpretation", "source_kind",
-                    "action", "block_reason", "revision",
-                )} | {"execution_authorized": False})
+                    "action", "block_reason", "revision", "estimated_cost", "actual_cost",
+                )} | {
+                    "resource_observation_count": len(row.get("resource_observations", [])),
+                    "execution_authorized": False,
+                })
             return {
                 "schema_version": self.SCHEMA_VERSION, "root_id": root_id,
                 "revision": self._revision, "nodes": nodes, "truncated": truncated,

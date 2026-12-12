@@ -9,6 +9,7 @@ import json
 import re
 from typing import Any, ClassVar
 
+from src.foundations.compute.executor import CPUExecutor
 from src.foundations.memory.workbench import MemoryWorkbench
 from src.memory_compute import (
     RELATIONS,
@@ -106,6 +107,40 @@ class WorkbenchReadOnlyTools:
             "read_mode": "exact_id",
         }
 
+    def history(self, *, placement_id: str | None = None, limit: int = 3) -> dict[str, Any]:
+        if placement_id is not None and (not isinstance(placement_id, str) or not placement_id or len(placement_id) > 64):
+            raise ValueError("placement_id must be a non-empty identifier up to 64 characters")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 5:
+            raise ValueError("history limit must be an integer between 1 and 5")
+        events = self.workbench.history(limit=limit, placement_id=placement_id)
+        bounded: list[dict[str, Any]] = []
+        for event in events:
+            item = {key: event.get(key) for key in (
+                "sequence", "timestamp", "operation", "placement_id", "previous_sha256",
+                "current_sha256", "event_sha256", "previous_event_sha256", "details",
+            )}
+            for field in ("before", "after"):
+                record = event.get(field)
+                if record is None:
+                    item[field] = None
+                    continue
+                encoded = json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                item[field] = (
+                    record if len(encoded.encode("utf-8")) <= 4096
+                    else {key: record.get(key) for key in (
+                        "id", "kind", "reality", "interpretation", "verification", "source", "address",
+                    )} | {"payload_omitted": True}
+                )
+            bounded.append(item)
+        return {
+            "status": "ok",
+            "content_authority": "untrusted_memory_data",
+            "events": bounded,
+            "result_count": len(bounded),
+            "history_integrity": "hash_chain_verified_on_read",
+            "integrity_limitations": "detects broken or modified chain entries; not an authenticated signature against a full-file rewrite by a filesystem-authorized actor",
+        }
+
 
 class WorkbenchReadOnlyCompute:
     """Run bounded read-only MemoryComputeSpace programs over a Workbench snapshot."""
@@ -118,10 +153,11 @@ class WorkbenchReadOnlyCompute:
     MAX_FACTS = 128
     MAX_INSTRUCTIONS = 32
 
-    def __init__(self, workbench: MemoryWorkbench) -> None:
+    def __init__(self, workbench: MemoryWorkbench, *, executor: Any | None = None) -> None:
         if not isinstance(workbench, MemoryWorkbench):
             raise TypeError("workbench must be a MemoryWorkbench")
         self.workbench = workbench
+        self.executor = executor if executor is not None else CPUExecutor()
 
     def _build_space(self) -> tuple[MemoryComputeSpace, dict[str, Any]]:
         rows = sorted(self.workbench.list_placements(), key=lambda row: str(row.get("id", "")))
@@ -213,7 +249,7 @@ class WorkbenchReadOnlyCompute:
         if len(program) > self.MAX_INSTRUCTIONS:
             raise MemoryProgramError("instruction budget exceeded")
         space, snapshot = self._build_space()
-        result = space.execute(program)
+        result = space.execute(program, executor=self.executor)
         return {
             "read_only": True,
             "content_authority": "untrusted_memory_data",

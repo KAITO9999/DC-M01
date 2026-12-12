@@ -96,6 +96,13 @@ class NumpyTinyCharGRU:
         self.vocab = vocab
         self.char_to_id = {char: index for index, char in enumerate(vocab)}
         self.attention = bool(config.get("attention_io_mode", False))
+        line_break_ids = {
+            self.char_to_id[token]
+            for token in ("\n", "\r", "<0x0A>", "<0x0D>")
+            if token in self.char_to_id
+        }
+        self._line_break_token_ids = frozenset(line_break_ids)
+        self.last_generation_stop_reason = None
         embedding = arrays["embedding__weight"]
         self.hidden = int(arrays["gru__weight_hh_l0"].shape[1])
         expected = {
@@ -115,7 +122,18 @@ class NumpyTinyCharGRU:
         self._wo = arrays["output__weight"]
         self._bo = arrays["output__bias"]
         # Input projection is token-only, so it is precomputed for the whole vocabulary.
-        self._input_projection = embedding @ arrays["gru__weight_ih_l0"].T + arrays["gru__bias_ih_l0"]
+        self._input_projection = np.ascontiguousarray(
+            embedding @ arrays["gru__weight_ih_l0"].T + arrays["gru__bias_ih_l0"],
+            dtype=np.float32,
+        )
+        self._use_rust_kernel = os.environ.get("DC_M01_NUMPY_GRU_RUST", "0") == "1"
+        self._native_core = None
+        if self._use_rust_kernel:
+            from src.rust_core import RustControlCore
+            self._native_core = RustControlCore()
+            if not self._native_core.gru_step_available:
+                self._native_core = None
+                self._use_rust_kernel = False
 
     @classmethod
     def load(cls, export_path: str | Path, *, checkpoint_path: str | Path | None = None):
@@ -134,6 +152,12 @@ class NumpyTinyCharGRU:
     def _step(self, token: int, state: np.ndarray) -> np.ndarray:
         size = self.hidden
         gate_input = self._input_projection[token]
+        if self._use_rust_kernel and self._native_core is not None:
+            output = np.empty(self.hidden, dtype=np.float32)
+            if self._native_core.gru_step_into(
+                gate_input, self._wh, self._bh, state, output
+            ):
+                return output
         gate_hidden = self._wh @ state + self._bh
         reset = _sigmoid(gate_input[:size] + gate_hidden[:size])
         update = _sigmoid(gate_input[size:2 * size] + gate_hidden[size:2 * size])
@@ -187,6 +211,12 @@ class NumpyTinyCharGRU:
         return self._logits(states[:count])
 
     def generate(self, prompt: str, max_new_tokens: int = 32) -> str:
+        from src.ai.native.generation_guard import GenerationCycleGuard
+
+        self.last_generation_stop_reason = None
+        cycle_guard = GenerationCycleGuard(
+            line_break_token_ids=self._line_break_token_ids
+        )
         ids = self._encode(prompt)
         limit = max(0, int(max_new_tokens))
         states, state, count = self._run_prefix(ids, len(ids) + limit + 1)
@@ -196,6 +226,10 @@ class NumpyTinyCharGRU:
             if next_id == EOS_ID:
                 break
             generated.append(next_id)
+            cycle = cycle_guard.push(next_id)
+            if cycle is not None:
+                self.last_generation_stop_reason = cycle
+                break
             state = self._step(next_id, state)
             states[count] = state
             count += 1
@@ -214,6 +248,8 @@ def verify(checkpoint_path: Path, export_path: Path, cases: int, seed: int) -> d
 
     checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
     tokenizer = CharTokenizer.from_vocab(checkpoint["tokenizer_vocab"])
+    from src.ai.native.tokenizer_contract import validate_checkpoint_tokenizer
+    validate_checkpoint_tokenizer(checkpoint, tokenizer)
     reference = TinyCharGRU(**checkpoint["model_config"])
     reference.load_state_dict(checkpoint["model_state_dict"])
     reference.eval()

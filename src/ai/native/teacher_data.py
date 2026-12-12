@@ -514,15 +514,93 @@ class TeacherDataset:
         return {"observations_synced": added, "rows_skipped": skipped}
 
     def approved_training_pairs(self) -> list[dict[str, Any]]:
-        """Return approved SFT pairs with provenance preserved outside the text."""
-        return [{
-            "prompt": row["prompt"],
-            "completion": row["answer"],
-            "teacher_artifact_id": row["id"],
-            "teacher_provenance": row["provenance"],
-            "validation": row["validation"],
-        } for row in self.list() if row.get("status") == "approved"
-          and row.get("validation", {}).get("status") == "passed"]
+        """Return only approved SFT pairs; H-Net/HMDLM-specific corpora are routed to their dedicated trainers."""
+        pairs = []
+        for row in self.list():
+            if row.get("status") != "approved" or row.get("validation", {}).get("status") != "passed":
+                continue
+            recipes = row.get("metadata", {}).get("training_recipes")
+            if isinstance(recipes, list) and not any(
+                isinstance(recipe, dict) and recipe.get("track_id") == "sft"
+                for recipe in recipes
+            ):
+                continue
+            pairs.append({
+                "prompt": row["prompt"],
+                "completion": row["answer"],
+                "teacher_artifact_id": row["id"],
+                "teacher_provenance": row["provenance"],
+                "validation": row["validation"],
+            })
+        return pairs
+
+    def approved_track_examples(self, *, track_id: str | None = None) -> list[dict[str, Any]]:
+        """Prepare approved records for their declared H-Net/HMDLM/SFT tracks.
+
+        H-Net examples remain structural-sequence descriptors. HMDLM examples are
+        prompt/completion sequence rows for the dedicated masked-diffusion trainer;
+        neither track is silently converted into TinyCharGRU SFT pairs.
+        """
+        from src.ai.native.training_recipes import (
+            build_training_recipes,
+            validate_training_recipes,
+        )
+
+        if track_id is not None and track_id not in {"hnet", "hmdlm", "sft"}:
+            raise ValueError("track_id is not a supported learning track")
+        prepared: list[dict[str, Any]] = []
+        for row in self.list():
+            if row.get("status") != "approved" or row.get("validation", {}).get("status") != "passed":
+                continue
+            metadata = row.get("metadata", {})
+            source_policy = metadata.get("source_policy", {}) if isinstance(metadata, dict) else {}
+            recipes_value = metadata.get("training_recipes") if isinstance(metadata, dict) else None
+            if recipes_value is None:
+                recipes_value = build_training_recipes(
+                    source_type=str(source_policy.get("source_type", "manual_teacher_pair")),
+                    target_tracks=source_policy.get("target_tracks", ["General distillation"]),
+                    target_skills=source_policy.get("target_skills", []),
+                )
+            recipes = validate_training_recipes(recipes_value)
+            for recipe in recipes:
+                current_track = recipe["track_id"]
+                if track_id is not None and current_track != track_id:
+                    continue
+                common = {
+                    "track_id": current_track,
+                    "recipe": recipe,
+                    "teacher_artifact_id": row["id"],
+                    "teacher_provenance": row["provenance"],
+                    "validation": row["validation"],
+                    "source_sha256": metadata.get("source_sha256", row.get("content_sha256")),
+                }
+                if current_track == "sft":
+                    prepared.append({
+                        **common, "prompt": row["prompt"], "completion": row["answer"],
+                    })
+                elif current_track in {"hnet", "hmdlm"}:
+                    training_text = metadata.get("training_text")
+                    if not isinstance(training_text, str) or not training_text.strip():
+                        training_text = row["prompt"] + "\n" + row["answer"]
+                    if current_track == "hmdlm":
+                        provenance = row.get("provenance", {})
+                        source_family = source_policy.get("source_family") or metadata.get("source_family")
+                        if not isinstance(source_family, str) or not source_family.strip():
+                            continue
+                        example = {
+                            **common,
+                            "prompt": row["prompt"],
+                            "completion": row["answer"],
+                            "source_family": source_family,
+                        }
+                        if isinstance(metadata.get("hierarchy_ids"), list):
+                            example["hierarchy_ids"] = list(metadata["hierarchy_ids"])
+                            example["hierarchy_labeler_id"] = str(metadata.get("hierarchy_labeler_id") or "provided")
+                        prepared.append(example)
+                    else:
+                        prepared.append({**common, "input_text": training_text})
+
+        return prepared
 
 
 def merge_approved_teacher_rows(

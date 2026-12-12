@@ -44,6 +44,84 @@ class TeacherDatasetTests(unittest.TestCase):
         self.assertEqual(merged[-1]["teacher_provenance"]["teacher_id"], "T")
         self.assertEqual(len(base), 1)
 
+    def test_retired_semantic_triplet_track_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dataset = TeacherDataset(Path(tmp) / "teacher.jsonl")
+            with self.assertRaisesRegex(ValueError, "supported learning track"):
+                dataset.approved_track_examples(track_id="semantic_triplet")
+
+    def test_approved_track_examples_route_hnet_and_hmdlm_away_from_generic_sft(self):
+        from src.ai.native.training_recipes import build_training_recipes
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dataset = TeacherDataset(Path(tmp) / "teacher.jsonl")
+            metadata = {
+                "source_policy": {
+                    "source_type": "raw_text_corpus",
+                    "target_tracks": ["H-Net", "HMDLM masked-diffusion candidate"],
+                    "target_skills": ["Japanese continuous text"],
+                    "source_family": "local-import-family",
+                },
+                "training_recipes": build_training_recipes(
+                    source_type="raw_text_corpus",
+                    target_tracks=["H-Net", "HMDLM masked-diffusion candidate"],
+                    target_skills=["Japanese continuous text"],
+                ),
+            }
+            row = dataset.ingest(
+                prompt="source prefix", answer="source continuation",
+                teacher_id="dataset:demo", model_version="v1", source="local-import",
+                task_id="raw-1", metadata=metadata,
+            )
+            dataset.promote(row["id"], validation={"status": "passed", "checks": ["source-reviewed"]})
+            tracks = dataset.approved_track_examples()
+            self.assertEqual({item["track_id"] for item in tracks}, {"hnet", "hmdlm"})
+            hmdlm_rows = [item for item in tracks if item["track_id"] == "hmdlm"]
+            self.assertTrue(all(item["input_text"] == "source prefix\nsource continuation" for item in tracks if item["track_id"] == "hnet"))
+            self.assertEqual(len(hmdlm_rows), 1)
+            self.assertEqual(hmdlm_rows[0]["prompt"], "source prefix")
+            self.assertEqual(hmdlm_rows[0]["completion"], "source continuation")
+            self.assertEqual(hmdlm_rows[0]["source_family"], "local-import-family")
+            self.assertEqual(dataset.approved_training_pairs(), [])
+
+    def test_hnet_hmdlm_composition_is_not_a_separate_recipe_yet(self):
+        from src.ai.native.training_recipes import build_training_recipes
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dataset = TeacherDataset(Path(tmp) / "teacher.jsonl")
+            recipes = build_training_recipes(
+                source_type="approved_composition_corpus",
+                target_tracks=["H-Net HMDLM composition"],
+            )
+            row = dataset.ingest(
+                prompt="observed prefix", answer="target continuation",
+                teacher_id="dataset:hnet-hmdlm", model_version="v1", source="local-import",
+                task_id="hnet-hmdlm-1", metadata={"training_recipes": recipes},
+            )
+            dataset.promote(row["id"], validation={"status": "passed", "checks": ["reviewed"]})
+            self.assertEqual(recipes, [])
+            examples = dataset.approved_track_examples()
+            self.assertEqual(examples, [])
+            self.assertEqual(dataset.approved_training_pairs(), [])
+
+    def test_approved_sft_recipe_remains_available_to_tinychar_sft(self):
+        from src.ai.native.training_recipes import build_training_recipes
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dataset = TeacherDataset(Path(tmp) / "teacher.jsonl")
+            recipes = build_training_recipes(
+                source_type="model_generated_instruction_dataset",
+                target_tracks=["General distillation"],
+            )
+            row = dataset.ingest(
+                prompt="answer this", answer="answer",
+                teacher_id="dataset:sft", model_version="v1", source="local-import",
+                task_id="sft-1", metadata={"training_recipes": recipes},
+            )
+            dataset.promote(row["id"], validation={"status": "passed", "checks": ["reviewed"]})
+            self.assertEqual(len(dataset.approved_training_pairs()), 1)
+            self.assertEqual(dataset.approved_track_examples(track_id="sft")[0]["completion"], "answer")
+
     def test_training_export_includes_only_approved_rows_with_provenance(self):
         with tempfile.TemporaryDirectory() as tmp:
             dataset = TeacherDataset(Path(tmp) / "teacher.jsonl")

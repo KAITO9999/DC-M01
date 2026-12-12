@@ -196,5 +196,70 @@ class RuntimeBackendTests(unittest.TestCase):
         self.assertEqual(detected["OpenCL_NPU"], "DEPRECATED_NOT_AN_NPU_INDICATOR")
 
 
+    def test_litert_sidecar_detection_reports_task_scoped_devices(self):
+        from unittest.mock import patch
+        from src.runtime_backends import _litert_sidecar_status
+
+        class FakeClient:
+            def __init__(self, *, timeout):
+                self.timeout = timeout
+
+            def probe(self):
+                return {
+                    "backend": "LiteRT",
+                    "cpu_available": True,
+                    "npu_available": True,
+                    "available_accelerators": ["CPU", "NPU"],
+                    "gpu_execution_fully_confirmed": False,
+                }
+
+        with patch("src.foundations.compute.litert_npu_sidecar.LiteRTNpuSidecarClient", FakeClient):
+            status = _litert_sidecar_status(gpu_allowed=True, npu_allowed=True)
+        self.assertEqual(status["LiteRT_Sidecar"], "ONLINE")
+        self.assertEqual(status["LiteRT_CPU"], "OK")
+        self.assertEqual(status["LiteRT_NPU"], "OK")
+        self.assertEqual(status["LiteRT_GPU"], "NOT_READY")
+
+    def test_litert_sidecar_detection_respects_feature_freeze(self):
+        from unittest.mock import patch
+        from src.runtime_backends import _litert_sidecar_status
+
+        class FakeClient:
+            def __init__(self, *, timeout):
+                self.timeout = timeout
+
+            def probe(self):
+                return {
+                    "backend": "LiteRT",
+                    "cpu_available": True,
+                    "npu_available": True,
+                    "available_accelerators": ["CPU", "NPU"],
+                    "gpu_execution_fully_confirmed": False,
+                }
+
+        with patch("src.foundations.compute.litert_npu_sidecar.LiteRTNpuSidecarClient", FakeClient):
+            status = _litert_sidecar_status(gpu_allowed=True, npu_allowed=False)
+        self.assertEqual(status["LiteRT_CPU"], "OK")
+        self.assertEqual(status["LiteRT_NPU"], "FEATURE_FROZEN")
+        self.assertEqual(status["LiteRT_GPU"], "NOT_READY")
+
+    def test_litert_sidecar_absence_degrades_without_failing_cpu_runtime(self):
+        from unittest.mock import patch
+        from src.runtime_backends import _litert_sidecar_status
+
+        class OfflineClient:
+            def __init__(self, *, timeout):
+                self.timeout = timeout
+
+            def probe(self):
+                raise ConnectionError("sidecar offline")
+
+        with patch("src.foundations.compute.litert_npu_sidecar.LiteRTNpuSidecarClient", OfflineClient):
+            status = _litert_sidecar_status(gpu_allowed=True, npu_allowed=True)
+        self.assertEqual(status["LiteRT_Sidecar"], "NOT_READY:ConnectionError")
+        self.assertEqual(status["LiteRT_CPU"], "NOT_READY")
+        self.assertEqual(status["LiteRT_NPU"], "NOT_READY")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -197,6 +197,19 @@ def builtin_registry(root: str | Path | None = None) -> ProviderRegistry:
             integration="Native char-GRU provider; lifecycle is owned by ProviderSupervisor.",
         ),
         ProviderManifest(
+            id="native-masked-diffusion", title="HMDLM / BLT-D masked-diffusion candidate", family="native",
+            capabilities=("chat", "inference_only", "byte_latent", "discrete_diffusion",
+                          "hierarchical_masked_diffusion", "hnet_optional"),
+            status="experimental", entrypoint="src.ai.native.diffusion_provider:create_session",
+            integration="Explicitly selected experimental masked-diffusion provider. Loads provenance-bearing HMDLM or independent BLT-D candidate checkpoints; H-Net remains a separate optional structural segmenter. Training and promotion remain separate.",
+        ),
+        ProviderManifest(
+            id="tinychargru-numpy", title="TinyCharGRU Torch-free NumPy worker", family="native",
+            capabilities=("chat", "inference_only", "torch_free_worker"),
+            status="experimental", entrypoint="src.ai.native.numpy_worker_provider:create_session",
+            integration="Opt-in inference-only provider. ProviderSupervisor owns the session; a supervised child process runs the NumPy export without importing Torch. Training and tool execution are not exposed.",
+        ),
+        ProviderManifest(
             id="qwen35-memory", title="Qwen3.5-0.8B under DC-M01 memory control", family="external",
             capabilities=("chat", "observed_state", "logical_memory", "persisted_history",
                           "external_slot_state", "dc_m01_tool_context", "immutable_model_metadata"),

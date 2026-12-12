@@ -6,9 +6,15 @@ BPE/SentencePiece tokens.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
 import math
+from dataclasses import asdict, dataclass
 from typing import Any, Mapping, Sequence
+
+from src.ai.native.attention_policy import (
+    ATTENTION_KEY_BLOCK_SIZE,
+    ATTENTION_QUERY_BLOCK_SIZE,
+    ATTENTION_SCORE_ELEMENT_LIMIT,
+)
 
 
 @dataclass(frozen=True)
@@ -368,17 +374,40 @@ def estimate_memory_usage(
             heads -= 1
         activation_bytes = batch_size * context_tokens * (hidden + embedding) * element_bytes
         recurrent_bytes = batch_size * layers * hidden * element_bytes
-        attention_bytes = (
-            batch_size * heads * context_tokens * context_tokens * element_bytes
-            if bool(getattr(model, "attention_io_mode", False)) else 0
+        attention_enabled = bool(getattr(model, "attention_io_mode", False))
+        score_elements = batch_size * heads * context_tokens * context_tokens
+        dense_score_bytes = score_elements * element_bytes if attention_enabled else 0
+        attention_blockwise = (
+            attention_enabled and score_elements > ATTENTION_SCORE_ELEMENT_LIMIT
         )
+        if attention_blockwise:
+            query_tile = min(context_tokens, ATTENTION_QUERY_BLOCK_SIZE)
+            key_tile = min(context_tokens, ATTENTION_KEY_BLOCK_SIZE)
+            score_tile_bytes = batch_size * heads * query_tile * key_tile * element_bytes
+            causal_mask_bytes = query_tile * key_tile
+            attention_workspace_bytes = 2 * score_tile_bytes + causal_mask_bytes
+        elif attention_enabled:
+            # Dense CPU path keeps score and softmax probability matrices live;
+            # the causal boolean mask is another bounded Q×K allocation.
+            causal_mask_bytes = context_tokens * context_tokens
+            score_tile_bytes = dense_score_bytes
+            attention_workspace_bytes = 2 * dense_score_bytes + causal_mask_bytes
+        else:
+            causal_mask_bytes = 0
+            score_tile_bytes = 0
+            attention_workspace_bytes = 0
         family = "TinyCharGRU"
         basis = "model_structure_estimate"
-        working_bytes = activation_bytes + recurrent_bytes + attention_bytes
+        working_bytes = activation_bytes + recurrent_bytes + attention_workspace_bytes
         details = {
             "activation_bytes": activation_bytes,
             "recurrent_state_bytes": recurrent_bytes,
-            "attention_matrix_bytes": attention_bytes,
+            "attention_matrix_bytes": dense_score_bytes,
+            "attention_score_workspace_bytes": attention_workspace_bytes,
+            "attention_score_tile_bytes": score_tile_bytes,
+            "attention_dense_score_bytes_theoretical": dense_score_bytes,
+            "attention_causal_mask_bytes_estimate": causal_mask_bytes,
+            "attention_blockwise": attention_blockwise,
         }
     else:
         config = getattr(model, "config", None)

@@ -19,6 +19,15 @@ from src.ai.native.attention import (
     blockwise_scaled_dot_product_attention,
     dense_scaled_dot_product_attention,
 )
+from src.ai.native.attention_policy import (
+    ATTENTION_KEY_BLOCK_SIZE as _ATTENTION_KEY_BLOCK_SIZE,
+)
+from src.ai.native.attention_policy import (
+    ATTENTION_QUERY_BLOCK_SIZE as _ATTENTION_QUERY_BLOCK_SIZE,
+)
+from src.ai.native.attention_policy import (
+    ATTENTION_SCORE_ELEMENT_LIMIT as _ATTENTION_SCORE_ELEMENT_LIMIT,
+)
 from src.ai.native.generation_guard import GenerationCycleGuard
 from src.ai.native.latent_experts import LatentExpertPool
 
@@ -27,11 +36,6 @@ EOS_ID = 1
 SEP_ID = 2
 UNK_ID = 3
 SPECIAL_COUNT = 4
-
-# Keep small attention problems on the simple dense path; tile larger matrices.
-_ATTENTION_SCORE_ELEMENT_LIMIT = 1_048_576
-_ATTENTION_QUERY_BLOCK_SIZE = 128
-_ATTENTION_KEY_BLOCK_SIZE = 512
 
 
 class CharTokenizer:

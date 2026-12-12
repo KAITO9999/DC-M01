@@ -9,6 +9,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from src.ai.external.llama_snapshot_store import build_context_fingerprint
+
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -92,19 +94,41 @@ class ModelTestSuite:
                 "Return exactly the number 19. No other text.",
                 max_new_tokens=max_new_tokens,
             )
-            saved = runner.save_state("roundtrip", slot_id=0)
+            context_fingerprint = build_context_fingerprint(
+                [
+                    {"role": "user", "content": "Return exactly the number 19. No other text."},
+                    {"role": "assistant", "content": str(generated.get("text", ""))},
+                ],
+                generation_config={
+                    "max_new_tokens": max_new_tokens,
+                    "purpose": "opaque-slot-state-suite",
+                    "completion_mode": True,
+                },
+                chat_template_sha256=runner.model_sha256,
+                tokenizer_sha256=runner.model_sha256,
+            )
+            saved = runner.save_state(
+                "roundtrip", slot_id=0,
+                context_fingerprint=context_fingerprint,
+                session_id=test_id,
+            )
             erased = runner.erase_slot(0)
-            restored = runner.restore_state("roundtrip", slot_id=0)
+            restored = runner.restore_state(
+                "roundtrip", slot_id=0, context_fingerprint=context_fingerprint,
+            )
             deleted = runner.delete_state("roundtrip")
             generation_text = generated.get("text")
             generation_smoke_passed = isinstance(generation_text, str) and bool(generation_text.strip())
             state_roundtrip_passed = (
-                isinstance(saved.get("byte_count"), int)
-                and not isinstance(saved.get("byte_count"), bool)
-                and saved["byte_count"] > 0
+                isinstance(saved.get("raw_byte_count"), int)
+                and not isinstance(saved.get("raw_byte_count"), bool)
+                and saved["raw_byte_count"] > 0
+                and isinstance(saved.get("stored_byte_count"), int)
+                and saved["stored_byte_count"] > 0
                 and isinstance(erased.get("n_erased"), int)
                 and not isinstance(erased.get("n_erased"), bool)
                 and erased["n_erased"] >= 0
+                and restored.get("context_verified") is True
                 and isinstance(restored.get("restore", {}).get("n_restored"), int)
                 and restored["restore"]["n_restored"] > 0
                 and isinstance(deleted.get("deleted"), list)

@@ -10,6 +10,8 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
+import stat
 import struct
 import tempfile
 import zipfile
@@ -195,6 +197,141 @@ def create_runtime_bundle(
         "files": files,
     }
 
+
+
+def install_runtime_archive(
+    runtime_archive: str | Path,
+    destination: str | Path,
+) -> dict[str, Any]:
+    """Install the validated five-library runtime ZIP into a local cache.
+
+    This extends the existing QAIRT export validator. The host Android
+    libraries and Hexagon DSP skeleton keep their architecture-specific paths.
+    Existing different runtime directories are preserved, not overwritten.
+    """
+    source_path = Path(runtime_archive).expanduser().resolve()
+    destination_path = Path(destination).expanduser().resolve()
+    if not source_path.is_file():
+        raise QualcommNpuRuntimeError(f"QAIRT runtime archive does not exist: {source_path}")
+    if source_path == destination_path or destination_path in source_path.parents:
+        raise QualcommNpuRuntimeError("runtime destination must not overwrite or contain the source archive")
+
+    archive_digest = _sha256(source_path)
+    manifest_path = destination_path / "runtime-manifest.json"
+    if destination_path.exists():
+        try:
+            existing = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if existing.get("archive_sha256") == archive_digest:
+                for item in existing["files"]:
+                    path = destination_path / item["source"]
+                    if (
+                        not path.is_file()
+                        or path.is_symlink()
+                        or path.stat().st_size != item["size_bytes"]
+                        or _sha256(path) != item["sha256"]
+                        or _elf_machine(path, item["elf_machine"]) != item["elf_machine"]
+                    ):
+                        raise QualcommNpuRuntimeError("installed QAIRT runtime failed integrity verification")
+                return existing
+        except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError) as error:
+            if isinstance(error, QualcommNpuRuntimeError):
+                raise
+        raise FileExistsError(
+            f"a different or incomplete QAIRT runtime already exists at {destination_path}; it was preserved"
+        )
+
+    expected_prefix = f"qairt/{EXPECTED_QAIRT_VERSION}/"
+    expected_names = {expected_prefix + relative: relative for relative in REQUIRED_QAIRT_FILES}
+    destination_path.parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix=f".{destination_path.name}.staging-", dir=destination_path.parent))
+    try:
+        try:
+            archive = zipfile.ZipFile(source_path, "r")
+        except (OSError, zipfile.BadZipFile) as error:
+            raise QualcommNpuRuntimeError(f"cannot read QAIRT runtime ZIP: {error}") from error
+        files: list[dict[str, Any]] = []
+        total_bytes = 0
+        with archive:
+            entries = archive.infolist()
+            if len(entries) != len(expected_names):
+                raise QualcommNpuRuntimeError("runtime ZIP must contain exactly the five expected QAIRT libraries")
+            seen: set[str] = set()
+            for info in entries:
+                name = info.filename.replace("\\", "/")
+                if name not in expected_names or name in seen or info.is_dir():
+                    raise QualcommNpuRuntimeError(f"unexpected or duplicate QAIRT runtime entry: {name}")
+                mode = (info.external_attr >> 16) & 0xFFFF
+                if stat.S_ISLNK(mode):
+                    raise QualcommNpuRuntimeError(f"symbolic links are not accepted in QAIRT runtime ZIP: {name}")
+                if info.file_size <= 0 or info.file_size > MAX_LIBRARY_BYTES:
+                    raise QualcommNpuRuntimeError(f"{name} has an invalid or oversized library entry")
+                relative = expected_names[name]
+                output = staging / relative
+                output.parent.mkdir(parents=True, exist_ok=True)
+                copied = 0
+                with archive.open(info, "r") as input_stream, output.open("xb") as output_stream:
+                    while True:
+                        block = input_stream.read(1024 * 1024)
+                        if not block:
+                            break
+                        copied += len(block)
+                        total_bytes += len(block)
+                        if copied > MAX_LIBRARY_BYTES or total_bytes > MAX_TOTAL_BYTES:
+                            raise QualcommNpuRuntimeError("QAIRT runtime ZIP exceeds the extraction size limit")
+                        output_stream.write(block)
+                if copied != info.file_size:
+                    raise QualcommNpuRuntimeError(f"{name} extracted size does not match its ZIP entry")
+                expected_machine = REQUIRED_QAIRT_FILES[relative]
+                actual_machine = _elf_machine(output, expected_machine)
+                if actual_machine != expected_machine:
+                    raise QualcommNpuRuntimeError(
+                        f"{name} has ELF machine {actual_machine}; expected {expected_machine}"
+                    )
+                output.chmod(0o600)
+                files.append({
+                    "name": output.name,
+                    "source": relative,
+                    "size_bytes": copied,
+                    "sha256": _sha256(output),
+                    "elf_machine": expected_machine,
+                })
+                seen.add(name)
+        if seen != set(expected_names):
+            raise QualcommNpuRuntimeError("QAIRT runtime ZIP is missing one or more required libraries")
+
+        manifest: dict[str, Any] = {
+            "schema_version": 1,
+            "runtime": "qualcomm-qnn-htp",
+            "soc_model": TARGET_SOC_MODEL,
+            "hexagon_arch": TARGET_HEXAGON_ARCH,
+            "qairt_version": EXPECTED_QAIRT_VERSION,
+            "archive_sha256": archive_digest,
+            "files": files,
+            "memory_topology": {
+                "physical_backing": "LPDDR5X_SHARED",
+                "logical_allocator_nodes": {
+                    "HOST_RAM": "CPU and host allocations",
+                    "GPU0_VRAM": "Adreno-reported GPU allocator budget",
+                    "HTP0": "Hexagon HTP tensor and session allocations",
+                    "HTP0_REPACK": "separate repack allocator view backed by shared LPDDR",
+                    "NPU0_VTCM": "on-chip HTP scratch; include only when measured",
+                },
+                "physical_capacity_accounting": "count LPDDR5X once; do not sum logical allocator budgets",
+                "htp_process_domain_map_limit": "virtual address mapping limit, not physical memory",
+                "unknown_telemetry": "unknown_not_zero",
+            },
+        }
+        manifest_file = staging / "runtime-manifest.json"
+        manifest_file.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        manifest_file.chmod(0o600)
+        for directory in sorted((item for item in staging.rglob("*") if item.is_dir()), reverse=True):
+            directory.chmod(0o700)
+        staging.chmod(0o700)
+        os.replace(staging, destination_path)
+        return manifest
+    except Exception:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
 
 def main() -> int:
     parser = argparse.ArgumentParser(

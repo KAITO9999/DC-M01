@@ -178,3 +178,38 @@ alpha=0.05 は99%系列を最も中立化するが、初期からの立ち上が
 - ランタイムテスト中に更新される `memory/` と `runtime/` は事前スナップショットへ復元し、tar比較で差分なしを確認。
 - 対象変更ファイルのRuff: 10件残存。主に例外型の規約差（TRY004）と、外部推論/学習アダプター障害の記録・回復処理に必要な広い例外捕捉（BLE001）。Ruff cleanではない。
 - multiprocessingのテスト実行時にPython 3.14のfork警告が出るが、テストは成功。これはテストランナーのプロセス起動警告で、コンパイル失敗ではない。
+
+## 2026-11-21 目標達成率の状態付き報酬曲線
+
+既存の observe_progress() は高水位を保持する単調な進捗reserveとして維持し、
+新しい observe_attainment() は停滞・回帰を反映する別の可変shaping balanceとして追加した。
+両者は同じ状態へ混ぜない。
+
+### 曲線と状態
+
+- 入力は外部評価器が返す正規化達成率 [0,1]。key / evaluator_id / observation_id を必須とする。
+- 進捗報酬: (after^1.5 - before^1.5) × 0.05。目標に近づくほど同じ幅の改善を大きく評価する。
+- 停滞: 進捗/回帰として扱われない微小変動は、前回のshaping balanceを0.90倍へ減衰する。減衰量は独立した負の調整値として返す。進捗判定には数値ジッター用の `progress_tolerance=1e-6` を独立適用し、0.002未満の正の改善も進捗として残す。
+- 回帰: ((1-after)^1.5 - (1-before)^1.5) × 0.05。目標から遠ざかるほど同じ幅の回帰を大きく罰する。高水位attainmentは減らさない。
+- 完全達成: attainment=1.0 に初めて到達したとき、別枠の terminal_success_reward=0.05 を一度だけ付与する。最初の観測がすでに1.0でも0:0にならない。以後の同一達成では再付与しない。
+- balanceは上限0.25。停滞では減衰し、回帰では回帰罰の分だけ減る。従来のprogress_reservesは引き続き単調・非減少。
+- 同一observation_idの直近32件は冪等再送でき、同じIDで異なる達成率を渡すと拒否する。1つのkeyに結び付くevaluator_idは固定し、評価器を変更する場合は別keyを使う。
+- 係数は初期実験値であり、実タスク分布でのスイープ・ablation前に最適値とはみなさない。
+
+### REINFORCEへの接続
+
+- rl_finetune.compute_reward_advantages() / reinforce_step() に signed attainment_adjustments を追加した。
+- これは RewardCurveController.observe_attainment() の結果をホスト側の独立評価器が渡す任意入力。正の部分進捗・終端報酬は文字列完全一致でなくても、評価器が達成率上昇を検証した場合に適用する。停滞/回帰の負の調整は正誤に関係なく適用する。
+- 既存の progress_rewards は従来通り完全一致成功にのみ加算する。progress shaping と attainment shaping の同時指定は二重計上防止のため拒否する。
+- 評価器の真正性は呼び出し側の責務であり、このAPIは署名検証を行わない。データセットmetadataやモデル自己評価だけで正のattainment adjustmentを生成してはならない。
+- この経路は任意APIであり、学習ジョブが自動的に評価器を呼び出す状態ではない。feature freezeの既定値も変更していない。
+
+### 尺度の解釈と停滞リスク
+
+「18〜19」は20点満点中18〜19点、正規化達成率0.90〜0.95を指す。ただし、これは目標帯ではなく、報酬減衰でその水準に定着することを避けるべき停滞リスク領域である。20/20への改善を引き続き促し、0.90〜0.95を最適化目標・停止条件・target bandとしては扱わない。
+
+進捗判定は旧来の回帰/ノイズ許容幅 `tolerance=0.002` から独立し、`progress_tolerance=1e-6` を超える正の差分を進捗とする。これにより 0.940→0.941 のような小さい改善を停滞に誤分類しない。回帰/ノイズ分類、停滞減衰、凸型進捗shaping、1.0到達時の一度限りの終端報酬は別々に維持する。
+
+### 検証境界
+
+2026-11-21の進捗判定修正後、reward_control / reward_management regression / progress reward adapter / rl_finetune / NCM token format / semantic learning の重点テスト群で73件成功。後続のTermux focused suiteでは227件成功・3件skip、全体discoverでは1,750件中10件skip・1件error（LiteRT依存未導入）を確認。実モデル学習、実データでの係数校正、独立評価器との自動接続は未実施。詳細な原因と変更は `docs/2026-11-21_reward-curve-plateau-fix.md` を参照。

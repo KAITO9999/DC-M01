@@ -16,11 +16,6 @@ _PROTECTED_RE = re.compile(
 )
 
 
-def _jaccard(left: set[str], right: set[str]) -> float:
-    union = left | right
-    return len(left & right) / len(union) if union else 0.0
-
-
 def sentence_budget_trim(
     text: str,
     query: str,
@@ -97,6 +92,7 @@ def sentence_budget_trim(
 
     selected: set[int] = set()
     used_tokens = 0
+    similarity_cache: dict[tuple[int, int], float] = {}
     mandatory = [item for item in candidates if item["protected"]]
     for item in mandatory:
         selected.add(item["index"])
@@ -111,10 +107,21 @@ def sentence_budget_trim(
                 continue
             if used_tokens + item["tokens"] > max_tokens:
                 continue
-            redundancy = max(
-                (_jaccard(item["terms"], candidates[index]["terms"]) for index in selected),
-                default=0.0,
-            )
+            redundancy = 0.0
+            for selected_index in selected:
+                pair_key = (
+                    (item["index"], selected_index)
+                    if item["index"] < selected_index
+                    else (selected_index, item["index"])
+                )
+                similarity = similarity_cache.get(pair_key)
+                if similarity is None:
+                    other_terms = candidates[selected_index]["terms"]
+                    intersection = len(item["terms"] & other_terms)
+                    union_size = len(item["terms"]) + len(other_terms) - intersection
+                    similarity = intersection / union_size if union_size else 0.0
+                    similarity_cache[pair_key] = similarity
+                redundancy = max(redundancy, similarity)
             score = (
                 float(mmr_lambda) * item["relevance"]
                 - (1.0 - float(mmr_lambda)) * redundancy

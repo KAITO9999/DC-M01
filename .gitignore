@@ -37,6 +37,7 @@ native/**/target/
 *.sqlite3
 *.db
 *.lock
+!**/Cargo.lock
 
 # External feedback can contain reviewer identity and private notes
 /data/external_evaluation/*.jsonl

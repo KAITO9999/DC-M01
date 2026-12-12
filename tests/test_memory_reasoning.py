@@ -4,6 +4,7 @@ from pathlib import Path
 
 from src.compute_executor import CPUExecutor
 from src.foundations.memory.store import MemoryStore
+from src.foundations.memory.workbench import MemoryWorkbench
 from src.memory_reasoning import MemoryReasoningCore
 
 
@@ -86,8 +87,54 @@ class MemoryReasoningCoreTests(unittest.TestCase):
         core.rank_contexts("prompt", candidates())
         self.assertEqual(seen, [0, 1])
 
+    def test_static_world_bootstrap_exposes_typed_world_schema(self):
+        core = MemoryReasoningCore(static_schema_profile="dcm")
+        static = {row["kind"]: row for row in core.workbench.list_placements(desk="STATIC")}
+        expected = {
+            "EPISTEMIC_SCHEMA", "INTERPRETATION_SCHEMA", "WORKSPACE_POLICY",
+            "TYPE_RELATION_SCHEMA", "SPATIAL_SCHEMA", "COST_COMPUTE_SCHEMA",
+            "SOURCE_CATALOG_SCHEMA", "LOGICAL_VIRTUAL_LINUX_SCHEMA",
+        }
+        self.assertEqual(set(static), expected)
+        self.assertTrue(all(row["reality"] == "FACT" and row["interpretation"] == "ORIGINAL"
+                            and row["verification"] == "CONFIRMED" for row in static.values()))
+        spatial = static["SPATIAL_SCHEMA"]["payload"]
+        self.assertIn("coordinate_frame", spatial["concepts"])
+        self.assertIn("uncertainty", spatial["concepts"])
+        cost = static["COST_COMPUTE_SCHEMA"]["payload"]
+        self.assertEqual(cost["measurement_states"], ["MEASURED", "ESTIMATED", "UNAVAILABLE"])
+        source = static["SOURCE_CATALOG_SCHEMA"]["payload"]
+        self.assertIn("license", source["provenance_fields"])
+        self.assertIn("teacher_output_rights", source["provenance_fields"])
+        virtual_linux = static["LOGICAL_VIRTUAL_LINUX_SCHEMA"]["payload"]
+        self.assertFalse(virtual_linux["host_execution_enabled"])
+        projected = core.workbench.model_context()["static_schemas"]
+        self.assertEqual({row["kind"] for row in projected}, expected)
+
+    def test_static_world_bootstrap_adds_new_schemas_to_legacy_snapshot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = MemoryStore(Path(directory) / "memory")
+            legacy = MemoryWorkbench(store=store)
+            for kind, payload in (
+                ("EPISTEMIC_SCHEMA", {"values": ["FACT", "INTENT", "HYPOTHETICAL"]}),
+                ("INTERPRETATION_SCHEMA", {"values": ["ORIGINAL", "PREDICTED"]}),
+                ("WORKSPACE_POLICY", {"default_desk": "DYNAMIC"}),
+            ):
+                legacy.put(
+                    payload, kind=kind, reality="FACT", interpretation="ORIGINAL",
+                    verification="CONFIRMED", reusable=True, desk="STATIC",
+                    source={"kind": "system_schema", "version": 1},
+                )
+            legacy.save_static()
+
+            upgraded = MemoryReasoningCore(workbench_store=store, static_schema_profile="dcm")
+            kinds = {row["kind"] for row in upgraded.workbench.list_placements(desk="STATIC")}
+            self.assertEqual(len(kinds), 8)
+            self.assertTrue({"SPATIAL_SCHEMA", "COST_COMPUTE_SCHEMA", "SOURCE_CATALOG_SCHEMA"}.issubset(kinds))
+            self.assertEqual(len(store.load_snapshot("workbench_static_v1")["placements"]), 8)
+
     def test_workbench_separates_facts_while_task_tree_owns_workflow_lifecycle(self):
-        core = MemoryReasoningCore()
+        core = MemoryReasoningCore(static_schema_profile="dcm")
         self.assertGreaterEqual(core.workbench.summary()["kind_counts"].get("STATIC:EPISTEMIC_SCHEMA", 0), 1)
         core.rank_contexts("user instruction", [{"text": "source fact", "importance": 1.0, "overlap": 1.0}])
         raw = next(row for row in core.workbench.list_placements(desk="DYNAMIC")
@@ -122,10 +169,13 @@ class MemoryReasoningCoreTests(unittest.TestCase):
         workbench_context = context["workbench"]
         task_context = context["task_tree"]
         self.assertEqual(workbench_context["current_workflow"]["root_id"], task_context["root_id"])
-        self.assertEqual(workbench_context["current_workflow"]["node_count"], len(task_context["nodes"]))
+        self.assertEqual(workbench_context["current_workflow"]["node_count"], task_context["node_count"])
         self.assertGreater(workbench_context["drives"]["pending_work"], 0)
         self.assertEqual(workbench_context["current_workflow"]["pending_count"], workbench_context["drives"]["pending_work"])
         self.assertNotIn("nodes", workbench_context["current_workflow"])
+        self.assertNotIn("nodes", task_context)
+        self.assertTrue(task_context["node_details_omitted"])
+        self.assertFalse(task_context["execution_authorized"])
         core.compose_prompt("")
         core.commit_answer("done")
         completed = core.model_context()["workbench"]

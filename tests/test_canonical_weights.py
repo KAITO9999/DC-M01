@@ -15,6 +15,19 @@ class CanonicalWeightStoreTests(unittest.TestCase):
         torch.manual_seed(31)
         return TinyCharGRU(vocab_size=8, embedding_dim=4, hidden_dim=6)
 
+    def test_force_refresh_detects_out_of_band_data_mutations(self):
+        torch.manual_seed(23)
+        model = TinyCharGRU(vocab_size=8, embedding_dim=4, hidden_dim=6)
+        canonical = CanonicalWeightStore(model)
+        before = canonical.refresh()
+        with torch.no_grad():
+            model.output.bias.data.add_(0.5)
+        normal = canonical.refresh()
+        self.assertFalse(normal["changed"])
+        forced = canonical.refresh(force=True)
+        self.assertTrue(forced["changed"])
+        self.assertNotEqual(forced["fingerprint"], before["fingerprint"])
+
     def test_snapshot_is_read_only_copy_and_revision_tracks_external_mutations(self):
         model = self.model()
         store = CanonicalWeightStore(model, model_id="tiny-char-gru")

@@ -6,6 +6,8 @@ widens the strategy set after evidence remains unresolved.
 """
 from __future__ import annotations
 
+import time
+import uuid
 from typing import Any
 
 from src.memory_layout_reasoner import MemoryLayoutReasoner
@@ -20,8 +22,28 @@ class AdaptiveReasoningController:
         "bidirectional_chain", "conflict_adjacent",
     )
 
-    def __init__(self, reasoner: MemoryLayoutReasoner | None = None) -> None:
+    def __init__(
+        self,
+        reasoner: MemoryLayoutReasoner | None = None,
+        trace_store: Any = None,
+    ) -> None:
         self.reasoner = reasoner or MemoryLayoutReasoner()
+        if trace_store is not None and not callable(getattr(trace_store, "append_event", None)):
+            raise TypeError("trace_store must expose append_event()")
+        self.trace_store = trace_store
+
+    def _record_trace(
+        self,
+        trace: list[dict[str, Any]],
+        event: dict[str, Any],
+        *,
+        run_id: str,
+        sequence: int,
+    ) -> int:
+        trace.append(event)
+        if self.trace_store is not None:
+            self.trace_store.append_event(run_id=run_id, sequence=sequence, event=event)
+        return sequence + 1
 
     @staticmethod
     def _best_evidence_rank(report: dict[str, Any]) -> tuple[int, int]:
@@ -142,6 +164,9 @@ class AdaptiveReasoningController:
         if maximum_count < initial_count:
             raise ValueError("candidate pool is smaller than the requested layout budget")
 
+        run_id = uuid.uuid4().hex
+        run_started = time.perf_counter()
+        trace_sequence = 0
         plan = {
             "steps": [
                 {
@@ -158,15 +183,21 @@ class AdaptiveReasoningController:
             "failure_analysis": failure_analysis,
             "features": recommendation["features"],
         }
-        trace: list[dict[str, Any]] = [{
-            "phase": "plan",
-            "steps": plan["steps"][:initial_count],
-            "candidate_pool_size": len(candidate_pool),
-            "initial_layout_count": initial_count,
-            "maximum_layout_count": maximum_count,
-            "failure_analysis": failure_analysis,
-            "features": recommendation["features"],
-        }]
+        trace: list[dict[str, Any]] = []
+        trace_sequence = self._record_trace(
+            trace,
+            {
+                "phase": "plan",
+                "steps": plan["steps"][:initial_count],
+                "candidate_pool_size": len(candidate_pool),
+                "initial_layout_count": initial_count,
+                "maximum_layout_count": maximum_count,
+                "failure_analysis": failure_analysis,
+                "features": recommendation["features"],
+            },
+            run_id=run_id,
+            sequence=trace_sequence,
+        )
         attempts: list[dict[str, Any]] = []
         budget = read_budget
         active_count = initial_count
@@ -192,7 +223,9 @@ class AdaptiveReasoningController:
                 evaluated.add((layout, budget))
                 if layout not in evaluated_layout_order:
                     evaluated_layout_order.append(layout)
+                attempt_started = time.perf_counter()
                 report = self.reasoner.reason(facts, query, layout=layout, read_budget=budget)
+                elapsed_ms = round((time.perf_counter() - attempt_started) * 1000.0, 3)
                 if report["state"] == "unknown":
                     sweep_had_unknown = True
                 attempt = {
@@ -206,20 +239,43 @@ class AdaptiveReasoningController:
                     "facts_scanned": report["facts_scanned"],
                     "scan_complete": report["scan_complete"],
                     "selection_score": ranking.get(layout, {}).get("score"),
+                    "elapsed_ms": elapsed_ms,
                 }
                 attempts.append(attempt)
-                trace.append({"phase": "observe", **attempt})
+                trace_sequence = self._record_trace(
+                    trace, {"phase": "observe", **attempt},
+                    run_id=run_id, sequence=trace_sequence,
+                )
 
                 if best is None or self._best_evidence_rank(report) > self._best_evidence_rank(best):
                     best = report
                 if report["supported"] is True:
-                    trace.append({
-                        "phase": "evaluate",
-                        "decision": "verified_success",
-                        "round": round_no,
-                        "layout": layout,
-                    })
+                    trace_sequence = self._record_trace(
+                        trace,
+                        {
+                            "phase": "evaluate",
+                            "decision": "verified_success",
+                            "round": round_no,
+                            "layout": layout,
+                        },
+                        run_id=run_id,
+                        sequence=trace_sequence,
+                    )
+                    trace_sequence = self._record_trace(
+                        trace,
+                        {
+                            "phase": "complete",
+                            "state": report["state"],
+                            "supported": True,
+                            "termination": "verified_success",
+                            "rounds": round_no,
+                            "elapsed_ms": round((time.perf_counter() - run_started) * 1000.0, 3),
+                        },
+                        run_id=run_id,
+                        sequence=trace_sequence,
+                    )
                     return {
+                        "run_id": run_id,
                         "state": report["state"],
                         "supported": report["supported"],
                         "result": report,
@@ -236,24 +292,34 @@ class AdaptiveReasoningController:
                         "failure_analysis": failure_analysis,
                         "failure_diagnosis": None,
                     }
-                trace.append({
-                    "phase": "evaluate",
-                    "decision": "continue_search",
-                    "reason": report["state"],
-                    "round": round_no,
-                })
+                trace_sequence = self._record_trace(
+                    trace,
+                    {
+                        "phase": "evaluate",
+                        "decision": "continue_search",
+                        "reason": report["state"],
+                        "round": round_no,
+                    },
+                    run_id=run_id,
+                    sequence=trace_sequence,
+                )
 
             if round_no >= max_rounds:
                 break
 
             if sweep_had_unknown and budget < max_read_budget:
                 next_budget = min(max_read_budget, max(budget + 1, budget * 2))
-                trace.append({
-                    "phase": "escalation",
-                    "from_budget": budget,
-                    "to_budget": next_budget,
-                    "mechanism": "bounded_read_budget_growth",
-                })
+                trace_sequence = self._record_trace(
+                    trace,
+                    {
+                        "phase": "escalation",
+                        "from_budget": budget,
+                        "to_budget": next_budget,
+                        "mechanism": "bounded_read_budget_growth",
+                    },
+                    run_id=run_id,
+                    sequence=trace_sequence,
+                )
                 budget = next_budget
                 continue
 
@@ -262,19 +328,40 @@ class AdaptiveReasoningController:
                 active_count += 1
                 max_count_used = max(max_count_used, active_count)
                 phase = "failure_analysis" if failure_analysis and active_count >= 7 else "layout_escalation"
-                trace.append({
-                    "phase": phase,
-                    "from_layout_count": previous_count,
-                    "to_layout_count": active_count,
-                    "added_layout": candidate_pool[active_count - 1],
-                    "reason": "current candidates did not produce a verified proof",
-                    "selection_reason": ranking.get(candidate_pool[active_count - 1], {}).get("reason", "caller supplied"),
-                })
+                trace_sequence = self._record_trace(
+                    trace,
+                    {
+                        "phase": phase,
+                        "from_layout_count": previous_count,
+                        "to_layout_count": active_count,
+                        "added_layout": candidate_pool[active_count - 1],
+                        "reason": "current candidates did not produce a verified proof",
+                        "selection_reason": ranking.get(candidate_pool[active_count - 1], {}).get("reason", "caller supplied"),
+                    },
+                    run_id=run_id,
+                    sequence=trace_sequence,
+                )
                 continue
             break
 
         assert best is not None
+        failure_diagnosis = self._diagnose_failure(attempts, best)
+        trace_sequence = self._record_trace(
+            trace,
+            {
+                "phase": "complete",
+                "state": best["state"],
+                "supported": best["supported"],
+                "termination": "budget_or_round_limit",
+                "rounds": round_no,
+                "elapsed_ms": round((time.perf_counter() - run_started) * 1000.0, 3),
+                "failure_category": failure_diagnosis["category"],
+            },
+            run_id=run_id,
+            sequence=trace_sequence,
+        )
         return {
+            "run_id": run_id,
             "state": best["state"],
             "supported": best["supported"],
             "result": best,
@@ -289,6 +376,6 @@ class AdaptiveReasoningController:
             "candidate_pool_size": len(candidate_pool),
             "selected_layouts": list(evaluated_layout_order),
             "failure_analysis": failure_analysis,
-            "failure_diagnosis": self._diagnose_failure(attempts, best),
+            "failure_diagnosis": failure_diagnosis,
         }
 
