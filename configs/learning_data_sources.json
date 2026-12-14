@@ -65,7 +65,10 @@
         "It is a derivative of llm-jp/magpie-sft-v1.0; preserve upstream provenance and verify the exact revision and attribution chain.",
         "Quality filtering and scores are not independent verification of factual correctness."
       ],
-      "activation": "candidate_only"
+      "activation": "blocked_pending_independent_reselection",
+      "quarantine_status": "hold_for_independent_reselection",
+      "quarantine_reason": "ChatGPT-assisted discovery/shortlisting was used for this training-source candidate after 2026-11-20. Keep it outside all training intake until independently reselected without relying on ChatGPT's candidate discovery or shortlist.",
+      "selection_provenance": "User supplied target requirements and made final decisions; ChatGPT assisted candidate discovery/shortlisting (per user report)."
     },
     {
       "id": "gsm8k",
@@ -718,9 +721,12 @@
         "Do not merge this 204k dataset with Aya Collection (513M examples); the latter has different source composition and source-level rights considerations.",
         "Use explicit language labels and per-language quality sampling; do not assume all 65 languages have balanced coverage."
       ],
-      "activation": "candidate_only",
+      "activation": "blocked_pending_independent_reselection",
       "modality": "text",
-      "difficulty": "foundational_to_intermediate"
+      "difficulty": "foundational_to_intermediate",
+      "quarantine_status": "hold_for_independent_reselection",
+      "quarantine_reason": "ChatGPT-assisted discovery/shortlisting was used for this training-source candidate after 2026-11-20. Keep it outside all training intake until independently reselected without relying on ChatGPT's candidate discovery or shortlist.",
+      "selection_provenance": "User supplied target requirements and made final decisions; ChatGPT assisted candidate discovery/shortlisting (per user report)."
     },
     {
       "id": "smoltalk2_apache_subsets_only",
@@ -754,9 +760,12 @@
         "The card's decontamination statement is specific to its own evaluation benchmarks; DC-M must still run its own near-duplicate and holdout audit.",
         "Confirm Japanese presence and row-level language correctness before using multilingual8 as Japanese instruction supervision."
       ],
-      "activation": "candidate_only",
+      "activation": "blocked_pending_independent_reselection",
       "modality": "text",
-      "difficulty": "intermediate"
+      "difficulty": "intermediate",
+      "quarantine_status": "hold_for_independent_reselection",
+      "quarantine_reason": "ChatGPT-assisted discovery/shortlisting was used for this training-source candidate after 2026-11-20. Keep it outside all training intake until independently reselected without relying on ChatGPT's candidate discovery or shortlist.",
+      "selection_provenance": "User supplied target requirements and made final decisions; ChatGPT assisted candidate discovery/shortlisting (per user report)."
     },
     {
       "id": "super_natural_instructions_task_license_filtered",
@@ -789,9 +798,12 @@
         "Many tasks are English-centric; language coverage must be measured rather than inferred from instruction wording.",
         "Keep official unseen-task evaluation split separate to preserve cross-task generalization claims."
       ],
-      "activation": "candidate_only",
+      "activation": "blocked_pending_independent_reselection",
       "modality": "text",
-      "difficulty": "intermediate_to_advanced"
+      "difficulty": "intermediate_to_advanced",
+      "quarantine_status": "hold_for_independent_reselection",
+      "quarantine_reason": "ChatGPT-assisted discovery/shortlisting was used for this training-source candidate after 2026-11-20. Keep it outside all training intake until independently reselected without relying on ChatGPT's candidate discovery or shortlist.",
+      "selection_provenance": "User supplied target requirements and made final decisions; ChatGPT assisted candidate discovery/shortlisting (per user report)."
     },
     {
       "id": "nemotron_post_training_v1",
@@ -826,9 +838,12 @@
         "Synthetic response quality is not ground truth. Validate math by execution/recomputation, code by tests, tool calls against DC-M's actual schemas, and factual STEM claims against independent sources.",
         "This v1 source differs from v2; do not import v2's per-sample ODC-BY/CC-BY-SA and model-license statements as if they were v1 terms."
       ],
-      "activation": "candidate_only",
+      "activation": "blocked_pending_independent_reselection",
       "modality": "text",
-      "difficulty": "intermediate_to_advanced"
+      "difficulty": "intermediate_to_advanced",
+      "quarantine_status": "hold_for_independent_reselection",
+      "quarantine_reason": "ChatGPT-assisted discovery/shortlisting was used for this training-source candidate after 2026-11-20. Keep it outside all training intake until independently reselected without relying on ChatGPT's candidate discovery or shortlist.",
+      "selection_provenance": "User supplied target requirements and made final decisions; ChatGPT assisted candidate discovery/shortlisting (per user report)."
     },
     {
       "id": "flan_collection_component_license_filtered",
@@ -852,9 +867,12 @@
         "Every constituent task requires independent license/provenance review; no blanket license assumption.",
         "Task overlap with Super-NaturalInstructions and evaluation suites must be measured before training."
       ],
-      "activation": "candidate_only",
+      "activation": "blocked_pending_independent_reselection",
       "modality": "text",
-      "difficulty": "intermediate"
+      "difficulty": "intermediate",
+      "quarantine_status": "hold_for_independent_reselection",
+      "quarantine_reason": "ChatGPT-assisted discovery/shortlisting was used for this training-source candidate after 2026-11-20. Keep it outside all training intake until independently reselected without relying on ChatGPT's candidate discovery or shortlist.",
+      "selection_provenance": "User supplied target requirements and made final decisions; ChatGPT assisted candidate discovery/shortlisting (per user report)."
     },
     {
       "id": "openorca_gpt_generated_provenance_hold",
@@ -879,9 +897,12 @@
         "The dataset title/card describes GPT-augmented FLAN reasoning traces; exclude from current training intake until the originators' rights and applicable model-output terms are independently resolved.",
         "Do not use ChatGPT-generated outputs as a substitute teacher dataset for DC-M."
       ],
-      "activation": "blocked_pending_provenance_review",
+      "activation": "blocked_pending_independent_reselection",
       "modality": "text",
-      "difficulty": "advanced"
+      "difficulty": "advanced",
+      "quarantine_status": "hold_for_independent_reselection",
+      "quarantine_reason": "ChatGPT-assisted discovery/shortlisting was used for this training-source candidate after 2026-11-20. Keep it outside all training intake until independently reselected without relying on ChatGPT's candidate discovery or shortlist.",
+      "selection_provenance": "User supplied target requirements and made final decisions; ChatGPT assisted candidate discovery/shortlisting (per user report)."
     }
   ],
   "recommended_curriculum": {
