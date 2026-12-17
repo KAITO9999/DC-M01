@@ -1,7 +1,7 @@
 # DC-M 予定表・機構別整理ビュー（2026-12-17）
 
 更新日: 2026-12-17 (JST)  
-ステータス: **整理用ビュー（参照専用）** — 既存正本・実装順序・優先度を変更するものではありません。2026-12-17夜、Muse側判断材料（候補の想定環境別区分け）を本ビューのツリー構造・判断基準へ統合済み（別ファイルの結合ではなく、配置・ラベル・状態の付与として取り込み）。候補の採用・実装開始の決定ではありません。
+ステータス: **整理用ビュー（参照専用）** — 既存正本・実装順序・優先度を変更するものではありません。2026-12-17夜、Muse側判断材料（候補の想定環境別区分け）を本ビューのツリー構造・判断基準へ統合済み（別ファイルの結合ではなく、配置・ラベル・状態の付与として取り込み）。候補の採用・実装開始の決定ではありません。同夜、現在構成での絞り込み（中核12件・ablation・対照・保留除外・順序・環境別優位・昇格ゲート、候補72行の行き先一覧）を第4節として全部書きで追加済み。
 
 ## 元資料
 - 全体実装計画・正本: `docs/plans/_master/2026-11-13_master-implementation-plan.md`
@@ -247,3 +247,199 @@ Attention（正確な想起・コピー）と Mamba/SSM（省KV・高速逐次�
 - **Mamba／その他SSM**: 固定状態の長文脈・ストリーミング・状態保存が強み。KV・RoPE・attention疎化は入らない。正確な原文参照は少量Attentionか外部検索・sidecarで補う。端末・制約環境ではRWKV-7、AMD／NVIDIA両対応ではFLA TritonベースのGDN系が扱いやすい。
 
 未確定・未検証: VISとFlashSandwichは出典特定まで保留。ACREは同名2件を分けて記載（ACRE-A=整合性検査、ACRE-B=二層KV）。各候補の数値は要旨・検索結果ベースで原文全読は未実施。SDARのblock並列生成と各候補の相互作用、ノイズ拡散への再設計コストは未実測であり、`○`（条件付き）は実証済みを意味しない。
+
+---
+
+## 4. 現在構成での候補の絞り込み（2026-12-17夜・全部書き）
+
+本節は、候補72行を「現在構成で何を候補として残すか」という観点で最後まで書き切ったものです。採用決定ではありません。状態は全て `` 以下であり、正本（EXECUTION_QUEUE / ACTIVE_PATH / master plan）への昇格は、後述の昇格ゲートを通し、正本3点の照合・書き換え判断を別途行うまで行いません。
+
+### 4.1 前提とする現在構成
+
+| 軸 | 前提 | 意味 |
+|---|---|---|
+| 学習取り込み | AR（自己回帰） | 教師・データ取り込み・SFTは左から右への逐次生成を正とする |
+| 生成本流 | SDAR（block間因果・block内双方向） | 現在block内だけ並列denoiseし、確定済みblockはexact KVで再利用する。穴埋め・全体編集・確定済み部分の書き換えは担当外 |
+| 入力単位 | Bolmoによるbyte化／patch化 | 語彙を捨て、byte列をpatchへ圧縮する。順序は「AR継承 → Bolmo byte化 → patch単位SDAR適応」を守る。逆順では蒸留式が立たない |
+| 長文脈・確定済み文脈 | GDN-2主体の再帰層70%＋Attention 30% | 再帰層は因果処理のためdenoiser本体へ混ぜず、clean prefixの圧縮・長文脈処理・持続メモリ部品に限定する。Attention 30%は正確な参照・コピー・想起の経路として残す |
+| 所有権 | 評価機・報酬・計画・来歴はhost側 | モデル自己申告で成功を発行しない。評価器・合格条件・上限はモデル側から書き換えられない |
+| 境界 | semantic span sidecar＋declared segmenter | 日本語境界は空白分割で決めず、形態素解析器名・版・byte offset・provenanceを記録する。H-Net境界と重ね置きしない |
+
+この前提で候補は「全部入り」にはしません。**中核12件＋中核を成立させる内訳・原則吸収＋ablation＋対照・評価軸＋保留・除外**に分け、72行すべてに行き先を持たせます。行き先が無い候補は「検討漏れ」か「吸収済み」か区別できないため、吸収済みのものは吸収先を明記します。
+
+### 4.2 中核候補12件
+
+| 優先 | 候補 | 置き場（フェーズ） | 残す理由 | 成立条件・注意 |
+|---:|---|---|---|---|
+| 1 | **Common Corpus** | 学習データ基盤（P1） | 来歴・許諾を明示する形がデータ承認・provenanceゲートと一致する | 日本語補完が必須。revision固定＋SHA256＋source別ライセンス監査を通ったドメインのみ使う。承認済みdataset manifestが無い状態では学習・昇格へ進まない |
+| 2 | **Deterministic Intelligence Orchestration** | 全体の配置原則（P0〜P0.5） | 決定論基盤が主経路・順序・許可・検証を持ち、ニューラル推論は残余だけを担う。host所有方針そのもの | 原則として採用する形。部品はOctaMind／DSL／DLBP／VIC-HTN／ReFlectへ落とす |
+| 3 | **DSL** | 計画・検証条件・span契約の記述層（P0） | GraphPlan、評価条件、VeryTrace型のstep依存、span契約を検証可能な宣言的記述として固定できる | 計画用・検証用・span用に言語を乱立させない。共通核（step／依存／型付き値／制約／証明書参照）は1言語へ統合する。SPLは対照 |
+| 4 | **OctaMind** | 実行順序部品（P0〜P0.5） | 依存グラフから実行順序を決定論的に導き、循環検出と並列可能節点を明示できる | DSLで書いた計画を実行側へ落とす部品。順序決定を学習へ寄せない |
+| 5 | **DLBP** | 役割パイプラインの型（P0〜P0.5） | Normalizer → Proposer → Critic → Verifier → Correlatorの固定順序で回せる | Verifierは既存評価機へ接続する。Criticの自己批判だけで成功にしない |
+| 6 | **VPRM原則** | 評価機の中間step採点（P1／P7） | 中間stepを決定論ルールで採点する原則。生成方式に依存しない | 出力が読める文章であることが前提。単一スカラーへ潰さずtypedな信号として残す |
+| 7 | **VSI** | 評価機の算術再計算（P1／P7） | CoTの算術stepを再計算し、正答でも過程が壊れたlucky guessを棄却できる | parse不能stepは不明として中立・無罰。DPOペア化する場合は報酬の二重計上を避ける |
+| 8 | **VeryTrace** | 評価機の形式化検証（P1／P7） | 推論過程をDSLへ形式化し、step依存・計算・演繹を検証・修復できる | DSL候補と共通核を持てるため併用時の費用対効果が高い。形式化コストはLLM呼び出し回数が支配的なので、オフラインの高価値traceに絞る |
+| 9 | **LoRA+** | 継承ARのSFT、SDAR変換後の適応（P1） | A／B行列で学習率を分けるだけで構造・推論経路は通常LoRAと同一。adapter単位で評価機ゲートを通し、昇格・棄却・rollbackを軽くできる | 生成方式変換そのものの代替にはしない。mask token・byte head等の新規embedding／headは通常学習対象に含める。未merge adapterを正本とし、mergeは配布用派生とする |
+| 10 | **GDN-2主体70%＋Attention 30%** | clean prefix圧縮・長文脈処理（P5、記憶はP3〜P4） | 消去（erase）と書込（write）を分離でき、メモリ編集の自由度が最も高い。同条件比較でKDA／Mamba-3を上回る報告がある | denoiser本体へ入れない。70:30はmixer層同士の比率で、MLP／MoEを含めない。判定はperplexityだけでなくCOPY・MQAR・Phonebook・コード参照・長文脈needleでも行う |
+| 11 | **KV割り当て基盤（薄いOS的層）** | 確定済みblockのKV管理（P6） | block表を正本にし、exact層と近似層を型で分ける。汎用KV OSの再発明ではなく、exact／近似／意味効用／評価機ゲートを1つの割当ポリシーに束ねる層 | 表現決定＝TierKV型、配置・転送＝KVDrive型、保持判断＝TRIM-KV型と役割分離し、二重evictionを禁止する。生成した表現・圧縮率を評価機manifestへ残す |
+| 12 | **Step Entropy** | 評価機・報酬側の診断信号（P4） | stepごとの情報量から冗長部分を見つける検出器。「どのstepが実質仕事をしたか」の信号として価値が高い | 圧縮そのものではなく診断信号として使う。entropyが高い＝正しい、とは読まない |
+
+この12件で、①データをどう承認するか、②誰が計画と検証を所有するか、③生成結果をどう判定するか、④継承モデルをどう適応させるか、⑤長文脈をどう圧縮するか、⑥確定済みKVをどう管理するか、が一通り閉じます。
+
+### 4.3 中核を成立させる内訳・原則吸収（中核12件の外に置くと中身が空になるもの）
+
+網羅性監査で「中核12件だけでは代替が無い／内訳が無所属になる」と分かったものを、独立した中核には数えず、吸収先を明記してここへ置きます。
+
+| 候補 | 吸収先 | 扱い |
+|---|---|---|
+| **CPUNeSy** | 持続メモリの書込ゲート（P3〜P4） | 記号状態への書き込みを証明書で審査する仕組みは、持続メモリのゲートそのもので中核12件に代替が無い。全環境で適応可。メモリ書込を許可する条件として明記する |
+| **TierKV** | 中核11「KV割り当て基盤」の表現決定 | どの表現形式で保持するか（exact／低ランク圧縮／外部退避）をprefill前に予測して決める内訳。SDARでは確定済みblock側にだけexact保持を許す |
+| **KVDrive** | 中核11「KV割り当て基盤」の配置・転送 | どこに置き、どう運ぶかをdecode中に最適化する内訳。TierKVと競合ではなく直交する |
+| **Mamba＋TransformerへのLoRA** | 中核9「LoRA+」の挿入先規定 | 両側の線形射影（Attentionのq/k/v/o_proj、Mambaのin/out_proj）へ通常LoRAを挿す。SSM本体（A/B/C等）へ直接挿すと大きく劣化するため禁止する。これが無いとLoRA+の置き場所が未定になる |
+| **VIC-HTN** | 中核2の原則吸収 | LLMを信頼できない入力変換役に制限し、検証は決定論側で行う境界設計。独立実装ではなく原則の一部として吸収済みと明記する |
+| **ReFlect** | 中核2／中核5の原則吸収 | 自己批判に頼らず決定論的な検証で確かめる原則。DLBPのVerifier接続と同一方向であり、吸収済みと明記する |
+
+### 4.4 ablationとして小さく試すもの
+
+ablationは「入れるかどうか」ではなく「測って落とすかどうか」を決めるための置き場です。各行に、試す条件・判定の軸・落とす条件を付けます。判定の軸を事前に決めずに試すと、結果を見てから理由を作る形になるため、軸は試す前に固定します。
+
+| 候補 | 試す条件 | 判定の軸 | 落とす条件 |
+|---|---|---|---|
+| **LoRA-GA** | SDAR適応、継承AR適応 | 初期化batchのmask率・blockサイズ分布を本学習と一致させ、収束短縮を実測する。初期化batchのデータ来歴を記録する | 収束短縮が実測できない、または開始時モデル一致（W−sB_init A_initへの置換）が保てない |
+| **Mamba-3少数層** | GDN-2主体構成への補完 | 回転・周期・parity等の状態遷移とdecode効率。AMD／両対応ではSISO・Triton経路限定、CuTe decodeはNVIDIA専用として切り分ける | 状態遷移の改善が想起・上書きの劣化を上回らない、または移植経路がNVIDIA専用に閉じる |
+| **KDA** | GDN-2の対照 | GDN-2に包含されるため新規採用理由は薄い。48B級実モデル実績と長文脈運用知見の参照として残す | 対照としての役目が終われば参照のみへ落とす |
+| **LASER-D** | 長さ報酬の代表候補 | 既存のレイテンシ倍率契約と二重に圧力をかけないこと。DeepCompress／CARE／DECS／Discounted RLとは択一で代表1件だけ残す | 長さ圧力が品質低下の原因として切り分けられなくなる |
+| **GracefulRL** | 失敗区分の報酬設計 | 成功・代替策・誤りを一括りにしない点が既存報酬区分と合う。長さ報酬とは役割を分ける | 既存の7区分（REWARD〜PENALTY_DECAY）へ対応付けできない |
+| **CLARity／ACRE-A** | 評価機の整合性信号 | 推論が支持する答えと最終回答の一致を見る。どちらか一方を代表にし、判定役はhost側へ置く | 報酬の二重計上になる、または選択肢形式でないタスクへ広げられない |
+| **Self-Notes** | host側作業記憶、semantic span sidecar | 明示メモなので来歴と検証が可能。SDAR生成本流ではなくAR学習取り込み側とhost側オーケストレーションに置く | メモの来歴・版管理が閉じない |
+| **MemGenのtrigger部分のみ** | 持続メモリの呼び出し判定 | 「いつ記憶を呼ぶか」の判定部品だけ切り出す。読めないlatent tokenのweaver出力は、来歴・検証信号を付けられるまで本流へ入れない | trigger判定の誤りがメモリ汚染へ直結する |
+| **PSC** | 長文脈化が本流化した時点 | RoPE校正として素直に入る。Bolmo patch位置、SDAR block位置との相互作用は未検証 | 位置表現がRoPEでなくなる、またはpatch／block位置と干渉する |
+| **TaHのdecider部分のみ** | 追加計算を許すかのゲート | SDARのblock内反復と二重反復になるため、本体ではなく「難しい所だけ計算を足すか」の判定部品として切り出す | deciderの判定コストが節約分を上回る |
+| **CODI** | 低リスク・高頻度推論の高速経路 | 自己蒸留で外部教師を使わない点は方針と合う。過程検証と競合するため高価値traceでは明示CoTを残す | 過程が見えなくなる範囲が高価値traceへ広がる |
+| **RAISE** | 継承ARのSFTデータ選択 | selector自体の学習コストと評価過適合が条件。検証セットと最終評価セットの分離が必須 | selectorが評価セットへ過適合する |
+| **RWKV-7** | 端末常駐・状態保存部品 | Samsung等の制約環境、Vulkan／CPU実行では最有力。大規模品質と正確な想起ではGDN-2系ハイブリッドに譲るため主役にしない | 端末実行の前提が消える、または状態保存の利点が使われない |
+| **DTRNet** | Attention 30%側のコスト削減 | 一部のtokenだけを重いattentionへ通す選別。denoise対象選別への読み替えは未検証 | 選別軸がH-Net境界・TRIM-KV・SDAR block境界と重なり、劣化要因が追えなくなる |
+| **ASEntmax** | 疎attentionの単独測定 | 無関係なtokenへのattentionを厳密に0にする。監査性と相性が良いが生成品質への影響は単独で測る | 品質低下が疎化の利点を上回る |
+| **VeriCoT** | 論理化できるタスク限定の検証プラグイン | CoTを一階論理へ変換してソルバで検証する。VSI／VeryTraceの横で測る | 形式化の意味的忠実性が担保できない（形式文が自然言語の意味と一致する保証は別途必要） |
+| **Swiss-Knife** | 外部スコアラー集約 | 単一スカラーへ潰さず信号を分けて残すことが条件 | 集約が単一スコア化へ寄る |
+| **SymDiag** | 失敗診断部品 | 採点ではなく失敗理由を記号制約で診断する。評価機への追加効果を切り分けて測る | 診断が採点と混ざり、報酬へ直接効く形になる |
+| **FAPO** | 過程欠陥への段階的罰 | 正答でも過程に欠陥がある生成へ罰を与える。VPRM／VSIの検証結果と接続して初めて効く | 検証結果なしに罰だけが先行する |
+| **Adaptive GoGI-Skip** | 学習データ圧縮 | 勾配影響でCoT tokenを剪定する。推論時ではなく学習データ圧縮として使う方が競合が小さい | 剪定が過程検証に必要なstepまで落とす |
+| **RLVP** | 物理タスクが来た時の条件付き | 連続的な物理報酬と検証器の接続。報酬の形だけ既存台帳へ対応付ける | 物理タスクが本流に入らない間は条件付きのまま |
+| **xRouter** | 経路選択コスト推定 | 最終決定はhost側に残すことが条件 | 経路決定そのものをモデル側へ渡す形になる |
+| **ACRE-B** | 二層KVの比較対象 | 粗い全体キャッシュと詳細な局所キャッシュの二層管理。KV割り当て基盤・TierKVと重なるため重複確認込みで比較する | KV基盤の内訳で足りることが分かれば対照へ落とす |
+
+### 4.5 対照・評価軸として置くもの
+
+対照は「採用しないが、判定のために必要」なものです。対照が無いと中核の優位を主張できません。評価軸は手法ではなく測るための物差しです。
+
+| 候補 | 区分 | 置く理由 |
+|---|---|---|
+| **GDN** | 対照 | 大規模採用実績のある基準が無いと、GDN-2主体の優位を主張できない |
+| **Mamba-2** | 対照 | 実運用主力の基準線。Mamba-3少数層・GDN-2の比較に必要。Mamba-3登場後も最適化が続いており、旧版ではなくモデル違いとして扱う |
+| **EBM-RL** | 対照 | 知覚・推論・出力の分離は中核の役割分離に吸収済みで、独立実装は重複する |
+| **Adaptive Orchestration** | 対照 | 出典が弱く部品取り込み止まり。独立候補にしない |
+| **Learning to Deliberate** | 対照 | 熟議方策を学習側へ寄せるためhost所有原則と衝突する |
+| **retroactive interference** | 評価軸 | 手法ではなく「新しい学習が古い記憶を妨げる」現象。持続メモリの干渉耐性テストとして置く。採用候補と誤読しないよう評価軸と明示する |
+| **Intrinsically Interpretable Attention via Sparse Post-Training** | 評価軸（監査） | 生成本流ではなく、後学習でattention辺を疎化して読める形にする監査部品 |
+
+### 4.6 保留・除外するもの
+
+保留は「前提が揃えば再判定する」、除外寄りは「現在構成と方向が逆なので、構成が変わらない限り入れない」ものです。理由を書かずに落とすと、後から同じ候補が再提案された時に判定をやり直すことになるため、落とす理由まで残します。
+
+| 候補 | 区分 | 理由 | 再判定の前提 |
+|---|---|---|---|
+| **VIS** | 保留・特定不可 | 正式名称・出典が特定できない | 正式名称・出典の特定 |
+| **FlashSandwich** | 保留・特定不可 | 正式名称・出典が特定できない。近い実体は層配置の変更であり継承モデルへ後付けできない | 正式名称・出典の特定 |
+| **Shorthand for Thought** | 除外寄り | 頻出定型句を1トークンにして系列を短くする方向で、語彙を捨てるBolmo byte化と正反対。報告効果も小さい | Bolmoを採らない構成への変更 |
+| **Faster Superword Tokenization** | 除外寄り | 大きな単位のトークン学習を高速化する道具。byte化路線では出番がない | 同上 |
+| **LT-Tuning** | 本流から外す | 明示CoTを連続潜在トークンへ置き換える。語彙埋め込み前提でbyte化後は置換設計が要り、過程検証と競合する | 過程検証を残したまま潜在化できる設計 |
+| **SELR** | 本流から外す | 潜在推論への自己翻訳損失。翻訳文は証拠であって証明ではないため監査補助まで | 同上 |
+| **Masked Self-Distillation** | 本流から外す | 明示CoTを内部計算へ移す内在化。過程検証の対象が消えるため易問・定型処理に限定する | 同上。限定範囲を明示できること |
+| **System-1.5 Reasoning** | 対照・本流から外す | 潜在空間での近道で推論を速くする。生成方式そのものの置き換えに近い | 生成方式を変更する判断 |
+| **MoDES** | 保留 | MoEのexpertを動的に飛ばす方式。継承モデルがMoEであることが前提で、dense継承なら対象外 | 継承モデルのMoE化 |
+| **p-MoD** | 保留 | 層ごとに処理tokenを減らす方式だが視覚token前提。言語側へは保持率を下げる考え方だけ転用できる | 視覚入力を採る判断、または言語側への再設計 |
+| **FastFocus／LookZoom／LookWise** | 原則転用のみ | GUI・視覚の「どこを見るか」の候補。現行は言語中心であり、拡大再検証・視覚予算・信頼度で範囲を変える考え方だけspanや境界の再確認へ転用できる | 視覚入力を採る判断 |
+| **Asynchronous KV Cache Prefetching** | 保留・優先度低 | 生成中の空き帯域で次のKVを先読みするが、Hopper級サーバーGPU前提で端末実行とは環境が違う | サーバー推論が本流になること |
+| **mOSCAR** | 保留・優先度低 | 多言語・マルチモーダル文書コーパス。日本語中心の構成では優先度が低く、Common Corpusを先に閉じる | 多言語・マルチモーダルを本流に入れる判断 |
+| **DeepCompress／CARE／DECS／Discounted RL** | 対照（長さ報酬の多重投入を避ける） | LASER-Dと同じ場所を取り合う。全部入れると長さ圧力が多重化し、品質低下の原因が追えなくなる。代表はLASER-D、失敗区分はGracefulRL、診断信号はStep Entropyに絞る | LASER-Dが落とされた場合の代替として再判定 |
+| **VSRM** | 保留 | step報酬で過剰思考を抑える形は長さ報酬多重に近く、代表はLASER-Dで足りる | 同上 |
+| **SPL** | 保留 | 決定論処理と確率処理を宣言的に書く言語だがDSLと役割が重なる。既存計画記述より安くなるか実測が先 | DSLとの費用対効果の実測 |
+| **PoLar** | 保留 | 層を飛ばす／繰り返す実行計画の予測は、拡散の反復回数と重なると劣化要因の切り分けができなくなる | 反復回数と層skipを分離して測れる設計 |
+
+### 4.7 順序案（フェーズ対応つき）
+
+順序は「土台 → 適応 → 圧縮 → 生成方式 → 入力単位 → 推論基盤 → 微調整」です。生成方式や入力単位を先に変えると、評価・来歴の土台が無いまま劣化要因が増え、切り分けができなくなります。
+
+| 段階 | 内容 | フェーズ | 通過条件（ゲート） |
+|---|---|---|---|
+| 1 | **データ・評価・計画の土台**: Common Corpus、Deterministic Intelligence Orchestration、DSL／OctaMind／DLBP、VPRM原則／VSI／VeryTrace、CPUNeSy（メモリ書込審査） | P0〜P1（評価はP7でも再確認） | 承認済みdataset／evaluator manifestが存在し、来歴・ライセンス・hashが固定されている。評価機がモデル自己申告なしに成功・失敗を判定できる |
+| 2 | **継承ARの適応**: LoRA+を既定、LoRA-GAをablation、Mamba＋TransformerへのLoRAは入口・出口射影のみ | P1 | adapter単位で評価機ゲートを通し、昇格・棄却・rollbackができる。未merge adapterが正本である |
+| 3 | **長文脈・確定済み文脈の圧縮**: GDN-2主体70%＋Attention 30%、Mamba-3少数層はablation、KDA／GDN／Mamba-2は対照 | P5（記憶はP3〜P4） | COPY・MQAR・Phonebook・コード参照・長文脈needle・通常validation lossで、Attention比率を変えた場合の劣化が測れている。lossだけで配分率を決めない |
+| 4 | **SDAR変換**: block内双方向、block間因果、確定済みblockだけexact KV、現在block内部は再計算または近似に限定 | P1／P4 | blockサイズ4〜16の範囲で、訓練・推論の粒度差による劣化が測れている。blockを大きくしすぎると同時決定範囲が広がり品質が落ちる点を実測で確認する |
+| 5 | **Bolmo byte化**: AR継承 → Bolmo byte化 → patch単位SDAR適応の順序を守る。supertoken系と語彙埋め込み前提の潜在推論はここで落とす | P1／P4 | 日本語境界の再現率とpatch blockの劣化量が測れている。declared segmenterの境界を教師信号へ混ぜる場合、解析器名・版・provenanceが記録されている |
+| 6 | **KV割り当て基盤**: TierKV型（表現決定）→ KVDrive型（配置・転送）→ TRIM-KV型（保持判断）。評価機manifestへ表現・圧縮率を残す | P6 | exact層と近似層が型で分かれ、二重evictionが起きない。どの表現で生成したかが後から追える |
+| 7 | **報酬・長さ・記憶の微調整**: Step Entropyを診断信号化、LASER-Dと既存レイテンシ倍率は択一または片方を弱める、Self-Notesはhost側作業記憶、MemGenはtrigger部分だけ条件付き | P4／P7 | 長さ圧力が多重化していない。成功・失敗・不明の区分が単一スカラーへ潰れていない。不明・未検証・計測不能は中立・無罰である |
+
+依存関係ツリー（第1節）との対応は次の通りです。段階1はP0〜P1、段階2はP1、段階3はP5（記憶部品はP3〜P4）、段階4〜5はP1-HMDLM／P4の比較・組み替え候補として置き、段階6はP6、段階7はP4／P7です。現行正本のフェーズ順 `P0 → P0.5 → P1共通ゲート → … → v1.0 → P6 → P7` は変更しません。
+
+### 4.8 環境別に分けた優位点
+
+同じ構成でも、実行環境で使える経路が変わります。ここを分けずに書くと「PCで速い構成が端末でも速い」という誤読が起きるため、環境ごとに優位な構成と使えない経路を明記します。
+
+| 環境 | 優位な構成 | 根拠・注意点 |
+|---|---|---|
+| **Samsung等制約環境／CUDAなしGPU**（Adreno／Xclipse／Mali、Vulkan・OpenCL・CPU） | **RWKV-7**、次点でMamba-2系（ggml経由）。GDN-2／KDA／Mamba-3は現時点で不利 | TritonはモバイルGPUでは実質使えず、flash-linear-attention（FLA）経路は閉じる。llama.cpp／ggmlにはMamba、FalconMamba、RWKV系の対応とVulkan／OpenCL／HIPバックエンドがあるが、GDN／KDA／Mamba-3のggml対応は確認できていない。モバイルVulkanはドライバ差が大きく、cooperative matrix対応も機種依存。状態保存・常駐・定数メモリではRWKV-7が最も素直 |
+| **AMD PC**（ROCm、RDNA／CDNA） | **GDN-2（FLA Triton）主体＋Attention 30%**。Mamba-3はSISO／TileLang経路なら候補、CuTe decodeは除外前提 | FLAはROCm向けbackendがあり、GDNはMI300Xで参照実装とのparity検証報告がある。TileLangもROCm対応でMamba-3 MIMOの可能性は残るが、MIMOカーネル自体のAMD検証は未確認。消費者向けRDNAではROCmの対応範囲・ドライバ成熟度がCDNAより狭く、公式数値の再現は保証されない |
+| **NVIDIA PC** | **GDN-2主体＋Mamba-3少数＋Attention 30%**が最大性能。KDAは実績重視の代替 | Triton／TileLang／CuTe／FlashAttentionの全カーネル経路が揃い、公式数値をそのまま狙える。Mamba-3 MIMOのdecode優位もここでだけ完全に出る。代償はNVIDIA依存が最も深くなること |
+| **両対応性が高い構成**（AMD／NVIDIA共通） | **FLA TritonベースのGDN-2／KDA＋PyTorch標準Attention（SDPA）**。CuTe・インラインPTX・TMA依存を避ける | 同じカーネル記述で両社へ持っていけ、ROCm／CUDAのbackend切替で済む。Mamba-3を入れるならSISO Triton経路に限定し、decodeはTriton fallbackを正本にする。性能上限はNVIDIA専用経路に譲るが、移植コストと検証可能性で勝つ |
+
+AMD互換の実態は「CUDAバイナリがそのまま動く」ではありません。正確には、**PyTorch層では通常のモデルコードがほぼ無変更で動き、Triton層では同じカーネル記述を両社へ持っていけ、HIP／HIPIFYではCUDAソースをHIPソースへ自動変換でき、互換層ではCUDA Python系コードをAMD GPU上で動かす経路もある**、という形で、ソースとモデルコードの大部分が成立します。残るのは手書き高速カーネルの性能再現で、インラインPTX、TMA等のHopper固有機構、CuTe DSL／CUTLASSのNVIDIA固有経路、TensorRT等のNVIDIA専用スタック、warp幅やshared memory前提でチューニングされたカーネルは、変換ではなく書き換え・再チューニングになります。
+
+Mamba-3のカーネル構成は単一経路ではなく、SISO prefillがTriton、MIMO prefillがTileLang、decodeがCuTe DSL中心です。このうちCuTe DSLはNVIDIA Tensor Core向けのため、AMD／モバイルへはそのまま持っていけません。したがってMamba-3は、SISO＋Triton経路ならAMD ROCmでも原理的に実行可能、MIMO＋TileLang経路は実行可能性はあるがAMD検証は未確認、CuTe decode経路はNVIDIA専用で書き換えが要りdecodeレイテンシの優位は目減りする、と分けて扱います。公式の性能数値はH100前提であり、ROCmでの同等性能は未検証です。
+
+### 4.9 昇格ゲートと禁止事項
+
+候補を正本へ昇格させる条件と、候補の組み合わせで禁止することを明記します。ここが無いと、候補表がそのまま実装順序として読まれます。
+
+**昇格ゲート**
+
+1. 承認済みdataset／evaluator manifestが存在すること。これが無い状態では学習・checkpoint昇格・provider切替・exportへ進まない（現行正本の最大ゲート）。
+2. ablationの判定軸を試す前に固定し、結果をその軸で判定すること。結果を見てから軸を作らない。
+3. 劣化要因が切り分けられること。複数の圧縮・疎化・長さ圧力を同時に入れた状態で品質が落ちても、原因が追えなければ昇格しない。
+4. 来歴が閉じていること。データ、教師、初期化batch、adapter、生成時の表現・圧縮率まで追えること。
+5. 正本3点（ACTIVE_PATH／EXECUTION_QUEUE／候補レジストリ）の照合・書き換え判断を別途行うこと。本ビューの更新だけでは昇格にならない。
+
+**禁止事項**
+
+- SSM／再帰層をSDARのdenoiser本体へ直接混ぜること（因果処理と双方向denoiseの衝突）。置き場はclean prefix圧縮・長文脈・持続メモリ部品に限定する。
+- SSM本体（A/B/C等）へLoRAを直接挿すこと。入口・出口の射影層に限定する。
+- 長さ報酬を多重投入すること（LASER-D／DeepCompress／CARE／DECS／Discounted RL／VSRMの同時投入）。代表1件＋失敗区分（GracefulRL）＋診断信号（Step Entropy）に絞る。
+- 報酬信号を単一スカラーへ潰すこと。typedな検証信号として分けて残し、二重台帳を作らない。
+- モデル自己申告・文字類似度・自己申告JSONだけで正報酬を発行すること。独立した評価機／ツールが渡した検証済み信号だけを受ける。
+- 不明・未検証・計測不能を罰すること。中立として扱う。
+- 失敗を成功化すること。失敗rolloutのラベル・報酬はloss改善で書き換えない。
+- H-Net境界とdeclared segmenter境界を重ね置きすること。
+- KVの二重eviction。表現決定・配置転送・保持判断の役割分離を崩さない。
+- 出典が特定できない候補（VIS／FlashSandwich）を実装対象にすること。
+
+### 4.10 候補72行の行き先一覧（網羅性確認）
+
+候補72行すべてに行き先があることを確認するための一覧です。中核12件は13行（「GDN-2主体70:30」がGDN-2と配分の2行）を占め、ablationは14行（CLARity／ACRE-Aが2行）、保留・除外は19行、残り26行は中核の内訳・原則吸収、ablation追加、対照、評価軸へ振り分けました。合計72行で、行き先の無い候補はありません。
+
+| 行き先 | 候補 |
+|---|---|
+| 中核12件 | Common Corpus、Deterministic Intelligence Orchestration、DSL、OctaMind、DLBP、VPRM原則、VSI、VeryTrace、LoRA+、GDN-2、再帰層70%＋Attention 30%の配分、KV割り当て基盤（OS的な薄い層）、Step Entropy |
+| 中核の内訳・原則吸収 | CPUNeSy、TierKV、KVDrive、Mamba＋TransformerへのLoRA、VIC-HTN、ReFlect |
+| ablation | LoRA-GA、Mamba-3、KDA、LASER-D、GracefulRL、CLARity、ACRE-A、Self-Notes、MemGen、PSC、TaH、CODI、RAISE、RWKV-7、DTRNet、ASEntmax、VeriCoT、Swiss-Knife、SymDiag、FAPO、Adaptive GoGI-Skip、RLVP、xRouter、ACRE-B |
+| 対照・評価軸 | GDN、Mamba-2、EBM-RL、Adaptive Orchestration、Learning to Deliberate、retroactive interference（評価軸）、Intrinsically Interpretable Attention via Sparse Post-Training（監査） |
+| 保留・除外・原則転用 | VIS、FlashSandwich、Shorthand for Thought、Faster Superword Tokenization、LT-Tuning、SELR、Masked Self-Distillation、System-1.5 Reasoning、MoDES、p-MoD、FastFocus、LookZoom、LookWise、Asynchronous KV Cache Prefetching、mOSCAR、DeepCompress、CARE、DECS、Discounted RL、VSRM、SPL、PoLar |
+
+### 4.11 未検証・未確定（本節分）
+
+- 各候補の数値は要旨・検索結果ベースで、原文全読は未実施。特にGDN-2の同条件比較、70:30配分の均衡点、Mamba-3のレイテンシ優位は、DC-Mの規模・日本語・byte化条件では未実測。
+- SDARのblock並列生成と各候補の相互作用、GDN-2をclean prefix側へ置いた場合の実測劣化量、Bolmo patch単位での日本語境界再現率は未実測。ここは小規模ablationで測るまでは採用確定ではなく候補案として扱う。
+- Mamba-3 MIMO TileLangカーネルのAMD実機性能、GDN-2の消費者向けRDNAでのthroughput、GDN／KDAのggml／Vulkan対応有無は未確認。
+- 継承ARの選定（ライセンス・規約・蒸留可否）、SDAR適応の資源量（50B tokens級）の現実性、形態素解析器の選定とdeclared segmenter再採用の明示決定は未了。
+- VIS／FlashSandwichは出典特定まで保留。ACREは同名2件を分けて記載（ACRE-A＝整合性検査、ACRE-B＝二層KV）し、どちらを意図したかの特定は未了。
+- 本節は候補の絞り込み案であり、正本・実行キューの状態を変更するものではない。正本への反映は昇格ゲート通過後に別途判断する。
