@@ -389,7 +389,7 @@ ablationは「入れるかどうか」ではなく「測って落とすかどう
 
 | 環境 | 優位な構成 | 根拠・注意点 |
 |---|---|---|
-| **Samsung等制約環境／CUDAなしGPU**（Adreno／Xclipse／Mali、Vulkan・OpenCL・CPU） | **RWKV-7**、次点でMamba-2系（ggml経由）。GDN-2／KDA／Mamba-3は現時点で不利 | TritonはモバイルGPUでは実質使えず、flash-linear-attention（FLA）経路は閉じる。llama.cpp／ggmlにはMamba、FalconMamba、RWKV系の対応とVulkan／OpenCL／HIPバックエンドがあるが、GDN／KDA／Mamba-3のggml対応は確認できていない。モバイルVulkanはドライバ差が大きく、cooperative matrix対応も機種依存。状態保存・常駐・定数メモリではRWKV-7が最も素直 |
+| **Samsung等制約環境／CUDAなしGPU**（Adreno／Xclipse／Mali、Vulkan・OpenCL・CPU） | **RWKV-7**、次点でMamba-2系（ggml経由）。GDN-2／KDA／Mamba-3は現時点で不利 | TritonはモバイルGPUでは実質使えず、flash-linear-attention（FLA）経路は閉じる。llama.cpp／ggmlにはMamba、FalconMamba、RWKV-7（WKV7 op）、GDN／KDA（GATED_DELTA_NET Vulkan shader、scalar gateとper-row vector gate、head size 32／64／128）の対応とVulkan／OpenCL（Adreno）／HIPバックエンドがある。ただしGDN-2（erase／write分離gate）とMamba-3のggml実装は裏取りできていない。モバイルで成立するのは推論のみで、学習・適応はTriton／FLA不在のため成立しない。GDN Vulkan shaderは現状token直列（autoregressive）形でchunked parallel化は未了のため、prefillは伸びない。モバイルVulkanはドライバ差が大きく、cooperative matrix対応も機種依存。状態保存・常駐・定数メモリではRWKV-7が最も素直 |
 | **AMD PC**（ROCm、RDNA／CDNA） | **GDN-2（FLA Triton）主体＋Attention 30%**。Mamba-3はSISO／TileLang経路なら候補、CuTe decodeは除外前提 | FLAはROCm向けbackendがあり、GDNはMI300Xで参照実装とのparity検証報告がある。TileLangもROCm対応でMamba-3 MIMOの可能性は残るが、MIMOカーネル自体のAMD検証は未確認。消費者向けRDNAではROCmの対応範囲・ドライバ成熟度がCDNAより狭く、公式数値の再現は保証されない |
 | **NVIDIA PC** | **GDN-2主体＋Mamba-3少数＋Attention 30%**が最大性能。KDAは実績重視の代替 | Triton／TileLang／CuTe／FlashAttentionの全カーネル経路が揃い、公式数値をそのまま狙える。Mamba-3 MIMOのdecode優位もここでだけ完全に出る。代償はNVIDIA依存が最も深くなること |
 | **両対応性が高い構成**（AMD／NVIDIA共通） | **FLA TritonベースのGDN-2／KDA＋PyTorch標準Attention（SDPA）**。CuTe・インラインPTX・TMA依存を避ける | 同じカーネル記述で両社へ持っていけ、ROCm／CUDAのbackend切替で済む。Mamba-3を入れるならSISO Triton経路に限定し、decodeはTriton fallbackを正本にする。性能上限はNVIDIA専用経路に譲るが、移植コストと検証可能性で勝つ |
@@ -439,7 +439,19 @@ Mamba-3のカーネル構成は単一経路ではなく、SISO prefillがTriton�
 
 - 各候補の数値は要旨・検索結果ベースで、原文全読は未実施。特にGDN-2の同条件比較、70:30配分の均衡点、Mamba-3のレイテンシ優位は、DC-Mの規模・日本語・byte化条件では未実測。
 - SDARのblock並列生成と各候補の相互作用、GDN-2をclean prefix側へ置いた場合の実測劣化量、Bolmo patch単位での日本語境界再現率は未実測。ここは小規模ablationで測るまでは採用確定ではなく候補案として扱う。
-- Mamba-3 MIMO TileLangカーネルのAMD実機性能、GDN-2の消費者向けRDNAでのthroughput、GDN／KDAのggml／Vulkan対応有無は未確認。
+- Mamba-3 MIMO TileLangカーネルのAMD実機性能、GDN-2の消費者向けRDNAでのthroughputは未確認。GDN／KDAのggml Vulkan shaderは存在が確認できたが、Adreno／Xclipse実機での正しさと速度、GDN-2とMamba-3のggml実装有無、SDAR block双方向maskとblock内並列decodeのggmlグラフ表現、BolmoのmLSTM local部と可変長patch poolingのggml実装は未検証。
 - 継承ARの選定（ライセンス・規約・蒸留可否）、SDAR適応の資源量（50B tokens級）の現実性、形態素解析器の選定とdeclared segmenter再採用の明示決定は未了。
 - VIS／FlashSandwichは出典特定まで保留。ACREは同名2件を分けて記載（ACRE-A＝整合性検査、ACRE-B＝二層KV）し、どちらを意図したかの特定は未了。
 - 本節は候補の絞り込み案であり、正本・実行キューの状態を変更するものではない。正本への反映は昇格ゲート通過後に別途判断する。
+
+### 4.12 backend分離と両対応の正本の置き方
+
+環境別裏取りの結果、両対応は「同じカーネルがどこでも速い」形では成立しません。成立するのは、意味論の正本をカーネルの外に置き、backendを差し替え可能に分離する形です。
+
+1. **意味論の正本はカーネルの外に置く**: 数式仕様＋PyTorch参照実装（SDPA＋recurrent step。chunk形は最適化として等価性をテストで担保）を唯一の正本とし、重み・config・stateレイアウト（GDN／KDA state、確定済みblock exact KV、Bolmo patch境界、SDAR block mask）をデータ仕様として固定する。CuTe／CUTLASS、FlashAttention-3／4、WGMMA／TMA等のNVIDIA専用機構に意味論を依存させると、AMDとモバイルが切れる。
+2. **backendは3層に分離する**: 学習層はTriton（FLA）でNVIDIA／AMD共通ソースとし、autotune設定だけベンダ別に分離する（autotuneはベンダ間で転移しない）。推論層はggml opでVulkan／HIP／CUDA／Metal／CPU共通とし、モバイル到達可能性はここで決まる。任意加速層はCuTe／CUTLASS／FA3／FA4／selective_scan_cuda等のNVIDIA専用経路を同一opインターフェースの背後に隔離し、無くても意味論が変わらないことを条件とする。
+3. **次元制約は最弱backendに合わせる**: GDN head sizeはggml Vulkan対応の32／64／128、Mamba-2 d_stateはVulkan対応の128／256の範囲に収めると、モバイル経路が自作なしで残る。WGMMA都合の次元制約を正本側へ持ち込まない。
+4. **分岐はベンダ名でなく能力で行う**: `torch.version.hip` 等の能力判定で経路を選び、device文字列 `cuda` はROCmでもそのまま使う（ROCmの意図的互換）。HIPIFYはAPI名の機械翻訳に過ぎず意味論は直さないため、warp幅32前提のshuffle／ballotがAMD wavefront 64で静かに間違う点は個別に確認する。
+5. **検証ゲート**: 小形状golden testを全backend（参照／Triton CUDA／Triton ROCm／ggml Vulkan／ggml CPU）で回し、chunk形とrecurrent形の等価性、確定済みblock KVのexact性、patch境界の再現を許容誤差付きで照合する。ここが無いと「両対応」は主張止まりになる。
+
+構成要素ごとの経路可否は次の通りです。GDN／KDAはNVIDIA／AMD学習（FLA Triton）とモバイル推論（ggml Vulkan、AR形のみ）が成立し、GDN-2は学習側のみでggml実装は未検証、Mamba-2は全経路に実例があり、Mamba-3はNVIDIA学習のみでAMDとggmlは未検証、RWKV-7はモバイル推論の実機報告があり、SDAR block maskはTriton経由で学習側が成立する一方ggml表現は未検証、BolmoのmLSTM local部はPyTorch実装が正本でggml opは確認できていません。
