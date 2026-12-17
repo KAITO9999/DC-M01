@@ -1,11 +1,10 @@
 # DC-M01 候補・予定追加メモ（2026-12-17）
 
 > Status: RESEARCH CANDIDATES ONLY / PLAN ONLY
-> Authority: Candidate register addition. This document does not unfreeze the project, alter the master implementation order, change `EXECUTION_QUEUE.md`, or authorize implementation.
+> Authority: Candidate register addition. This document does not alter the master implementation order, change `EXECUTION_QUEUE.md`, or authorize implementation.
 
 本ファイルは、2026-12-17 に提案された KV 割り当て基盤、AR 型ハイブリッド構築、および研究候補群を、既存の候補レジストリ構造（`docs/candidates/_registry/`）に沿って記録する追加メモである。
 
-- プロジェクトは凍結状態のままとする。本追加は凍結解除ではない。
 - ここに挙げる項目はすべて候補・予定追加であり、採用・実装・優先順位の確定ではない。
 - 現行リポジトリの正本（2026-12-10 決定: HMDLM 単独化、NCM/HDLM 退役、双方向 HMDLM では causal K/V 再利用なし）と衝突する前提を含む項目は、昇格前に正本との照合・書き換え判断を必須とする。特に SDAR / Bolmo 前提の議論はリポジトリ内未反映であり、本メモでは「比較・組み替え案」としてのみ扱う。
 - 昇格条件は既存レジストリの promotion gates に従う: matched baseline、出典・ライセンス・利用条件の確認、タスク品質と長文脈検索の検証、メモリ・レイテンシ実測、失敗・rollback 分析、明示的なアーキテクチャ互換性確認。
@@ -108,7 +107,7 @@ MDLM から離れた場合に捨てる箇所（段階別）:
 ## 5. 取り扱いルール（本追加分）
 
 - 上記はすべて研究・比較候補であり、実装済み・採用済みとして扱わない。
-- 本追加は実装順序・優先度・現行正本の変更を意味しない。凍結状態も変更しない。
+- 本追加は実装順序・優先度・現行正本の変更を意味しない。
 - 重複する群（潜在推論群、長さ報酬群、整合性報酬群、supertoken 群）は代表 1〜2 件を ablation に残し、他は対照表記へ落とす。全部を並べて入れない。
 - 特定不可・同名競合の項目（FlashSandwich、ACRE）は出典・正式名称の特定を再判定前提とし、特定できない間は保留のままにする。
 - 実装予定へ昇格させる場合は、既存計画との重複・矛盾・依存関係・実証根拠を照合し、必要性が確認できた項目だけを正本へ反映する。
