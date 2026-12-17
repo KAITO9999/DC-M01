@@ -18,6 +18,7 @@ docs/
 │   │   ├── core_design_philosophy.md
 │   │   ├── TERMINAL_GOALS_memory-world-checklist-hyai.md
 │   │   ├── 2026-11-13_master-implementation-plan.md
+│   │   ├── 2026-12-17_mechanism-and-dependency-schedule.md  # 機構別整理ビュー（依存ツリー・判断基準・候補統合先、参照専用）
 │   │   └── EXECUTION_QUEUE.md                    # 短期実行キューのみ（旧節は archive へ分離）
 │   ├── native/                                   # ── 独自実装 ──
 │   │   ├── P0_P1_P4/                             # 2026-11-13_language-virtual-linux-demo-learning-plan.md
