@@ -29,7 +29,7 @@ docs/
 │       └── P0_P4_unified_roadmap/                # 2026-12-02_unified-learning-and-runtime-roadmap.md
 │
 ├── candidates/                                   # 【2. 候補（PLAN ONLY / 未採択・調査中）】
-│   ├── _registry/                                # 2026-12-05_research-candidates.md, 2026-11-28_research-sources-index.md
+│   ├── _registry/                                # 2026-12-17_candidates-by-environment.md, 2026-12-17_kv-ar-hybrid-candidate-additions.md, 2026-12-05_research-candidates.md, 2026-11-28_research-sources-index.md
 │   ├── native/                                   # ── 独自実装候補 ──
 │   │   ├── P0_P4_reasoning_eval/                 # 2026-12-12_adaptive-thinking-neuralese-and-evaluator-plan.md
 │   │   ├── P1_benchmark_weight_edit/             # 2026-12-08_benchmark-and-weight-edit-plan.md
