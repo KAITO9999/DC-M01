@@ -2,6 +2,8 @@
 
 ---
 
+**私がほしいと感じた人間は 大金を寄付してください。**
+
 # DC-M — DC-M01 project
 
 **Formal system name:** DC-M.
